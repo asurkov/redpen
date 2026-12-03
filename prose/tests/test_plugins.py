@@ -5,7 +5,8 @@ renders it from a server of the test's own. docdiff keeps its state in a scratch
 
 Run them all: python3 -m unittest discover -s ~/.claude/skills/redpen/prose/tests
 """
-import atexit, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request
+import atexit, http.server, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
+import urllib.request
 
 home = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix='docdiff-tests-')))
 atexit.register(shutil.rmtree, home, ignore_errors=True)
@@ -276,6 +277,41 @@ class Scripts(unittest.TestCase):
                                    'view': 'new', 'key': None, 'section': 'Notes'}])
         self.assertIn('<base href="http://127.0.0.1:9/">', dom)
         self.assertIn('class="rvb', block(view(dom, 'new'), 'Iota'))
+
+    def test_a_tag_a_doc_leaves_open_ends_with_its_view(self):
+        # Unclosed, the <textarea> would take in the rest of the page as its text, the page's script with it.
+        run = pr_run(HEAD + '\n<textarea>Left open\n')
+        dom = self.page(run, [], [])
+        self.assertIn('rv-settled', re.search(r'<body[^>]*>', dom).group(0))
+        new = view(dom, 'new')
+        self.assertIn('<textarea>Left open', new)
+        self.assertIn('</textarea></div>', new)
+        self.assertIn('<div id="rp" class="panel"', dom)
+
+    def test_a_docs_images_from_the_web_are_fetched_once_by_the_build_and_never_by_the_page(self):
+        asked = []
+
+        class Host(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/png')
+                self.send_header('Content-Length', '3')
+                self.end_headers()
+                self.wfile.write(b'png')
+
+            def log_message(self, *a):
+                pass
+        host = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Host)
+        threading.Thread(target=host.serve_forever, daemon=True).start()
+        self.addCleanup(host.server_close)
+        self.addCleanup(host.shutdown)
+        at = f'http://127.0.0.1:{host.server_address[1]}'
+        # The second one only a browser would fetch, as the build inlines src alone.
+        run = pr_run(HEAD + f'\n<img src="{at}/a.png" alt="a"> <img srcset="{at}/b.png" alt="b">\n')
+        dom = self.page(run, [], [])
+        self.assertIn('src="data:image/png;base64,cG5n"', view(dom, 'new'))
+        self.assertEqual(asked, ['/a.png'])
 
 
 def view(dom, v):

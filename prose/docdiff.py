@@ -41,7 +41,7 @@ links changes to a GitHub PR (--pr), review.py keeps review comments and shows r
 git_remote.py links a doc to its copy on the repo's remote.
 """
 import argparse, base64, hashlib, html, http.server, importlib.util, itertools, json, mimetypes, os, pathlib, re, shlex
-import shutil, subprocess, sys, threading, time, traceback, urllib.parse, webbrowser
+import shutil, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
 
 # Every review's dir, <name>, and the clones of PRs' repos (clones/); the server's log. DOCDIFF_HOME
 # puts them elsewhere, for a test server that must not see the reviews in use.
@@ -135,6 +135,57 @@ def inline_images(page, repo, rel_dir, base, from_tree):
         r = git(repo, 'show', f'{base}:{path}', check=False)
         return r.stdout if r.returncode == 0 else None
     return rendered_diff.embed_images(page, rel_dir, read_image)
+
+
+# Images from the web that pages show, each by the hash of its address: its data URI, or <hash>.failed while it
+# could not be fetched, tried again RETRY_FAILED seconds on.
+IMAGES = HOME / 'images'
+RETRY_FAILED = 3600
+IMAGE_TIMEOUT, IMAGE_BYTES = 10, 10 << 20
+
+
+def remote_images_inlined(page):
+    """The page with each <img> from the web as a data URI, fetched by this machine once: the page asks no other
+    host for an image (its policy lets it load none), so a host never learns when the page is opened. One that
+    cannot be fetched stays as it is, and shows missing."""
+    def inlined(m):
+        uri = remote_image(html.unescape(m.group(3)))
+        return f'{m.group(1)}{m.group(2)}{uri}{m.group(2)}' if uri else m.group(0)
+    return re.sub(r'''(<img\b[^>]*?\bsrc=)(["'])(https?://[^"']+)\2''', inlined, page, flags=re.I)
+
+
+def remote_image(url):
+    """An image from the web as a data URI, kept in IMAGES; None while it cannot be fetched or is no image."""
+    kept = IMAGES / hashlib.sha256(url.encode()).hexdigest()
+    if kept.exists():
+        return kept.read_text()
+    failed = kept.with_suffix('.failed')
+    if failed.exists() and time.time() - failed.stat().st_mtime < RETRY_FAILED:
+        return None
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'redpen docdiff'}),
+                                    timeout=IMAGE_TIMEOUT) as r:
+            mime, data = r.headers.get_content_type(), r.read(IMAGE_BYTES + 1)
+        if not mime.startswith('image/') or len(data) > IMAGE_BYTES:
+            raise ValueError(f'{mime}, {len(data)} bytes')
+    except Exception as e:
+        failed.write_text(f'{url}: {e!r}\n')
+        return None
+    uri = f'data:{mime};base64,{base64.b64encode(data).decode()}'
+    # Whole or not at all, as two builds may fetch it at once.
+    part = kept.with_suffix(f'.{os.getpid()}-{threading.get_ident()}')
+    part.write_text(uri)
+    part.replace(kept)
+    return uri
+
+
+def isolated_html(page):
+    """A doc's HTML for the element just before it, as data the page parses into that element (SCRIPT's first
+    line): parsed on its own, a tag it leaves open (a <textarea>, an <a>, a comment) ends with it rather than
+    take in the rest of the page. Its images from the web come inlined (remote_images_inlined())."""
+    return ('<script type="application/json" class="html">' +
+            json.dumps(remote_images_inlined(page), ensure_ascii=False).replace('<', '\\u003c') + '</script>')
 
 
 def news(last, new_html, k, diffed):
@@ -356,6 +407,8 @@ table{border-collapse:collapse;display:block;overflow-x:auto;font-size:14px} td,
 a{color:var(--link)} .cur{outline:2px solid #bf8700;outline-offset:2px}
 .ddhit{outline:2px solid var(--link);outline-offset:3px;border-radius:2px} #ddback{position:fixed;left:16px;bottom:16px;z-index:3;box-shadow:0 1px 4px rgba(0,0,0,.15)} #ddback[hidden]{display:none}
 body:not(.show-diff) .v-diff,body:not(.show-old) .v-old,body:not(.show-new) .v-new,body:not(.show-since) .v-since{display:none}
+/* A doc paints in its view alone: what it positions (fixed by a style attribute, say, or by one of this page's classes) is placed and clipped there, never over the page's controls. The view reaches into main's padding, where change bars sit; its margins keep the gaps margins collapsing gave. */
+.v{contain:paint;margin:-8px -16px -16px;padding:0 16px} #since .scb{contain:paint}
 .show-old .step,.show-new .step,.show-since :is(#filt,#fresh){display:none} body:not(.show-diff) .accf{display:none}
 .show-since #newp .pick button{margin-left:0;border-radius:6px}
 .seg,.pair{display:inline-flex;max-width:100%} .seg button,.pair button{border-radius:0;margin-left:-1px;white-space:nowrap}
@@ -379,6 +432,8 @@ header .step:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 60%,var(--b
 '''
 
 SCRIPT = '''
+// Each doc's HTML into the element before it (isolated_html()), parsed apart from the page.
+for(const j of document.querySelectorAll('script.html')){j.previousElementSibling.innerHTML=JSON.parse(j.textContent);j.remove();}
 const $=id=>document.getElementById(id),body=document.body,repo=body.dataset.repo,W=JSON.parse($('words').textContent);
 // A sessionStorage or localStorage key of this review's: every review's page shares the server's origin.
 const sk=k=>k+'@'+location.pathname.replace(/[^/]*$/,'');
@@ -1186,7 +1241,7 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
         # With --commit, a file whose changes are all accepted can be committed as it reads on disk.
         if run and run.get('commit') and not head and accepted:
             (waiting.append([name, todo]) if todo else commits.append(name))
-        view = lambda v, h: f'<div class="v v-{v}" data-view="{v}">{h}</div>'
+        view = lambda v, h: f'<div class="v v-{v}" data-view="{v}"></div>{isolated_html(h)}'
         # What plugins add to the file: words for its bar, data for the page.
         extra = [x for x in (m.section(run, name) for m in PLUGINS if hasattr(m, 'section')) if x]
         state = ' · '.join(filter(None, [state, *(s for s, _ in extra)]))
@@ -1197,7 +1252,7 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
         if fresh:
             data += ('<script type="application/json" class="round">' + json.dumps(
                 {'last': version_name(rnd['last']), 'time': rnd['last']['time'], 'fresh': fresh, 'boxes': boxes}).replace('</', '<\\/') +
-                '</script>' + f'<template class="since">{since}</template>')
+                '</script>' + f'<template class="since"></template>{isolated_html(since)}')
         sections.append(f'<section id="{sid}" data-file="{label}">{data}<div class="file">{label}'
                         f'{f" <span class=state>· {html.escape(state)}</span>" if state else ""}{copier}'
                         f'{f"<span class=fbar>{bar}</span>" if bar else ""}</div>'
@@ -1255,11 +1310,12 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
     # a javascript: link), and would run as this page, whose origin the server takes POSTs from, docdiff's
     # and the code review's; the policy allows only the script whose hash it names, here or put in later.
     # Nor does a doc's <form> post when clicked: the server reads any POST's body as JSON, and the page has none.
-    # Nor does a doc's <base> send the page's requests, all relative, to another host.
+    # Nor does a doc's <base> send the page's requests, all relative, to another host. Nor does an image load from
+    # another host (remote_images_inlined()).
     script = SCRIPT + ''.join(getattr(m, 'SCRIPT', '') for m in PLUGINS)
     allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'; base-uri 'none'; img-src 'self' data:">
 <title>{html.escape(title)}</title><style>{STYLE}{"".join(getattr(m, 'STYLE', '') for m in PLUGINS)}</style></head><body class="show-diff" data-view="diff" data-repo="{html.escape(str(repo))}" data-build="{build_id}">
 <div class="what"><b>{shown}</b>{sides}</div>
 {timeline(its, last, gone) if named else ""}<div class="files">{files}</div>

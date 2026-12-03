@@ -68,7 +68,7 @@ STYLE = '''
 .rvsdel,.rvsins{padding:0 8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
 .rvsdel{background:var(--del);color:var(--delb)} .rvsdel::before{content:'− '} .rvsins{background:var(--ins);color:var(--insb)} .rvsins::before{content:'+ '}
 /* A suggestion as its doc reads with it, marked as the page marks a change, and its source lines folded under it. */
-.rvsr{padding:2px 10px 2px 16px} .rvsr .chg{cursor:auto} .rvsr>:first-child{margin-top:6px} .rvsr>:last-child{margin-bottom:6px}
+.rvsr{padding:2px 10px 2px 16px;contain:paint} .rvsr .chg{cursor:auto} .rvsr>:first-child{margin-top:6px} .rvsr>:last-child{margin-bottom:6px}
 .rvsr.rvswait{padding:6px 10px;color:var(--muted);font-style:italic} .rvsgap{color:var(--muted);text-align:center}
 /* What ReSpec could not link, as ReSpec marks it; its title says why. */
 .rvsr .respec-offending-element{text-decoration:underline wavy var(--delb)}
@@ -1328,7 +1328,9 @@ def suggestion(run, c):
             return sides
         page = changed_blocks(sides['old'], sides['new'])
         suggestions[key] = {'html': page} if page else {'same': True}
-    return suggestions[key]
+    # Its images from the web inlined each time, as one that could not be fetched may be by now.
+    got = suggestions[key]
+    return {**got, 'html': docdiff.remote_images_inlined(got['html'])} if 'html' in got else got
 
 
 def changed_blocks(old, new):
@@ -1389,4 +1391,5 @@ def markdown(text):
                            input=text, capture_output=True, text=True)
         rendered[text] = (re.sub(r'\shref="\s*javascript:[^"]*"', '', r.stdout, flags=re.I) if not r.returncode
                           else f'<pre>{html.escape(text)}</pre>')
-    return rendered[text]
+    # Its images from the web inlined, as the page loads none (docdiff's remote_images_inlined()).
+    return docdiff.remote_images_inlined(rendered[text])
