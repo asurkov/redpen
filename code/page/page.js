@@ -738,6 +738,8 @@ async function drawRendered(key, view, place) {
     diff = await asked(asking);
     if (diff.pending) {
       toast('Rendering the spec with ReSpec…');
+      // Up till the render ends, as a first one takes seconds.
+      clearTimeout(toastTimer);
       // One at a time: a spec's render runs to megabytes.
       for (const render of await renderedSpecs(diff.pending, api)) {
         await asked('/renders', { renders: [render] });

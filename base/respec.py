@@ -19,9 +19,12 @@ import bisect, html, html.parser, re
 # every heading after an added section); sections and heading wrappers are unwrapped, so headings,
 # paragraphs and list items are the blocks the diff pairs. A framed ReSpec reports progress to its parent
 # through parent.location, which a frame of another origin cannot read, and stops; so the frame
-# keeps its parent for the result and tells ReSpec it has none.
-RENDER = '''(async()=>{const up=parent,t=Date.now(),say=m=>up.postMessage(m,'*');window.parent=window;
-while(!document.respec){if(Date.now()-t>60000)return say({error:'ReSpec did not load'});await new Promise(r=>setTimeout(r,200));}
+# keeps its parent for the result and tells ReSpec it has none. ReSpec starts by the time the page's
+# scripts have run, before it is loaded: one not there 3 s after that did not load (no network, say),
+# and the frame says so then, not after the minute it waits at most.
+RENDER = '''(async()=>{const up=parent,t=Date.now(),say=m=>up.postMessage(m,'*');window.parent=window;let loaded=0;
+while(!document.respec){if(document.readyState==='complete')loaded||=Date.now();
+if(Date.now()-t>60000||loaded&&Date.now()-loaded>3000)return say({error:'ReSpec did not load'});await new Promise(r=>setTimeout(r,200));}
 try{await document.respec.ready;}catch(e){return say({error:'ReSpec failed: '+e});}
 const b=document.body.cloneNode(true);
 b.querySelectorAll('script,style,link,meta,iframe,#toc,#toc-nav,#index,#respec-ui,.dfn-panel,.self-link,.secno,.respec-button-copy-paste,.respec-copy-sprite,#respec-copy-status').forEach(e=>e.remove());

@@ -163,7 +163,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the spec's sources with ReSpec, as docdiff does, each in a hidden frame on `localhost`, another origin
   than the page's, where the spec's scripts read nothing but the review's sources; the server keeps the
   renders by their sources. ReSpec comes from w3.org: a first render needs the network and a few
-  seconds, the next a fraction of one. Before ReSpec runs, each start tag of the sources is marked
+  seconds, the next a fraction of one. Where ReSpec does not load (no network), the page says so
+  within seconds and shows the source; a request that hangs is given up after a minute. Before ReSpec
+  runs, each start tag of the sources is marked
   with its element's lines (`base/respec.py`), which places the spec's blocks in the source as
   `sourcepos` places Markdown's, and the marks come out before the diff. A change of another file of
   the spec says which ("In section/terms.html"), with **Open**, which shows that file rendered at the
