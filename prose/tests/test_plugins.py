@@ -97,6 +97,68 @@ class Blocks(unittest.TestCase):
         self.assertEqual(docdiff.apply(pieces, 'old', set()), docdiff.apply(docdiff.block_diff(old, old, 'x')[2], 'old', set()))
 
 
+class Suggestions(unittest.TestCase):
+    """A comment's suggestion as its doc reads with it (review.py's suggestion()): a Markdown doc rendered
+    here, a ReSpec spec by the page, from the head's sources with the suggestion's file patched."""
+
+    def test_a_suggestion_shows_the_blocks_it_changes_marked_as_a_change(self):
+        body = 'nit:\n\n```suggestion\nAlpha beta gamma\ndelta epsilon, omega.\n```'
+        run, c = pr_run(), comment('Alpha beta gamma delta epsilon.', body=body)
+        review.locate(run, [c])
+        page = review.suggestion(run, c)['html']
+        self.assertRegex(page, r'<ins\b[^>]*>[^<]*omega')
+        self.assertIn('Zeta eta theta.', page)
+        # Only the block it changes, and none of the page's change keys, which would make it a change of the page's.
+        self.assertNotIn('Iota', page)
+        self.assertNotRegex(page, r'data-[gk]=')
+
+    def test_a_suggestion_that_reads_as_the_head_does_says_so(self):
+        body = '```suggestion\nAlpha beta gamma\ndelta epsilon.\n```'
+        run, c = pr_run(), comment('Alpha beta gamma delta epsilon.', body=body)
+        review.locate(run, [c])
+        self.assertEqual(review.suggestion(run, c), {'same': True})
+
+    def test_a_comment_without_a_suggestion_or_a_place_has_none(self):
+        run, c = pr_run(), comment('Alpha beta gamma delta epsilon.')
+        review.locate(run, [c])
+        self.assertIsNone(review.suggestion(run, c))
+        c = comment('Alpha beta gamma delta epsilon.', body='```suggestion\nAlpha.\n```')
+        self.assertIsNone(review.suggestion(run, c))
+
+    def test_a_spec_suggestion_renders_from_the_head_with_its_file_patched(self):
+        respec = next(m for m in docdiff.PLUGINS if m.__name__.endswith('respec'))
+        spec = '<script>var respecConfig = {};</script>\n<p>Alpha beta.</p>\n<p>Gamma delta.</p>\n'
+        run = pr_run()
+        top = pathlib.Path(run['repo'])
+        (top / 'spec').mkdir()
+        (top / 'spec/index.html').write_text(spec)
+        (top / 'spec/b.html').write_text('<p>Included.</p>\n')
+        git(top, 'add', '-A')
+        git(top, 'commit', '-qm', 'spec')
+        run.update(head=git(top, 'rev-parse', 'HEAD'), out=tempfile.mkdtemp(dir=home, prefix='out-'))
+        c = {**comment('Gamma delta.', body='```suggestion\n<p>Gamma delta, epsilon.</p>\n```'), 'file': 'spec/index.html',
+             'github': {'path': 'spec/index.html', 'line': 3}}
+        s = review.suggestion(run, c)
+        self.assertIsNotNone(s['src'])
+        self.assertTrue(s['src'].startswith(f"src/p-{s['pending']}/spec/index.html"), s['src'])
+        # Its frame gets the head's sources, the suggestion in its file and RENDER after it.
+        served = respec.get(run, f"/src/p-{s['pending']}/spec/index.html", 'render=1')[0].decode()
+        self.assertIn('<p>Gamma delta, epsilon.</p>', served)
+        self.assertIn('<p>Alpha beta.</p>', served)
+        self.assertIn('document.respec', served)
+        self.assertEqual(respec.get(run, f"/src/p-{s['pending']}/spec/b.html", '')[0], b'<p>Included.</p>\n')
+        # Its render comes up in place; with the head's, the card has the blocks it changes.
+        self.assertIn('/suggested', respec.IN_PLACE)
+        out = pathlib.Path(run['out'])
+        respec.post(out, '/suggested', {'renders': [{'id': s['pending'], 'html': '<p>Alpha beta.</p><p>Gamma delta, epsilon.</p>'}]})
+        self.assertEqual(review.suggestion(run, c), {'pending': s['pending'], 'src': None})
+        respec.post(out, '/rendered', {'renders': [{'id': respec.spec_id(top, run['head'], 'spec/index.html'),
+                                                    'html': '<p>Alpha beta.</p><p>Gamma delta.</p>'}]})
+        page = review.suggestion(run, c)['html']
+        self.assertRegex(page, r'<ins\b[^>]*>[^<]*epsilon')
+        self.assertNotIn('Alpha', page)
+
+
 class Pushes(unittest.TestCase):
     def setUp(self):
         self.sent = []

@@ -1386,6 +1386,9 @@ def load_plugins():
       diff as text, per block [(change key or None, old text, new text)], as block_diff() pairs them.
     place(run, old path, new path, side, before, after): where text of a file's block is in its source,
       for other plugins: github_pr.py's (see there).
+    suggested(run, doc, path, text): None for a doc not its own, else the doc at the head with its source
+      file path reading text, for review.py's suggestion(): {old, new}, the head's render and that one, or
+      {pending, src} while it renders them (respec.py's, see there).
     remarks(run, out, refresh): comments made on the docs elsewhere, for other plugins, one source per
       plugin: github_pr.py's reads the PR's on GitHub, gdoc_comments.py's the Google Docs' (see there).
     STYLE, SCRIPT: CSS and JavaScript for the page, after docdiff's own. An element of class panel holds

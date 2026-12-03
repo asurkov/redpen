@@ -4,11 +4,15 @@ the renders to the server, which keeps them in <out>/rendered/<sources id>.html,
 never renders twice. The frame gets the spec's sources at a commit, /src/<commit>/<path>, or in the working
 tree, /src/new/<path> (/src/old/ is the base); with ?render=1 the entry file also gets RENDER, which posts
 the rendered spec up. A commit other than the base and the head is a version a review round names.
+A comment's suggestion renders so too, from the head's sources with the file it is in patched,
+/src/p-<id>/<path>, and comes up in place, /suggested (see suggested()).
 """
 # docdiff, the running docdiff.py, is set by its load_plugins().
-import hashlib, html, mimetypes, os, pathlib, re
+import hashlib, html, json, mimetypes, os, pathlib, re
 
 PATHS = ['*.html']
+# Renders of suggestions come in with no rebuild (see suggested()).
+IN_PLACE = ['/suggested']
 
 STYLE = '''
 .render{position:fixed;right:0;bottom:0;width:800px;height:600px;border:0;opacity:0;pointer-events:none}
@@ -33,10 +37,18 @@ d.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,style,form')
 for(const e of d.body.querySelectorAll('*'))for(const a of [...e.attributes])
 if(/^on/i.test(a.name)||/^\\s*javascript:/i.test(a.value))e.removeAttribute(a.name);
 return d.body.innerHTML;}
+// A suggestion's render (see suggested() on the server): the spec in a frame of its own, as a side renders,
+// its result posted to the server in place. Resolves once the server has it; rejects with why not.
+function renderSuggested(id,src){return new Promise((ok,no)=>{const f=document.createElement('iframe'),
+done=m=>{clearTimeout(late);removeEventListener('message',on);f.remove();m?no(new Error(m)):ok();},late=setTimeout(()=>done('timed out'),120000),
+on=e=>{if(e.source!==f.contentWindow)return;typeof e.data?.html==='string'?post('suggested',{renders:[{id,html:inert(e.data.html)}]}).then(()=>done(),x=>done(x.message)):done(e.data?.error||'no result');};
+f.className='render';f.setAttribute('sandbox','allow-scripts allow-same-origin');addEventListener('message',on);document.body.append(f);
+f.src='http://localhost:'+location.port+location.pathname.replace(/[^/]*$/,'')+src;});}
 '''
 
 # Runs in a spec's render frame, after the spec: once ReSpec is done, posts the page the rendered spec
-# cut down to what is worth diffing. Navigation, the index and section numbers go (numbers would mark
+# cut down to what is worth diffing. Navigation, the index, ReSpec's copy buttons with their icons and
+# status, which a newer ReSpec adds, and section numbers go (numbers would mark
 # every heading after an added section); sections and heading wrappers are unwrapped, so headings,
 # paragraphs and list items are the blocks the diff pairs. A framed ReSpec reports progress to its parent
 # through parent.location, which a frame of another origin cannot read, and stops; so the frame
@@ -45,7 +57,7 @@ RENDER = '''(async()=>{const up=parent,t=Date.now(),say=m=>up.postMessage(m,'*')
 while(!document.respec){if(Date.now()-t>60000)return say({error:'ReSpec did not load'});await new Promise(r=>setTimeout(r,200));}
 try{await document.respec.ready;}catch(e){return say({error:'ReSpec failed: '+e});}
 const b=document.body.cloneNode(true);
-b.querySelectorAll('script,style,link,meta,iframe,#toc,#toc-nav,#index,#respec-ui,.dfn-panel,.self-link,.secno,.respec-button-copy-paste').forEach(e=>e.remove());
+b.querySelectorAll('script,style,link,meta,iframe,#toc,#toc-nav,#index,#respec-ui,.dfn-panel,.self-link,.secno,.respec-button-copy-paste,.respec-copy-sprite,#respec-copy-status').forEach(e=>e.remove());
 b.querySelectorAll('section,.header-wrapper').forEach(e=>e.replaceWith(...e.childNodes));
 b.querySelectorAll('[id^="ref-for-"]').forEach(e=>e.removeAttribute('id'));
 say({html:b.innerHTML});})();'''
@@ -104,22 +116,53 @@ def undated(page):
     return re.sub(r'<dl class="bibliography">.*?</dl>', lambda m: LOOKED_UP_DATE.sub('', m.group(0)), page, flags=re.S)
 
 
+def suggested(run, doc, path, text):
+    """The spec doc at the head with its source file path reading text (a comment's suggestion in it), for
+    review.py's suggestion(): {old, new}, the head's render and this one; or, until both are rendered,
+    {pending, src}, src the frame that renders this one, served the head's sources with that file patched
+    (/src/p-<id>/), None while it is rendered and the head's render is awaited. None for a doc not a spec."""
+    if not doc.endswith('.html'):
+        return None
+    repo, out = pathlib.Path(run['repo']), pathlib.Path(run['out'])
+    k = (run['repo'], run['head'], doc)
+    head = specs[k] = specs.get(k) or spec_id(repo, run['head'], doc)
+    i = hashlib.sha1(f'{head}\0{path}\0{text}'.encode()).hexdigest()
+    got = [out / 'rendered' / f'{x}.html' for x in (head, i)]
+    if all(f.exists() for f in got):
+        return {'old': undated(got[0].read_text()), 'new': undated(got[1].read_text())}
+    patch = out / 'patched' / f'{i}.json'
+    if not patch.exists():
+        patch.parent.mkdir(exist_ok=True)
+        patch.write_text(json.dumps({'path': path, 'text': text}))
+    return {'pending': i, 'src': None if got[1].exists() else f'src/p-{i}/{doc}?render=1'}
+
+
+# The ids of specs at a commit (see spec_id()), as they do not change.
+specs = {}
+
+
 def get(run, path, query):
-    """A spec's sources at a commit of its repo, or on either side, for its render frame."""
-    m = re.fullmatch(r'/src/(old|new|[0-9a-f]{40})/(.+)', path)
+    """A spec's sources at a commit of its repo, or on either side, for its render frame; or at the head with
+    a suggestion in a file (p-<id>, see suggested())."""
+    m = re.fullmatch(r'/src/(old|new|[0-9a-f]{40}|p-[0-9a-f]{40})/(.+)', path)
     if not m:
         return None
     path = os.path.normpath(m.group(2))
-    rev = run['base'] if m.group(1) == 'old' else run.get('head') if m.group(1) == 'new' else m.group(1)
-    data = None if os.path.isabs(path) or path.startswith('..') else docdiff.read(pathlib.Path(run['repo']), rev, path)
+    which = m.group(1)
+    rev = run['base'] if which == 'old' else run.get('head') if which == 'new' or which.startswith('p-') else which
+    patch = pathlib.Path(run['out']) / 'patched' / f'{which[2:]}.json'
+    patch = json.loads(patch.read_text()) if which.startswith('p-') and patch.exists() else {}
+    data = (None if os.path.isabs(path) or path.startswith('..') else patch['text'].encode() if path == patch.get('path')
+            else docdiff.read(pathlib.Path(run['repo']), rev, path))
     if data is not None and query == 'render=1':
         data += f'<script>{RENDER}</script>'.encode()
     return data, mimetypes.guess_type(path)[0] or 'application/octet-stream'
 
 
 def post(out, path, req):
-    """Keeps the renders the page posts."""
-    if path != '/rendered':
+    """Keeps the renders the page posts: of the sides, which the page is rebuilt with, or of suggestions
+    (/suggested), which it shows in place."""
+    if path not in ('/rendered', '/suggested'):
         return None
     (out / 'rendered').mkdir(exist_ok=True)
     for r in req['renders']:

@@ -639,8 +639,14 @@ A question's thread keeps what would be posted apart from the talk it came of: u
 a box **To post on GitHub** (**Your comment** on your own docs) holds Claude's newest draft, to accept, or,
 once accepted, your comment made of it, with its place, Copy and buttons; that comment shows there alone,
 not as an entry of its own. Under it, **Private · with Claude** folds the requests, answers and earlier
-drafts: nothing of it is posted. A ```` ```suggestion ```` block reads as GitHub shows it, **Suggested
-change**: the lines it replaces struck, where its place knows them, and its own added.
+drafts: nothing of it is posted. A ```` ```suggestion ```` block shows as **Suggested change**. In a
+comment whose place in the PR's head knows the lines it replaces, the doc reads with it there: the blocks
+it changes, its words marked inserted and the replaced ones deleted, as the page marks the PR's own
+changes, and the lines themselves folded under it as **Source** (struck, then its own added, as GitHub
+shows them). A ReSpec spec with it renders in a hidden frame of the page, a few seconds, once per
+suggestion and head ("Rendering it as the doc reads with it…"; one that fails says why and opens Source).
+Elsewhere, as in an answer's drafts, the block reads as GitHub shows it: the lines it replaces struck,
+where its place knows them, and its own added.
 **Copy drafts (N)**, shown while you have comments not posted yet (**Copy comments (N)** on your own docs),
 puts all of those on the clipboard as one Markdown post, each with its `path:line` (linked to the line on
 GitHub; without `--pr`, the file and section), the quote and the comment, whatever the

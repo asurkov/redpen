@@ -35,7 +35,7 @@ to add (using proposals), edit or delete a comment, to resolve, reopen or read r
 elsewhere, or to set the state of proposals, shown in place.
 """
 # docdiff, the running docdiff.py, is set by its load_plugins().
-import collections, hashlib, html, json, pathlib, re, secrets, subprocess, threading, time
+import collections, hashlib, html, json, os, pathlib, re, secrets, subprocess, threading, time
 
 # Posts the page shows in place, with no rebuild.
 IN_PLACE = ['/review']
@@ -44,6 +44,8 @@ FIELDS = ('file', 'view', 'key', 'quote', 'side', 'before', 'after', 'section', 
 lock = threading.Lock()
 # Answers rendered, by their Markdown.
 rendered = {}
+# Suggestions as their docs read with them (see suggestion()), by what they are of.
+suggestions = {}
 
 STYLE = '''
 .rvb{display:inline-block;margin-left:3px;padding:0 5px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--muted);font:400 11px/15px -apple-system,BlinkMacSystemFont,sans-serif;vertical-align:2px;cursor:pointer;user-select:none;-webkit-user-select:none}
@@ -59,9 +61,16 @@ STYLE = '''
 .rvpost{margin:8px 0;padding:8px 10px;border:1px solid var(--link);border-radius:6px;background:var(--bg)}
 .rvposth{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-bottom:4px;font-size:12px} .rvposth .n{flex:1}
 .rvpostl{padding:1px 7px;border-radius:4px;background:color-mix(in srgb,var(--link) 14%,var(--bg));color:var(--link)}
-.rvsugg{margin:6px 0;border:1px solid var(--line);border-radius:4px;overflow:hidden;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.rvsugg{margin:6px 0;border:1px solid var(--line);border-radius:4px;overflow:hidden}
 .rvsugh{padding:2px 8px;border-bottom:1px solid var(--line);color:var(--muted);font-family:-apple-system,BlinkMacSystemFont,sans-serif}
-.rvsdel{padding:0 8px;background:var(--del);color:var(--delb)} .rvsdel::before{content:'− '} .rvsins{padding:0 8px;background:var(--ins);color:var(--insb)} .rvsins::before{content:'+ '}
+.rvsdel,.rvsins{padding:0 8px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.rvsdel{background:var(--del);color:var(--delb)} .rvsdel::before{content:'− '} .rvsins{background:var(--ins);color:var(--insb)} .rvsins::before{content:'+ '}
+/* A suggestion as its doc reads with it, marked as the page marks a change, and its source lines folded under it. */
+.rvsr{padding:2px 10px 2px 16px} .rvsr .chg{cursor:auto} .rvsr>:first-child{margin-top:6px} .rvsr>:last-child{margin-bottom:6px}
+.rvsr.rvswait{padding:6px 10px;color:var(--muted);font-style:italic} .rvsgap{color:var(--muted);text-align:center}
+/* What ReSpec could not link, as ReSpec marks it; its title says why. */
+.rvsr .respec-offending-element{text-decoration:underline wavy var(--delb)}
+.rvssrc{border-top:1px solid var(--line)} .rvssrc>summary{padding:2px 8px;color:var(--muted);font-size:12px;cursor:pointer}
 /* An open card is the one popup: the selected change's own buttons (#pop) wait until it closes. */
 body:has(#rvc:not([hidden])) #pop{display:none}
 @media (min-width:840px){.rv-open main{margin-right:420px}}
@@ -445,7 +454,7 @@ const on=f=>new Set(items.filter(it=>f(it)&&it.at.diff?.closest('section')===s).
 for(const[ks,w]of[[on(said),k=>k>1?' with comments':' with a comment'],[on(it=>it.kind==='r'&&!it.done),k=>' open question'+(k>1?'s':'')]]){if(!ks.size)continue;
 const b=mk('button',{textContent:ks.size+w(ks.size),title:'Step through these '+W.accepted+' changes'}),x=mk('span',{className:'rvn'});
 b.onclick=()=>{if(cur!=='diff')view('diff');const l=groups.filter(g=>g.done&&g.sec===s&&ks.has(g.k));if(l.length)focus(l[(l.indexOf(c)+1)%l.length]);};x.append(' · ',b);n.append(x);}}}
-function take(d){data=d;seen=JSON.stringify(d);paint();}
+function take(d){data=d;seen=JSON.stringify(d);paint();renderSuggestions();}
 wordsOf=x=>x&&W.reviewed&&mine[x.view]?.has(x.k)?{...W,accept:W.reviewed,accept_key:W.reviewed_key,accept_title:W.reviewed_title}:W;
 // On commits, accepting a change resolves the answered threads on it alone (not pending ones, nor ones on
 // text outside a change or across several); taking it back reopens those, not ones resolved by hand.
@@ -631,12 +640,22 @@ heldPart=box&&!s.isCollapsed&&s.rangeCount&&box.contains(s.anchorNode)&&box.cont
 document.addEventListener('click',()=>setTimeout(()=>heldPart=null),true);
 const askDraft=c=>act('✎ Ask',ca.title,()=>askAbout(c));
 // A comment's text as it will read (rendered: html), or as typed while that is not back yet.
-const bodyOf=c=>{const t=mk('div',{className:'rvt rvmd'});if(c.html)t.innerHTML=c.html;else t.textContent=c.body;suggested(t,c.github?.old);return t;};
+const bodyOf=c=>{const t=mk('div',{className:'rvt rvmd'});if(c.html)t.innerHTML=c.html;else t.textContent=c.body;suggested(t,c.github,c.suggestion);return t;};
 // Each suggestion block (```suggestion) in rendered text as a suggested change: the lines it replaces,
-// where the comment's place knows them (old), and its own.
-function suggested(root,old){for(const pre of root.querySelectorAll('pre.suggestion')){const b=mk('div',{className:'rvsugg'}),now=pre.textContent.replace(/\\n$/,'').split('\\n');
-b.append(mk('div',{className:'rvsugh',textContent:'Suggested change'+(old?'':' (the lines it replaces are where it is posted)')}),
-...(old||[]).map(l=>mk('div',{className:'rvsdel',textContent:l})),...now.map(l=>mk('div',{className:'rvsins',textContent:l})));pre.replaceWith(b);}}
+// where the comment's place knows them (at: its old, line and end), and its own. The first, where the
+// server has it as its doc reads with it (shown), shows so, its lines folded under it as Source.
+function suggested(root,at,shown){root.querySelectorAll('pre.suggestion').forEach((pre,i)=>{const b=mk('div',{className:'rvsugg'}),now=pre.textContent.replace(/\\n$/,'').split('\\n'),
+lines=[...(at?.old||[]).map(l=>mk('div',{className:'rvsdel',textContent:l})),...now.map(l=>mk('div',{className:'rvsins',textContent:l}))],s=!i&&shown;
+b.append(mk('div',{className:'rvsugh',textContent:'Suggested change'+(at?.old||s?'':' (the lines it replaces are where it is posted)')}));pre.replaceWith(b);
+if(!s){b.append(...lines);return;}
+const r=mk('div',{className:'rvsr'}),src=mk('details',{className:'rvssrc'}),fail=unrendered.get(s.pending);
+if(s.html)r.innerHTML=s.html;else{r.classList.add('rvswait');r.textContent=s.same?'Reads as it does now':fail?'Not rendered: '+fail+'; its source is below':'Rendering it as the doc reads with it…';}
+src.append(mk('summary',{textContent:'Source · '+(at.end?'lines '+at.line+'–'+at.end:'line '+at.line)}),...lines);src.open=!!fail;b.append(r,src);});}
+// Suggestions the server waits to have rendered (src): one at a time, each in a frame of its own (respec.py's
+// renderSuggested()); the next poll brings its card the render. One that fails says why (unrendered).
+const rendering=new Set(),unrendered=new Map();let renders=Promise.resolve();
+function renderSuggestions(){for(const c of data.comments||[]){const s=c.suggestion;if(!s?.src||rendering.has(s.pending)||!window.renderSuggested)continue;rendering.add(s.pending);
+renders=renders.then(()=>renderSuggested(s.pending,s.src).then(load,e=>{unrendered.set(s.pending,e.message);refreshCard();if(!lp.hidden)list();}));}}
 // A draft's buttons, the same in its card and its panel entry: Accept, on one Claude suggested (it becomes
 // yours as it reads), or else Post; then Edit, ✎ Ask and Delete (pressed twice). They stand under
 // its text (ownRow), as a draft of Claude's has its own under it, never in a header: a button acts on the
@@ -1137,8 +1156,10 @@ def state(run, refresh=None, source=None):
     for r in remotes:
         for c in r.get('comments', []):
             c['html'] = markdown(c['body'])
-    # Comments read rendered, as GitHub shows them (html), their Markdown kept to edit (body).
-    return {'comments': [{**c, 'html': markdown(c.get('body') or '')} for c in doc['comments']], 'proposals': doc['proposals'], 'threads': doc['threads'], 'remotes': remotes,
+    # Comments read rendered, as GitHub shows them (html), their Markdown kept to edit (body), and a
+    # suggestion in one as its doc reads with it (suggestion).
+    return {'comments': [{**c, 'html': markdown(c.get('body') or ''), **({'suggestion': s} if (s := suggestion(run, c)) else {})}
+                         for c in doc['comments']], 'proposals': doc['proposals'], 'threads': doc['threads'], 'remotes': remotes,
             'revisits': [{**{k: r.get(k) for k in ('time', 'file', 'section', 'quote', 'view', 'prompt', 'key',
                                                     'thread', 'revises', 'remote', 'mode', 'weigh', 'comment', 'focus')},
                           'answers': answers.get(r.get('time'), []), **doc['revisits'].get(r.get('time'), {})}
@@ -1279,6 +1300,45 @@ def locate(run, cs):
                 if text and tail and end < len(text) and text[end].strip() == tail and text[end - 1].strip() != tail:
                     end += 1
                 c['github'].update(end=end, href=f"{got[2]}-{c['side']}{end}", old=text[got[1] - 1:end] if text else None)
+
+
+def suggestion(run, c):
+    """A comment's ```suggestion as its doc reads with it, the lines its place has (github's path, line and
+    end) in the PR's head taken out for its own: {html}, the blocks it changes as the page marks a change, or
+    {same} where it reads as the head does; or, while a plugin renders it (respec.py's suggested()),
+    {pending, src}, src the frame that renders it, None while another render is awaited. None for a comment
+    with no suggestion, or none of the head's lines to replace."""
+    g, sug = c.get('github') or {}, re.search(r'```suggestion\n(?:(.*?)\n)?```', c.get('body') or '', re.S)
+    lines = sug and c.get('side') == 'R' and g.get('line') and run.get('head') and file_text(run['repo'], run['head'], g['path'])
+    end = g.get('end') or g.get('line')
+    if not lines or end > len(lines):
+        return None
+    text = '\n'.join(lines[:g['line'] - 1] + ([sug.group(1)] if sug.group(1) is not None else []) + lines[end:])
+    key = hashlib.sha1('\0'.join((run['repo'], run['head'], c['file'], g['path'], text)).encode()).hexdigest()
+    if key not in suggestions:
+        repo = pathlib.Path(run['repo'])
+        sides = next((s for m in docdiff.PLUGINS if hasattr(m, 'suggested') and (s := m.suggested(run, c['file'], g['path'], text))),
+                     None)
+        if not sides and c['file'] == g['path']:
+            at = lambda md: docdiff.inline_images(docdiff.render(md), repo, os.path.dirname(g['path']), run['head'], False)
+            sides = {'old': at(docdiff.read(repo, run['head'], g['path'])), 'new': at(text.encode())}
+        if not sides or 'pending' in sides:
+            return sides
+        page = changed_blocks(sides['old'], sides['new'])
+        suggestions[key] = {'html': page} if page else {'same': True}
+    return suggestions[key]
+
+
+def changed_blocks(old, new):
+    """The blocks of new that differ from old, marked as block_diff() marks them on the page, though not as
+    changes of the page's: without their keys. Blocks apart from each other have a gap between them."""
+    blocks, items, last = docdiff.split_blocks(docdiff.block_diff(old, new, 'sg')[0]), [], None
+    for i, block in enumerate(blocks):
+        if 'class="chg' in block[1]:
+            items += [('', '<div class="rvsgap">⋯</div>')] if last is not None and i > last + 1 else []
+            items.append(block)
+            last = i
+    return re.sub(r'\sdata-[gk]="[^"]*"', '', docdiff.wrap_lists(items))
 
 
 def file_text(repo, rev, path, kept={}):
