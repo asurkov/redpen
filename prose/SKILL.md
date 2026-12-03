@@ -235,7 +235,9 @@ The command is redpen's channel (`base/channel.py`), which keeps `handed.jsonl` 
 `revisit.jsonl`: which requests were handed over, and how.
 
 A review remembers the session that ran docdiff last (`owner` in `.run.json`, from
-`$CLAUDE_CODE_SESSION_ID`, or Codex's `$CODEX_THREAD_ID`). With nobody waiting, a request reaches that
+`$CLAUDE_CODE_SESSION_ID`, or Codex's `$CODEX_THREAD_ID`); one with no owner (run outside a session, or
+before reviews kept one) gets the session whose `channel.py --wait` waits on it first, and keeps it until
+docdiff is run on it again. With nobody waiting, a request reaches that
 session as the code review page's comments do: with the user's next message (redpen's `UserPromptSubmit`
 hook), or, with redpen's Claude Code mod, by the mod's own message while the session is idle or as its
 turn ends. Each comes as its line of `revisit.jsonl` under a line naming the review: handle it as one the
@@ -246,8 +248,8 @@ reply to a thread from elsewhere: those kept in a source's shared store name the
 line), as the store is every page's, and the owner's hook and waiting command look in the store too,
 taking its requests alone, under a line naming the store. So "Claude is watching" there means a command
 that takes the request waits: the owner's, or `channel.py --wait` on the store, which takes them all;
-another session's `review.py --wait` leaves it to its owner, or to the clipboard. A review run outside a
-session has no owner: with nobody waiting, the page copies the prompt for the user to paste.
+another session's `review.py --wait` leaves it to its owner, or to the clipboard. A review no session ran
+or waited on has no owner: with nobody waiting, the page copies the prompt for the user to paste.
 
 ## Review rounds
 

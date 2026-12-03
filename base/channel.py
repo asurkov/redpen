@@ -28,7 +28,9 @@ An ask reaches the session it is for (a page's owner: the session that made the 
 waiting command too. In the session's record, ~/.redpen/code/<session>/review/ (code/recorder.py's),
 its Claude Code mod says every beat that it runs and whether a turn does (mod-watcher), and an ask made
 while no command waited is marked for it (unwatched-comment): the mod sends a prompt of its own, and
-code/review.py's prompt hook hands the asks over with it, or with the user's next message.
+code/review.py's prompt hook hands the asks over with it, or with the user's next message. A docdiff
+review with no owner (run outside a session, or before reviews kept one) gets the session whose --wait
+waits on it first (claim()).
 """
 import argparse, contextlib, datetime, fcntl, json, os, pathlib, re, sys, time
 
@@ -188,6 +190,29 @@ def noted_logs(session):
         return []
 
 
+def claim(log, session):
+    """Makes the session the owner of the review whose log this is, where the review has none; returns
+    whether it did. A docdiff review keeps its owner in .run.json beside its log: the session that ran it
+    last. One run outside a session, or before reviews kept their owner, gets the session whose waiting
+    command waits on it first, so its asks reach that session once no command waits. An owner stays; a
+    store every page shares, and code/'s logs, have no .run.json and are nobody's."""
+    run = log.with_name('.run.json')
+    if not session_record(session) or not run.is_file():
+        return False
+    with locked(log):
+        try:
+            record = json.loads(run.read_text())
+        except (OSError, ValueError):
+            return False
+        if not isinstance(record, dict) or record.get('owner'):
+            return False
+        # By a rename, as the server reads the file at any time.
+        fresh = run.with_name(f'.run.json-{os.getpid()}')
+        fresh.write_text(json.dumps({**record, 'owner': session}))
+        os.replace(fresh, run)
+    return True
+
+
 def delivery(log, session):
     """When an ask made now on the log reaches the session it is for: 'now', taken by a command waiting
     on the log, or sent on by the session's mod while it is idle; 'turn', by that mod as the session's
@@ -250,6 +275,9 @@ def main():
     for log in logs:
         if not log.parent.is_dir():
             sys.exit(f'No such folder: {log.parent}')
+    session = os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID')
+    for log in logs:
+        claim(log, session)
     wait(logs, lambda ask: print(json.dumps(ask, ensure_ascii=False)))
 
 

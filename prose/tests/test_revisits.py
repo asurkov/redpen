@@ -4,9 +4,10 @@ there; else, with no owner, the page copies it for the user to paste.
 
 Run them all: python3 -m unittest discover -s ~/.claude/skills/redpen/prose/tests
 """
-import atexit, json, os, pathlib, shutil, sys, tempfile, time, unittest
+import atexit, json, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
+here = pathlib.Path(__file__).resolve().parent
 home = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix='docdiff-revisits-')))
 atexit.register(shutil.rmtree, home, ignore_errors=True)
 os.environ.setdefault('DOCDIFF_HOME', str(home / '.docdiff'))
@@ -71,6 +72,27 @@ class Revisits(unittest.TestCase):
         (store / 'watcher-d-session').unlink()
         self.channel.beat(log)
         self.assertEqual(docdiff.revisited(self.out, reply, log), {'watched': True, 'delivery': None})
+
+    def test_a_review_with_no_owner_becomes_the_session_s_that_waits_on_it(self):
+        # Run outside a session, or before reviews kept their owner; then a session's channel.py --wait.
+        self.run_by(None)
+        log = self.out / 'revisit.jsonl'
+        self.channel.append(log, {'prompt': 'Shorter?'})
+        waited = subprocess.run([sys.executable, '-I', str(here.parent.parent / 'base/channel.py'), '--wait', str(log)],
+                                env={**os.environ, 'CLAUDE_CODE_SESSION_ID': 'e-session', 'CODEX_THREAD_ID': ''},
+                                capture_output=True, text=True, timeout=30)
+        self.assertIn('Shorter?', waited.stdout)
+        self.assertEqual(json.loads((self.out / '.run.json').read_text())['owner'], 'e-session')
+        # Its command ended, the next revisit goes to it all the same, not by the clipboard.
+        (self.out / 'watcher').unlink()
+        self.assertEqual(docdiff.revisited(self.out, {'prompt': 'And?'}), {'watched': False, 'delivery': 'message'})
+        # An owner stays: the session that ran the review last, or that waited on it first.
+        self.assertFalse(self.channel.claim(log, 'f-session'))
+        self.assertEqual(json.loads((self.out / '.run.json').read_text())['owner'], 'e-session')
+        # A store every page shares is no review: nobody's.
+        store = pathlib.Path(tempfile.mkdtemp(dir=home, prefix='replies-'))
+        self.assertFalse(self.channel.claim(store / 'revisit.jsonl', 'f-session'))
+        self.assertFalse((store / '.run.json').exists())
 
     def test_one_with_no_owner_goes_by_the_clipboard(self):
         self.run_by(None)

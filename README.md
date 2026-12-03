@@ -23,7 +23,7 @@ before the session's first edit), and `prose/` reviews what git has. The ends ar
 | | `code/` | `prose/` |
 |---|---|---|
 | What records the changes | `recorder.py`, a Claude Code or Codex hook on its edit tools (Codex's `apply_patch`), and on its shell commands for what they change in a git work tree | nothing: git has them |
-| How a comment reaches the agent | `review.py --wait`, a command the skill has Claude keep waiting: a comment is handed over as it is made; else `review.py --prompt-hook`, a Claude Code or Codex hook, with the user's next message, or in Claude Code with the mod's own prompt, sent while the session is idle or as its turn ends | `base/channel.py --wait`, a command the skill has Claude keep waiting on the review's `revisit.jsonl`, or `review.py --wait`, which waits on the reviews the session ran; else as `code/`'s comments, by the hook or the mod's prompt, to the session that ran the review last (`owner` in `.run.json`); a review run outside a session, by the clipboard |
+| How a comment reaches the agent | `review.py --wait`, a command the skill has Claude keep waiting: a comment is handed over as it is made; else `review.py --prompt-hook`, a Claude Code or Codex hook, with the user's next message, or in Claude Code with the mod's own prompt, sent while the session is idle or as its turn ends | `base/channel.py --wait`, a command the skill has Claude keep waiting on the review's `revisit.jsonl`, or `review.py --wait`, which waits on the reviews the session ran; else as `code/`'s comments, by the hook or the mod's prompt, to the session that ran the review last (`owner` in `.run.json`), or, for one that has none, whose `channel.py --wait` waited on it first; a review no session ran or waited on, by the clipboard |
 | Where the state is kept | `~/.redpen/code/<session>/`, under Claude Code's session id or Codex's thread id | `~/.docdiff/<name>/` |
 
 `review.py --git` needs neither end to show a page: it reviews a git work tree against a commit, whoever
@@ -585,7 +585,7 @@ reviews' addresses and its state.
 | File | What |
 |---|---|
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py` and the rest to `prose/docdiff.py`, each run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
-| `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next |
+| `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next, and run in a session makes it the owner of a docdiff review that has none |
 | `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. docdiff builds its pages with it, and the review page's Rendered view shows a `.md` file with it |
 | `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, docdiff puts it in each page it builds, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 
