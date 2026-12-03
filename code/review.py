@@ -2745,7 +2745,8 @@ def block_lines(diff, text, page):
     placed = subprocess.run(['pandoc', '-f', 'gfm+sourcepos', '-t', 'html'], input=text.encode(), capture_output=True)
     if placed.returncode:
         return None
-    blocks, shown = diff.split_blocks(placed.stdout.decode()), diff.split_blocks(page)
+    # Less what render() drops, as it drops it, so the two split alike.
+    blocks, shown = diff.split_blocks(diff.PAGE_WIDE_TAGS.sub('', placed.stdout.decode())), diff.split_blocks(page)
     tag = lambda block: (re.match(r'\s*<(\w+)', block) or [None, None])[1]
     if len(blocks) != len(shown) or any(tag(a) != tag(b) for (_, a), (_, b) in zip(blocks, shown)):
         return None

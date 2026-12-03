@@ -939,6 +939,14 @@ class Rendered(unittest.TestCase):
         self.assertEqual((diff['changes'], diff['lines']), (0, {}))
         self.assertEqual(diff['unrendered'], [{'leftStart': 2, 'leftEnd': 4, 'rightStart': 2, 'rightEnd': 4}])
 
+    def test_a_doc_with_raw_html_its_render_drops_is_placed_in_the_source_still(self):
+        write(self.top, {'docs/a.md': '# T\n\n<style>p{color:red}</style>\n\nAlpha beta.\n'})
+        git(self.top, 'commit', '-qam', 'styled')
+        write(self.top, {'docs/a.md': '# T\n\n<style>p{color:red}</style>\n\nAlpha gamma.\n'})
+        rv = reviewed(self.top)
+        diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
+        self.assertEqual([placed['right'] for placed in diff['lines'].values()], [[5, 5]])
+
     def test_its_relative_images_are_the_work_tree_s_and_no_other_file_is_read(self):
         (self.top / 'docs/pic.png').write_bytes(b'\x89PNG\r\n\x1a\n' + bytes(16))
         (self.top / 'docs/notes.txt').write_text('not an image')
