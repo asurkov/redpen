@@ -645,12 +645,9 @@ async function show(key, place) {
   const isEndingsOnly = isText && left.text !== right.text && left.text.replace(/\r\n?/g, '\n') === right.text.replace(/\r\n?/g, '\n');
   const isShown = isText && !isEndingsOnly;
   state.isText = isShown;
-  // A Markdown file shown as text can be read rendered too. Going to a line of it (a thread's, an
-  // overview block's) shows its source, where lines are.
+  // A Markdown file shown as text can be read rendered too; a line gone to there (a link's, an answer's
+  // change) is found in the rendered doc.
   state.isRenderable = isShown && isMarkdown(file);
-  if (typeof place === 'number' && state.isRendered) {
-    keepRendered(false);
-  }
   const isRenderedShown = state.isRenderable && state.isRendered;
   // One shown rendered again (after an accept, say) keeps the doc in view till the new one is drawn.
   if (!isRenderedShown) {
@@ -747,8 +744,11 @@ async function drawRendered(key, view, place) {
   state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered, blocks: diff.blocks };
   state.renderedDrawn = '';
   showRendered(true);
-  await renderedView.show(diff.html, place && typeof place === 'object' ? undefined : place);
-  if (place?.thread) {
+  const isLine = typeof place === 'number';
+  await renderedView.show(diff.html, isLine || place && typeof place === 'object' ? undefined : place);
+  if (isLine) {
+    focusLine(place);
+  } else if (place?.thread) {
     focusThread(place.thread);
   } else if (place?.outlined) {
     const found = renderedIn(place.outlined);
@@ -928,13 +928,33 @@ function threadSpots() {
     if (at < 0) {
       continue;
     }
-    const nth = blocks.slice(0, at).filter(block => block?.[3] && block[2] === blocks[at][2]).length;
-    const block = renderedView.reading(blocks[at][2], nth);
+    const block = stillBlock(at);
     if (block) {
       spots.set(block, [...(spots.get(block) || []), thread]);
     }
   }
   return spots;
+}
+
+// The element of the server's block at (state.rendered.blocks), one shown unchanged: found in the doc by
+// its words, the nth of those shown unchanged that read alike.
+function stillBlock(at) {
+  const blocks = state.rendered.blocks;
+  const nth = blocks.slice(0, at).filter(block => block?.[3] && block[2] === blocks[at][2]).length;
+  return renderedView.reading(blocks[at][2], nth);
+}
+
+// Brings a line of the right text into view in the rendered doc: the change or the block shown unchanged
+// whose lines hold it, else the first of them below it (a blank line's), else the last.
+function focusLine(line) {
+  const spots = [
+    ...renderedView.changes.map((change, index) => ({ lines: state.rendered?.lines?.[change.key]?.right, go: () => renderedView.goTo(index) })),
+    ...(state.rendered?.blocks || []).map((block, at) => block?.[3] && { lines: block, at }).filter(Boolean)
+      .map(({ lines, at }) => ({ lines, go: () => stillBlock(at) && renderedView.pickBlock(stillBlock(at)) })),
+  ].filter(spot => spot.lines).sort((a, b) => a.lines[0] - b.lines[0]);
+  const spot = spots.find(candidate => candidate.lines[0] <= line && line <= candidate.lines[1])
+    || spots.find(candidate => candidate.lines[0] >= line) || spots.at(-1);
+  return spot ? spot.go() : toast(`Line ${line} is not found in the rendered doc: v shows it in the source.`);
 }
 
 // Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are

@@ -153,8 +153,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
   in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
   rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
-  browser keeping it, until `v` again; going to a line (a link into the page, the change an answer
-  links to) shows the source.
+  browser keeping it, until `v` again. Going to a line of it (a link into the page, the change an
+  answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
+  line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
 - The diff compares lines, not how they end. A change of the line endings alone says so ("Only the
   line endings changed: LF → CRLF"), accepted or rejected whole; one beside other changes is named
   in the file bar. A line ending the page's editor and the server split differently (a lone CR)
