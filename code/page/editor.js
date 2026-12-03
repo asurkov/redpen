@@ -27,12 +27,31 @@ export const goesWords = (agent, delivery) =>
   delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
     : `Goes to ${agent} with your next message in the chat`;
 
+// The tokens (base/tokens.css) a mark in the overview ruler takes its colour from, by its kind.
+const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', commented: '--amber', answered: '--dim' };
+
+// A mark's colour in the overview ruler, by its kind: the theme's, so it turns with light and dark.
+const rulerColor = kind => ({ id: `redpen.${kind}` });
+
 export function loaded() {
   return new Promise(resolve => {
     window.require.config({ paths: { vs: new URL('../../vs', location.href).pathname } });
     window.require(['vs/editor/editor.main'], () => {
       const dark = matchMedia('(prefers-color-scheme: dark)');
-      const themed = () => monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
+      // Monaco's own theme, light or dark, with the page's colours for the marks in its overview ruler
+      // (rulerColor()), read from the tokens as they are in that scheme.
+      const themed = () => {
+        const tokens = getComputedStyle(document.documentElement);
+        const name = dark.matches ? 'redpen-dark' : 'redpen-light';
+        monaco.editor.defineTheme(name, {
+          base: dark.matches ? 'vs-dark' : 'vs',
+          inherit: true,
+          rules: [],
+          colors: Object.fromEntries(Object.entries(rulerTokens).map(([kind, token]) =>
+            [`redpen.${kind}`, tokens.getPropertyValue(token).trim()])),
+        });
+        monaco.editor.setTheme(name);
+      };
       dark.addEventListener('change', themed);
       themed();
       resolve();
@@ -411,7 +430,7 @@ export class DiffView {
           isWholeLine: true,
           className: `${kind}Line`,
           linesDecorationsClassName: `${kind}Edge`,
-          overviewRuler: { color: kind === 'answered' ? '#8a8a8a' : '#d9a520', position: monaco.editor.OverviewRulerLane.Center },
+          overviewRuler: { color: rulerColor(kind), position: monaco.editor.OverviewRulerLane.Center },
         },
       };
     }));
@@ -939,7 +958,7 @@ function marginMark(change) {
     const line = Math.max(1, change.modifiedStartLineNumber);
     return {
       range: new monaco.Range(line, 1, line, 1),
-      options: { linesDecorationsClassName: isAtTop ? 'removedMark atTop' : 'removedMark', overviewRuler: { color: '#b3372f', position: Left } },
+      options: { linesDecorationsClassName: isAtTop ? 'removedMark atTop' : 'removedMark', overviewRuler: { color: rulerColor('removed'), position: Left } },
     };
   }
   const isAdded = !(change.originalEndLineNumber > 0);
@@ -948,7 +967,7 @@ function marginMark(change) {
     options: {
       isWholeLine: true,
       linesDecorationsClassName: isAdded ? 'addedMark' : 'changedMark',
-      overviewRuler: { color: isAdded ? '#2b7a3d' : '#3a78c2', position: Left },
+      overviewRuler: { color: rulerColor(isAdded ? 'added' : 'changed'), position: Left },
     },
   };
 }
