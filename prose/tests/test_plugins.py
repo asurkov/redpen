@@ -98,6 +98,20 @@ class Blocks(unittest.TestCase):
         # Each side keeps its own comment: an accepted copy is the base's page.
         self.assertEqual(docdiff.apply(pieces, 'old', set()), docdiff.apply(docdiff.block_diff(old, old, 'x')[2], 'old', set()))
 
+    def test_a_definition_list_s_terms_and_definitions_are_blocks_of_their_own(self):
+        old = '<dl>\n<dt>GNAP</dt>\n<dd>Grant one.</dd>\n<dt>AS</dt>\n<dd>A server.</dd>\n<dt>RS</dt>\n<dd>Resource.</dd>\n</dl>'
+        new = old.replace('Grant one', 'Grant two').replace('A server', 'A scoped server').replace('<dt>RS</dt>\n<dd>Resource.</dd>\n', '')
+        page, n, pieces = docdiff.block_diff(old, new, 'x')
+        # Two definitions edited, each a change of its own, and a term removed with its definition.
+        self.assertEqual(n, 3)
+        self.assertRegex(page, r'<div class="chg blk" data-kind="del"[^>]*>.*<dl>\s*<dt>RS</dt>')
+        # The accepted copies put the list back together.
+        self.assertEqual(docdiff.apply(pieces, 'new', set()), new.replace('\n', ''))
+        self.assertEqual(docdiff.apply(pieces, 'old', set()), old.replace('\n', ''))
+        # A definition rewritten whole is boxed as a definition.
+        page = docdiff.block_diff(old, old.replace('Resource.', 'Entirely other words, written anew from the start.'), 'x')[0]
+        self.assertRegex(page, r'<dd class="chg blk" data-kind="add"')
+
 
 class Renders(unittest.TestCase):
     def test_a_docs_meta_link_and_style_elements_are_dropped_and_its_style_attributes_kept(self):

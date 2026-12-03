@@ -1,6 +1,6 @@
 """redpen's diff of rendered Markdown: a doc rendered by pandoc, split into its blocks (paragraphs,
-headings, list items, table rows), and diffed block by block, a lightly edited block word by word, a
-rewritten one whole. It reads no repository: texts in, HTML out.
+headings, list items, a definition list's terms and definitions, table rows), and diffed block by block,
+a lightly edited block word by word, a rewritten one whole. It reads no repository: texts in, HTML out.
 
 prose/docdiff.py builds its review pages with it, its accepted copies being pages apply() put together;
 code/review.py diffs a .md file with it for the review page's Rendered view.
@@ -17,7 +17,7 @@ import base64, difflib, functools, hashlib, html, mimetypes, os, re, subprocess,
 # Tags, entities, words and single punctuation marks, each with its trailing space: "nothing," and
 # "nothing" share the word.
 TOKEN = re.compile(r"<[^>]+>|&#?\w+;\s*|\w+(?:['’]\w+)*\s*|[^\w\s<]\s*|\s+")
-BLOCK = re.compile(r'</?(?:p|li|ul|ol|h\d|tr|td|th|table|pre|blockquote|div)\b')
+BLOCK = re.compile(r'</?(?:p|li|ul|ol|dl|dt|dd|h\d|tr|td|th|table|pre|blockquote|div)\b')
 # Edits this few words apart in one block are one change to step to.
 MERGE_WORDS = 3
 # Unchanged words on each side that go into a change's key, so an accepted change comes back when
@@ -178,8 +178,9 @@ class ListTag(str):
 
 
 def split_blocks(page):
-    """pandoc HTML as its top-level blocks, each list item a block of its own, and so is bare text between
-    blocks, with its inline elements: [(list tag or '', html)]. A ReSpec algorithm (ALGORITHM) is seen through
+    """pandoc HTML as its top-level blocks, each list item a block of its own, and each term and definition
+    of a definition list, and so is bare text between blocks, with its inline elements: [(list tag or '',
+    html)]. A ReSpec algorithm (ALGORITHM) is seen through
     and left out, as the render leaves out sections: its steps are items of a list, and text that opens it
     outside a paragraph is bare text. So the pages apply() puts back together have no such wrappers."""
     out, depth, start, lst, n, bare, gap, algorithms = [], 0, None, '', 1, None, 0, 0
@@ -211,7 +212,7 @@ def split_blocks(page):
                 out.append((lst, m.group(0)))
             continue
         if not closing:
-            if depth == 0 and not lst and name in ('ul', 'ol'):
+            if depth == 0 and not lst and name in ('ul', 'ol', 'dl'):
                 lst = m.group(0)
                 first = re.search(r'\sstart="?(-?\d+)', lst)
                 n = int(first.group(1)) if first else 1
@@ -303,7 +304,9 @@ def whole_blocks(run, gid):
     key. Old text sits under a one-line summary, open when it is short. Consecutive removed blocks share
     one box, and so do consecutive added ones, paragraphs and list items alike."""
     key = hashlib.sha1('|'.join(f'{k}|{text(o)}|{text(w)}' for _, k, o, w in run).encode()).hexdigest()[:12]
-    inner = lambda b: re.sub(r'^<li\b[^>]*>|</li>$', '', b)
+    # An item's own tag (li; dt or dd, a definition list's), which its box stands in place of.
+    item = lambda b: re.match(r'<(\w+)', b).group(1).lower()
+    inner = lambda b: re.sub(r'^<(?:li|dt|dd)\b[^>]*>|</(?:li|dt|dd)>$', '', b)
     merged = []
     for (lst, kind, old, new), box in zip(run, box_of([kind for _, kind, _, _ in run])):
         if box < len(merged):
@@ -327,7 +330,7 @@ def whole_blocks(run, gid):
             was = (f'<details class="was"{" open" if short else ""}><summary>{label}: {html.escape(head)}</summary>'
                    f'<div class="old">{body(olds)}</div></details>')
         now = f'<div class="now">{body(news)}</div>' if news else ''
-        tag = 'li' if lst else 'div'
+        tag = item((news or olds)[0][1]) if lst else 'div'
         out.append((lst, f'<{tag} class="chg blk" data-kind="{kind}" data-g="{gid}" data-k="{key}">{was}{now}</{tag}>'))
     return out, key
 

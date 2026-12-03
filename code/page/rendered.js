@@ -107,10 +107,11 @@ export class RenderedView {
     this.handlers.picked();
   }
 
-  // The doc's blocks as the diff lays them out: its top-level blocks, a list's items each one.
+  // The doc's blocks as the diff lays them out: its top-level blocks, a list's items each one, and a
+  // definition list's terms and definitions.
   items() {
     const main = this.frame.contentDocument?.querySelector('main');
-    return [...main?.children || []].flatMap(child => (/^(UL|OL)$/.test(child.tagName) ? [...child.children] : [child]));
+    return [...main?.children || []].flatMap(child => (/^(UL|OL|DL)$/.test(child.tagName) ? [...child.children] : [child]));
   }
 
   // The doc's blocks shown unchanged, none in a change, each with its words, in the doc's order.

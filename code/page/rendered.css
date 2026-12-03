@@ -112,6 +112,11 @@ li.blk {
   padding-left: 6px;
 }
 
+/* A definition boxed keeps its indent, the browser's 40px. */
+dd.blk {
+  margin-left: 27px;
+}
+
 .blk[data-kind=add] {
   border-color: var(--added);
 }

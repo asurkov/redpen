@@ -1151,6 +1151,19 @@ class RenderedSpec(unittest.TestCase):
         diff = self.rendered(rv, 'left=orig&right=disk', index_key)
         self.assertEqual([placed['right'] for placed in diff['lines'].values() if not placed.get('elsewhere')], [[2, 2]])
 
+    def test_a_definition_list_s_terms_are_placed_each_on_its_own_lines(self):
+        terms = '<dl>\n<dt>GNAP</dt>\n<dd>Grant one.</dd>\n<dt>AS</dt>\n<dd>A server.</dd>\n</dl>\n'
+        write(self.top, {'spec/section/a.html': terms})
+        git(self.top, 'commit', '-qam', 'terms')
+        write(self.top, {'spec/section/a.html': terms.replace('Grant one', 'Grant two').replace('A server', 'A scoped server')})
+        rv = reviewed(self.top)
+        pending = self.rendered(rv)['pending']
+        rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('base', 'disk'))])
+        diff = self.rendered(rv)
+        self.assertEqual(diff['changes'], 2)
+        # Each definition its own block: accepting one takes its own line alone.
+        self.assertEqual(sorted(placed['right'] for placed in diff['lines'].values() if placed['right']), [[3, 3], [5, 5]])
+
     def test_a_spec_whose_blocks_have_no_marks_shows_without_its_lines(self):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
         rv = reviewed(self.top)

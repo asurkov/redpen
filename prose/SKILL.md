@@ -8,7 +8,7 @@ argument-hint: "[repo path] [base revision] [head revision | PR] [paths…]"
 
 Renders old = the file at a base revision (default `HEAD`) and new = the working tree (staged,
 unstaged and untracked `.md` files) with pandoc, compares the two renders paragraph by paragraph (headings,
-list items and tables count as paragraphs), and writes one page. Added paragraphs show as plain text with
+list items, a definition list's terms and definitions, and tables count as paragraphs), and writes one page. Added paragraphs show as plain text with
 a green bar; removed ones sit under a one-line summary with a red bar, open up to 200 words and folded
 past that; a lightly edited one is word-diffed inline; consecutive added and removed paragraphs within a
 section are one change, all its old text first, then all its new, each in one box with one bar,

@@ -34,7 +34,7 @@ button:not(:disabled):hover{background:var(--hover)} button:focus-visible{outlin
 ins{background:var(--added-wash);text-decoration:none;box-shadow:inset 0 -2px var(--added)}
 del{background:var(--removed-wash);color:var(--removed);text-decoration:line-through}
 .chg{cursor:pointer}
-.blk{border-left:3px solid var(--line);padding-left:10px;margin-left:-13px} li.blk{margin-left:0;padding-left:6px}
+.blk{border-left:3px solid var(--line);padding-left:10px;margin-left:-13px} li.blk{margin-left:0;padding-left:6px} dd.blk{margin-left:27px}
 .blk[data-kind=add]{border-color:var(--added)} .blk[data-kind=del]{border-color:var(--removed)} .blk[data-kind=rw]{border-color:var(--amber)}
 .blk[data-kind=del] .was .old{border-left:0;padding-left:0}
 .blk.fresh{border-left-color:var(--link)} .fresh-b{box-shadow:-10px 0 0 var(--ground),-13px 0 0 var(--link)} li.fresh-b,td.fresh-b,th.fresh-b{box-shadow:inset 3px 0 var(--link);padding-left:9px}
