@@ -224,10 +224,8 @@ The server writes both into the review's dir, `<out>`:
 **Watching for revisits.** While the user reviews, keep one background Bash command (`run_in_background`)
 waiting for the next request. It has no time limit, unlike Monitor. It prints each request nobody was
 handed, as its line of `revisit.jsonl`, and exits; one sent between a wait and the next is printed by
-the next as it starts. While it waits, the page says "sent, Claude is watching" on Send; with nobody
-waiting, the page copies the prompt for the user to paste, and no later wait prints that request. When
-the command exits, start the next wait at once, then handle each request and append its answer to
-`answers.jsonl`.
+the next as it starts. While it waits, the page says "sent, Claude is watching" on Send. When the command
+exits, start the next wait at once, then handle each request and append its answer to `answers.jsonl`.
 
 ```bash
 python3 -I ~/.claude/skills/redpen/base/channel.py --wait ~/.docdiff/<name>/revisit.jsonl
@@ -235,6 +233,16 @@ python3 -I ~/.claude/skills/redpen/base/channel.py --wait ~/.docdiff/<name>/revi
 
 The command is redpen's channel (`base/channel.py`), which keeps `handed.jsonl` beside each
 `revisit.jsonl`: which requests were handed over, and how.
+
+A review remembers the session that ran docdiff last (`owner` in `.run.json`, from
+`$CLAUDE_CODE_SESSION_ID`, or Codex's `$CODEX_THREAD_ID`). With nobody waiting, a request reaches that
+session as the code review page's comments do: with the user's next message (redpen's `UserPromptSubmit`
+hook), or, with redpen's Claude Code mod, by the mod's own message while the session is idle or as its
+turn ends. Each comes as its line of `revisit.jsonl` under a line naming the review: handle it as one the
+command prints. The page says which ("goes to Claude at once", "when its turn ends", "with your next
+message in the chat"). `python3 ~/.claude/skills/redpen/code/review.py --wait`, the code review's
+waiting command, waits for these requests too, so one command serves both pages. A review run outside a
+session has no owner: with nobody waiting, the page copies the prompt for the user to paste.
 
 ## Review rounds
 

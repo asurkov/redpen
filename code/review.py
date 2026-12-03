@@ -1297,8 +1297,8 @@ class Review:
             # Claude's command waits for comments now: this one is sent, with any made before it.
             if channel.watching(self.sent) == 'wait':
                 self.post(channel)
-            elif re.fullmatch(r'[\w-]+', self.reached_session()):
-                write_atomic(store / self.reached_session() / 'review' / 'unwatched-comment', now().encode())
+            else:
+                channel.mark_unwatched(self.reached_session())
         return comment
 
     def reached_session(self):
@@ -1307,12 +1307,8 @@ class Review:
         return self.git.get('owner') or '' if self.git else self.session
 
     def delivery(self):
-        """When a comment made now reaches Claude: 'now', taken by its waiting command (--wait) or sent
-        on by the Claude Code mod of its idle session; 'turn', by that mod once the session's turn
-        ends; 'message', with the user's next message there."""
-        if shared('channel').watching(self.sent) == 'wait':
-            return 'now'
-        return {'idle': 'now', 'busy': 'turn'}.get(mod_state(self.reached_session()), 'message')
+        """When a comment made now reaches Claude (see delivery() in ../base/channel.py)."""
+        return shared('channel').delivery(self.sent, self.reached_session())
 
     def uncomment(self, comment_id):
         with shared('channel').locked(self.sent):
@@ -1615,7 +1611,7 @@ class Review:
                           'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
                           'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
-        drafter = self.agent() if mod_state(self.session) else None
+        drafter = self.agent() if shared('channel').mod_state(self.session) else None
         return {'asked': asked.get('time'), 'drafter': drafter, 'trees': trees,
                 'isDrafting': bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])}
 
@@ -2254,7 +2250,8 @@ def outline_update_asked(changes, items, git=None):
 def prompt_hook():
     """Hands the session's comments to the model with the prompt being submitted: the waiting ones,
     and the sent ones no waiting command took, of the session's own record and of the git reviews
-    made from it. A failure never blocks the prompt: it goes to stderr and the exit status stays 0."""
+    made from it, and the revisits of the docdiff reviews it ran. A failure never blocks the prompt: it
+    goes to stderr and the exit status stays 0."""
     try:
         data = json.load(sys.stdin)
         session = data.get('session_id', '')
@@ -2270,12 +2267,18 @@ def prompt_hook():
                 told = [comment for ask in asks for comment in ask.get('comments') or []] + comments
                 if told:
                     found.append((review, comments, asks, described(told, review.git, review.session, review)))
+        revisits = []
+        for folder in owned_docs(session):
+            with channel.locked(folder / 'revisit.jsonl'):
+                asks = channel.waiting(folder / 'revisit.jsonl')
+            if asks:
+                revisits.append((folder / 'revisit.jsonl', asks, revisits_described(folder, asks)))
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
         # come with the prompt, so it is not told to start one.
         unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
-        if not found and not unwaited:
+        if not found and not revisits and not unwaited:
             return
-        context = '\n\n'.join([text for *_, text in found] + unwaited)
+        context = '\n\n'.join([text for *_, text in found] + [text for *_, text in revisits] + unwaited)
         print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': context}}))
         sys.stdout.flush()
         for review, comments, asks, _ in found:
@@ -2287,13 +2290,36 @@ def prompt_hook():
                     left = [comment for comment in review.comments() if comment.get('id') not in told]
                     write_atomic(review.folder / 'comments.json', json.dumps(left, indent=1).encode())
                 channel.mark(review.sent, asks, 'prompt')
+        for log, asks, _ in revisits:
+            with channel.locked(log):
+                channel.mark(log, asks, 'prompt')
     except Exception as e:
         print(f'redpen review hook: {e!r}', file=sys.stderr)
 
 
+def owned_docs(session):
+    """The docdiff reviews (../prose/docdiff.py) the session ran last, by their folders: their revisits
+    reach it as its comments do. docdiff keeps its reviews in DOCDIFF_HOME, else ~/.docdiff."""
+    if not re.fullmatch(r'[\w-]+', session or ''):
+        return []
+    docs = pathlib.Path(os.environ.get('DOCDIFF_HOME') or home / '.docdiff').expanduser()
+    return [folder for folder in (sorted(docs.iterdir()) if docs.is_dir() else [])
+            if (read_json(folder / '.run.json', {}) or {}).get('owner') == session]
+
+
+def revisits_described(folder, asks):
+    """A docdiff review's revisits as the model is told them: each its line of revisit.jsonl, as
+    ../base/channel.py --wait prints it, to handle as docdiff's skill says."""
+    return '\n'.join([f'The user revisits the docs of the docdiff review {folder.name} ({folder}). Each line below is '
+                      'a request of its revisit.jsonl, as `channel.py --wait` prints one: handle it as docdiff\'s skill '
+                      f'says ({here.parent / "prose/SKILL.md"}), its answer appended to {folder / "answers.jsonl"}.',
+                      *(json.dumps(ask, ensure_ascii=False) for ask in asks)])
+
+
 def count_comments(session):
-    """Prints how many comments of the session's page and of its git reviews' wait for the prompt hook:
-    made while no command of the session's waited, and handed to nobody yet. The Claude Code mod's
+    """Prints how many comments of the session's page and of its git reviews', and revisits of the
+    docdiff reviews it ran, wait for the prompt hook: made while no command of the session's waited, and
+    handed to nobody yet. The Claude Code mod's
     prompt says so, and the hook hands them over with it. An ask for an overview is no comment: the
     mod asks a fork for it."""
     channel = shared('channel')
@@ -2305,38 +2331,31 @@ def count_comments(session):
         told = (read_json(folder / 'comments.json', []) +
                 [comment for ask in channel.waiting(folder / 'sent.jsonl') for comment in ask.get('comments') or []])
         count += sum(1 for comment in told if isinstance(comment, dict) and not comment.get('describe'))
+    for folder in owned_docs(session):
+        if channel.watching(folder / 'revisit.jsonl') != 'wait':
+            count += len(channel.waiting(folder / 'revisit.jsonl'))
     print(count)
 
 
-def mod_state(session):
-    """What the session's Claude Code mod says of it while the mod runs (review/mod-watcher, rewritten
-    every 1.5 s): 'idle', a comment made now reaches the session at once, by a prompt of the mod's;
-    'busy', once its turn ends. None where no mod runs: a closed session, Codex, no mod."""
-    if not re.fullmatch(r'[\w-]+', session or ''):
-        return None
-    watcher = store / session / 'review' / 'mod-watcher'
-    try:
-        if time.time() - watcher.stat().st_mtime >= shared('channel').fresh_seconds:
-            return None
-        state = watcher.read_text().strip()
-    except OSError:
-        return None
-    return state if state in ('idle', 'busy') else None
-
-
 def unwaited_reviews(session):
-    """What tells the model to start its waiting command: said while a git review of the session's
-    that something was done in lately has no command waiting for its comments, and no Claude Code mod
-    sends them on."""
+    """What tells the model to start its waiting command: said while a git review of the session's, or
+    a docdiff review it ran, that something was done in lately has no command waiting for its comments,
+    and no Claude Code mod sends them on."""
     channel = shared('channel')
     titles = []
-    for name in owned(session) if not mod_state(session) else []:
+    is_unsent = not channel.mod_state(session)
+    for name in owned(session) if is_unsent else []:
         folder = store / name / 'review'
         marks = [store / name / 'git.json', folder / 'journal.json', folder / 'comments.json',
                  folder / 'sent.jsonl', folder / 'answers.jsonl']
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
         if time.time() - last < active_seconds and channel.watching(folder / 'sent.jsonl') != 'wait':
             titles.append(git_info(store / name)['title'])
+    for folder in owned_docs(session) if is_unsent else []:
+        marks = [folder / name for name in ('.run.json', 'review.json', 'revisit.jsonl', 'answers.jsonl')]
+        last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
+        if time.time() - last < active_seconds and channel.watching(folder / 'revisit.jsonl') != 'wait':
+            titles.append(f'the docdiff review {folder.name}')
     if not titles:
         return []
     return [f"No command of yours waits for the comments of the review page of {'; '.join(titles)}. Run "
@@ -2356,11 +2375,13 @@ def waited_reviews(session):
 
 
 def wait(session):
-    """Prints the comments nobody took that the pages of the session and of its git reviews sent, or
-    else waits for the next ones, and ends: Claude keeps it running in the background while the user
-    reviews, and starts it again each time. A git review made while it waits is waited on too."""
-    if not waited_reviews(session):
-        sys.exit(f'No record of session {session!r}: it edited no file yet, or --session names no session.')
+    """Prints the comments nobody took that the pages of the session and of its git reviews sent, and
+    the revisits of the docdiff reviews it ran, or else waits for the next ones, and ends: Claude keeps
+    it running in the background while the user reviews, and starts it again each time. A git review
+    made while it waits is waited on too, and so is a docdiff review."""
+    if not waited_reviews(session) and not owned_docs(session):
+        sys.exit(f'No record of session {session!r}: it edited no file and ran no docdiff review yet, '
+                 'or --session names no session.')
     channel = shared('channel')
     while True:
         handed = 0
@@ -2372,6 +2393,15 @@ def wait(session):
                 review.post(channel)
             handed += channel.hand_over(review.sent, 'wait',
                                         lambda ask: print(described(ask.get('comments') or [], review.git, review.session, review)))
+        for folder in owned_docs(session):
+            log = folder / 'revisit.jsonl'
+            channel.beat(log)
+            with channel.locked(log):
+                asks = channel.waiting(log)
+                if asks:
+                    print(revisits_described(folder, asks), flush=True)
+                    channel.mark(log, asks, 'wait')
+                    handed += len(asks)
         if handed:
             return
         time.sleep(1)
