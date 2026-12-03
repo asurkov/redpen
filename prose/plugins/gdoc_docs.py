@@ -11,21 +11,8 @@ gdocsync's own map of the repo has one.
 """
 import html, json, pathlib, urllib.parse
 
-STYLE = '''
-.docs{margin:16px 0 8px;font-size:14px;overflow-wrap:normal} .docs table{border-collapse:collapse;width:100%}
-.docs th,.docs td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-.docs th{color:var(--muted);font-weight:400;font-size:12px} .docs td:first-child{font-weight:600}
-.docs .ok{color:var(--muted)} .docs td:first-child .dl{color:var(--fg)} .docs .links{font-size:13px;margin-top:2px}
-.docs th.on{color:var(--fg);font-weight:600} .docs .since{color:var(--muted);font-size:12px} .docs a[target]{white-space:nowrap}
-'''
-
-SCRIPT = '''
-// Each doc's name, and its counts on the page's own link, scroll to its section, just below the sticky
-// header; a doc with no section (nothing changed on this link) is plain text.
-for(const a of document.querySelectorAll('.docs .dl')){const s=[...document.querySelectorAll('section')].find(s=>s.dataset.file===a.dataset.file);
-if(!s){a.replaceWith(a.textContent);continue;}
-a.onclick=e=>{e.preventDefault();scrollTo({top:s.getBoundingClientRect().top+scrollY-document.querySelector('header').offsetHeight-8,behavior:'smooth'});};}
-'''
+# This plugin's style and script for the page are page/gdoc_docs.css and page/gdoc_docs.js (see page_code() in
+# docdiff.py).
 
 
 def add_args(p):

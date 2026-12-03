@@ -568,6 +568,7 @@ reviews' addresses and its state.
 |---|---|
 | `docdiff.py` | builds a review's page from two revisions of a repo (rendered with pandoc), and answers every review's requests |
 | `plugins/` | review comments and questions to Claude, ReSpec specs, a GitHub PR, Google Docs and their comments |
+| `page/` | the page's own style and script, docdiff's (`docdiff.css`, `docdiff.js`) and a plugin's (`<plugin>.css`, `.js`), read as each page is built and put in it, so its policy still allows its one script by hash; a plugin may still hold them as its `STYLE` and `SCRIPT` |
 
 ## base/
 
