@@ -596,20 +596,25 @@ def command_words(command):
 def named_paths(command, cwd):
     """The places a shell command names, read from the command's folder and from each folder a cd in
     it goes to: of a word that is a file, its folder, where a file moved next to it lands too; of one
-    that is a folder, the folder; and of one with a / in it, or given to an mv, that is not there yet
-    but its folder is, the path (where a folder moved lands), a * in it matching as in a git pathspec."""
+    that is a folder, the folder; of one with a / in it, or given to an mv, that is not there yet
+    but its folder is, the path (where a folder moved lands), a * in it matching as in a git pathspec;
+    and of one given to a mkdir, the folder, its own folder there or not (where a file moved into it
+    lands)."""
     words = command_words(command)
     folders = [cwd] + [os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
                        for before, word in zip([''] + words, words) if before == 'cd']
     paths = set()
-    # Whether the words are an mv's (git mv's too), until the command ends.
-    is_moving = False
+    # Whether the words are an mv's (git mv's too), or a mkdir's, until the command ends.
+    is_moving = is_making = False
     for before, word in zip([''] + words, words):
         if word in ('&&', '||', ';', '|', '&'):
-            is_moving = False
+            is_moving = is_making = False
             continue
         if word == 'mv':
             is_moving = True
+            continue
+        if word == 'mkdir':
+            is_making = True
             continue
         is_last = word.endswith(';')
         word = word.rstrip(';')
@@ -621,10 +626,10 @@ def named_paths(command, cwd):
                     paths.add(path)
                 elif os.path.lexists(path):
                     paths.add(os.path.dirname(path))
-                elif ('/' in word or is_moving) and os.path.isdir(os.path.dirname(path)):
+                elif is_making or ('/' in word or is_moving) and os.path.isdir(os.path.dirname(path)):
                     paths.add(path)
         if is_last:
-            is_moving = False
+            is_moving = is_making = False
     return sorted(paths)
 
 

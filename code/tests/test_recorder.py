@@ -69,6 +69,15 @@ class ShellCommands(unittest.TestCase):
         self.assertEqual(recorded(who), {'gone.py': (False, 'g\n', False), 'old.py': (False, 'o\n', False),
                                          'new.py': (True, None, False)})
 
+    def test_mv_into_a_folder_the_command_makes(self):
+        # The folder is not there before the command, nor is the moved file's folder the tree's top (whose
+        # every file is asked of git): its mkdir names it, at any depth.
+        top, who = repo({'src/a.py': 'a\n', 'src/b.py': 'b\n'}), session()
+        shell(who, top, 'mkdir -p archive && mv src/a.py archive/c.py')
+        shell(who, top, 'mkdir -p deep/er/still && git mv src/b.py deep/er/still/d.py')
+        self.assertEqual(recorded(who), {'a.py': (False, 'a\n', False), 'c.py': (True, None, False),
+                                         'b.py': (False, 'b\n', False), 'd.py': (True, None, False)})
+
     def test_another_sessions_edit_during_the_command_is_theirs(self):
         top, who, other = repo({'a.py': 'a\n', 'b.py': 'b\n'}), session(), session()
 
