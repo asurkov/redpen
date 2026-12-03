@@ -85,6 +85,8 @@ other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/privat
                f'{home}/Library/Application Support/Claude/')
 # A text past this is not sent to the page.
 shown_bytes = 16 << 20
+# The files the page also shows rendered, their changes marked as docdiff marks them: Markdown.
+rendered_endings = ('.md',)
 # What takes a file away: to the Trash, where it can be got back from.
 trash_command = ['/usr/bin/trash']
 # How a symbolic link is kept as a text, before where it points: no text the page reads starts with
@@ -2670,6 +2672,118 @@ def unchanged_text(top, path):
     return {'path': path, 'sha': sha(data), 'text': shown(data)}
 
 
+def rendered(path, left, right):
+    """A Markdown file's two texts as the page's Rendered view shows them: rendered and diffed block by
+    block as docdiff diffs a doc (../base/rendered_diff.py), {html, changes, lines, unrendered}. Their
+    relative images are the work tree's, for both texts: the record keeps no other.
+
+    lines, by each rendered change's key: the source lines its blocks come from on each side, {left,
+    right}, each [first, last] from 1 or None, and spans, the parts of the source's changes it takes,
+    as the page's actions name them (spliced()): what accepting it accepts. unrendered: the source's
+    changes no rendered change takes (a paragraph wrapped anew, a comment, a link's reference), whole.
+    Both are None where the blocks cannot be placed in the source."""
+    if not path.lower().endswith(rendered_endings):
+        raise Refusal(400, 'Only a Markdown file is shown rendered.')
+    if left is None or right is None:
+        raise Refusal(422, 'The file is not text.')
+    diff = shared('rendered_diff')
+
+    def image(place):
+        data = read_bytes(pathlib.Path(place))
+        return data if data and len(data) <= shown_bytes and (image_type(data) or place.lower().endswith('.svg')) else None
+    try:
+        raws = [diff.render(text.encode()) if text else '' for text in (left, right)]
+        page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), image) for raw in raws), 'r')
+        return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces)}
+    except FileNotFoundError:
+        raise Refusal(500, 'pandoc is not installed: brew install pandoc')
+    except SystemExit as e:
+        raise Refusal(500, str(e))
+
+
+def placed_in_source(diff, texts, raws, pieces):
+    """Where the rendered changes of block_diff()'s pieces lie in the two source texts (raws, their
+    renders), and the source's changes none of them takes: rendered()'s lines and unrendered."""
+    blocks = [block_lines(diff, text, raw) for text, raw in zip(texts, raws)]
+    # Each piece is of an old block, a new block or both, in both texts' order.
+    sides, counted = [], [0, 0]
+    for _, _, parts in pieces:
+        had = [any(old for _, old, _ in parts), any(new for _, _, new in parts)]
+        sides.append([counted[n] if had[n] else None for n in (0, 1)])
+        counted = [counted[n] + had[n] for n in (0, 1)]
+    if None in blocks or counted != [len(blocks[0]), len(blocks[1])]:
+        return {'lines': None, 'unrendered': None}
+    ops = changes_between(*(text.split('\n') for text in texts))
+    found, taken = {}, set()
+    for places, (_, _, parts) in zip(sides, pieces):
+        for key in {key for key, _, _ in parts if key}:
+            spans = found.setdefault(key, [[], []])
+            for n in (0, 1):
+                if places[n] is not None and blocks[n][places[n]]:
+                    spans[n].append(blocks[n][places[n]])
+    lines = {}
+    for key, (olds, news) in found.items():
+        left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
+        right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
+        parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right))]
+        taken.update(at for at, _ in parts)
+        lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts]}
+    unrendered = [span_of(op[1:]) for at, op in enumerate(ops) if at not in taken]
+    # Offered only while taking them leaves the doc rendering as it does: half of a paragraph wrapped anew
+    # can be in a change of the source a rendered change takes, and its other half is not, till that one is.
+    if unrendered and diff.block_diff(raws[0], diff.render(spliced(texts[0].encode(), texts[1].encode(), unrendered, False)), 'u')[1]:
+        unrendered = []
+    return {'lines': lines, 'unrendered': unrendered}
+
+
+def block_lines(diff, text, page):
+    """The lines of a Markdown text each top-level block of its render (page) comes from: [(first,
+    last)], from 1, or None for a block pandoc places nowhere; None for all of them where the render
+    that places them (pandoc's sourcepos) does not split into the same blocks."""
+    if not text:
+        return []
+    placed = subprocess.run(['pandoc', '-f', 'gfm+sourcepos', '-t', 'html'], input=text.encode(), capture_output=True)
+    if placed.returncode:
+        return None
+    blocks, shown = diff.split_blocks(placed.stdout.decode()), diff.split_blocks(page)
+    tag = lambda block: (re.match(r'\s*<(\w+)', block) or [None, None])[1]
+    if len(blocks) != len(shown) or any(tag(a) != tag(b) for (_, a), (_, b) in zip(blocks, shown)):
+        return None
+    found = []
+    for _, block in blocks:
+        # A place is line:column-line:column; one that ends at a line's first column ends before it.
+        places = [(int(a), int(c) - (d == '1')) for value in re.findall(r'data-pos="([^"]*)"', block)
+                  for a, _, c, d in re.findall(r'(\d+):(\d+)-(\d+):(\d+)', value)]
+        found.append((min(a for a, _ in places), max(max(a, c) for a, c in places)) if places else None)
+    return found
+
+
+def part_taken(op, left, right):
+    """The part of a change of the source (changes_between()'s op) a rendered change takes, its lines
+    in the new text right and in the old text left ([first, last] from 1, or None): (left start, left
+    end, right start, right end), counted from 0, the ends left out; None where it takes none. Of a
+    change with new lines, those in right, with the old lines that go with them as the page's
+    selection takes them (spansWithin() in page/editor.js); a change that only removed lines, within
+    right; and else its old lines in left alone, removed, its new lines left to the change they
+    render in (a removed paragraph's lines and the next one's, rewrapped, can be one change of the
+    source)."""
+    _, a0, a1, b0, b1 = op
+    if right:
+        start, end = right[0] - 1, right[1]
+        if b1 > b0 and max(b0, start) < min(b1, end):
+            first, last = max(b0, start), min(b1, end)
+            return min(a0 + first - b0, a1), a1 if last == b1 else min(a0 + last - b0, a1), first, last
+        if b1 == b0 and start < b0 < end:
+            return a0, a1, b0, b1
+    if left and max(a0, left[0] - 1) < min(a1, left[1]):
+        return max(a0, left[0] - 1), min(a1, left[1]), b0, b0
+    return None
+
+
+def span_of(part):
+    return dict(zip(('leftStart', 'leftEnd', 'rightStart', 'rightEnd'), part))
+
+
 def is_other(path):
     """Whether the file is an agent's own (Claude Code's, Codex's) or a temporary one, not the work's.
     One under an agent's folder in a git work tree of its own, a skill kept in its repository say, is
@@ -3080,7 +3194,8 @@ def send_json(h, value, status=200):
 
 def page_code():
     """What the review page's own code is now, by its files' signatures."""
-    return ' '.join(signature(here / 'page' / name) for name in ('page.html', 'page.js', 'editor.js', 'page.css'))
+    return ' '.join(signature(here / 'page' / name)
+                    for name in ('page.html', 'page.js', 'editor.js', 'rendered.js', 'tokens.css', 'page.css', 'rendered.css'))
 
 
 def send_file(h, root, name, cache='no-store'):
@@ -3142,6 +3257,16 @@ def get(h, path):
     if found:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
         return send_json(h, unchanged_text(top_of(h, found.group(1)), (query.get('path') or [None])[0]))
+    found = re.fullmatch(r'/api/([\w-]+)/rendered/([0-9a-f]{16})', path)
+    if found:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
+        named = [(query.get(name) or [None])[0] for name in ('left', 'right')]
+        if not all(name in sides for name in named):
+            raise Refusal(400, 'No such text.')
+        # The texts read under the lock, rendered without it: pandoc takes a while.
+        with kept_lock(h):
+            opened = Review(found.group(1)).opened(found.group(2))
+        return send_json(h, rendered(opened['path'], *(opened['texts'][name]['text'] for name in named)))
     found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|file/([0-9a-f]{16}))', path)
     if not found:
         raise Refusal(404, 'Not found.')

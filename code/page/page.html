@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>redpen</title>
 <meta name="redpen-code" content="">
+<link rel="stylesheet" href="../../page/tokens.css">
 <link rel="stylesheet" href="../../page/page.css">
 <script>
   // Until the page has started, it watches its own code: a page whose code failed, or did not load (an
@@ -64,6 +65,12 @@
     </div>
     <div id="editor"></div>
     <div id="images" hidden></div>
+    <div id="rendered" hidden>
+      <div id="renderedBar" class="changeBar current"></div>
+      <!-- The page reaches into the frame; nothing in it runs, so a doc's markup cannot act as the page. -->
+      <iframe id="renderedDoc" sandbox="allow-same-origin" title="The file rendered"></iframe>
+      <div id="renderedThreads" hidden></div>
+    </div>
     <div id="note"></div>
   </section>
   <aside id="overview" hidden>

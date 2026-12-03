@@ -441,9 +441,10 @@ in the background, apart from the command, so it outlives the command and the se
 log is `~/.redpen/server.log`. It answers on `127.0.0.1` and, for spec renders, on `localhost`, and to
 no other name for the address.
 
-The server runs docdiff's code as it is on disk: once `docdiff.py`, a plugin or `base/channel.py` changes, the next request
-loads it again (code that does not load goes to the log, and the code before it goes on). A page holds the
-code it was built with (its styles, script and bars), so a change to `docdiff.py` or a plugin also makes
+The server runs docdiff's code as it is on disk: once `docdiff.py`, a plugin or a module of `base/` (`channel.py`,
+`rendered_diff.py`, the diff) changes, the next request loads it again (code that does not load goes to the log, and
+the code before it goes on). A page holds the code it was built with (its styles, script, bars and changes), so a
+change to `docdiff.py`, a plugin or the diff also makes
 every page stale: each is rebuilt when it is next asked for, and an open one reloads into it. Only a change
 to the server itself (`base/server.py`) needs a restart:
 

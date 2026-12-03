@@ -1,37 +1,6 @@
+/* The colours are tokens.css's. */
 :root {
-  color-scheme: light dark;
-  --ground: #ffffff;
-  --panel: #f6f6f4;
-  --line: #e2e1dc;
-  --ink: #1f1e1c;
-  --dim: #77756e;
-  --accent: #b85c3a;
-  --added: #2b7a3d;
-  --removed: #b3372f;
-  --changed: #3a78c2;
-  --checker: #ecebe6;
-  --hover: #ecebe6;
-  --chosen: #e4e2da;
-  --mark: #f1c04055;
   font: 13px/1.4 system-ui, -apple-system, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #1e1e1e;
-    --panel: #262624;
-    --line: #3a3936;
-    --ink: #e6e4dd;
-    --dim: #9a978e;
-    --accent: #d98a6a;
-    --added: #6cc281;
-    --removed: #ec8078;
-    --changed: #74a7e0;
-    --checker: #2c2b29;
-    --hover: #32312e;
-    --chosen: #3d3b37;
-    --mark: #f1c04040;
-  }
 }
 
 * {
@@ -517,8 +486,52 @@ body.listHidden #splitter {
   display: none;
 }
 
-#work.bare #editor {
+#work.bare #editor,
+#work.rendered #editor {
   display: none;
+}
+
+/* A Markdown file rendered (rendered.js), in the editor's place: the current change's bar over its
+   frame, and the change's threads under it. */
+#rendered {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#rendered[hidden],
+#renderedThreads[hidden] {
+  display: none;
+}
+
+#renderedBar {
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#renderedBar .where,
+#renderedBar .note {
+  color: var(--dim);
+}
+
+#renderedDoc {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+}
+
+#renderedThreads {
+  max-height: 40%;
+  overflow: auto;
+  padding: 4px 10px 8px;
+  border-top: 1px solid var(--line);
+}
+
+#renderedThreads .thread {
+  width: auto;
+  margin: 4px 0;
 }
 
 /* An image's two versions side by side, each fitted to its half on a checkerboard that shows where

@@ -1,0 +1,111 @@
+// The Rendered view of a Markdown file: its two texts rendered and diffed block by block as docdiff
+// diffs a doc (the server's /rendered), in a frame that runs none of the doc's own scripts or handlers,
+// its changes stepped through as the editor's are. What is done to a change is done to the lines of
+// the source it comes from: the page's bar over the frame has its buttons.
+export class RenderedView {
+  // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
+  // frame takes once clicked in; picked(), when another change becomes the current one.
+  constructor(frame, handlers) {
+    this.frame = frame;
+    this.handlers = handlers;
+    // Each change: its key and its marks (the elements of one data-g, as docdiff groups them), in the
+    // doc's order.
+    this.changes = [];
+    this.current = -1;
+  }
+
+  // Shows the server's diff, a page's HTML: at the first change, at the last one ('last'), or where it
+  // was ('kept': the current change kept by its key; one edited since, by its place among the
+  // changes; one gone from the end, none).
+  async show(html, place) {
+    const was = place === 'kept'
+      ? { top: this.frame.contentWindow?.scrollY || 0, key: this.changes[this.current]?.key, index: this.current }
+      : null;
+    // Its links resolve against the page's address, as page.html's do.
+    await new Promise(resolve => {
+      this.frame.addEventListener('load', resolve, { once: true });
+      this.frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">'
+        + '<link rel="stylesheet" href="../../page/tokens.css"><link rel="stylesheet" href="../../page/rendered.css">'
+        + `</head><body><main>${html}</main></body></html>`;
+    });
+    const doc = this.frame.contentDocument;
+    doc.addEventListener('keydown', this.handlers.takeKey, true);
+    doc.addEventListener('click', event => this.follow(event));
+    const groups = new Map();
+    for (const mark of doc.querySelectorAll('[data-g]')) {
+      groups.set(mark.dataset.g, [...(groups.get(mark.dataset.g) || []), mark]);
+    }
+    this.changes = [...groups.values()].map(marks => ({ key: marks[0].dataset.k, marks }));
+    this.current = -1;
+    if (was) {
+      this.frame.contentWindow.scrollTo(0, was.top);
+      const kept = this.changes.findIndex(change => change.key === was.key);
+      this.pick(kept >= 0 ? kept : was.index < this.changes.length ? was.index : -1);
+    } else {
+      this.goTo(place === 'last' ? this.changes.length - 1 : 0);
+    }
+  }
+
+  // Steps to the next or previous change: from the current one, or with none from the top of the view.
+  // Says whether there was one that way.
+  go(direction) {
+    let index;
+    if (this.current >= 0) {
+      index = this.current + (direction === 'next' ? 1 : -1);
+    } else if (direction === 'next') {
+      index = this.changes.findIndex(change => change.marks.at(-1).getBoundingClientRect().bottom > 0);
+    } else {
+      index = this.changes.findLastIndex(change => change.marks[0].getBoundingClientRect().top < 0);
+    }
+    if (!this.changes[index]) {
+      return false;
+    }
+    this.goTo(index);
+    return true;
+  }
+
+  // Makes the change at index the current one and brings it into view, unless it is in view already.
+  goTo(index) {
+    const change = this.changes[index];
+    const box = change?.marks[0].getBoundingClientRect();
+    if (box && (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight)) {
+      change.marks[0].scrollIntoView({ block: 'center' });
+    }
+    this.pick(change ? index : -1);
+  }
+
+  pick(index) {
+    this.changes[this.current]?.marks.forEach(mark => mark.classList.remove('current'));
+    this.current = index;
+    this.changes[index]?.marks.forEach(mark => mark.classList.add('current'));
+    this.handlers.picked();
+  }
+
+  // Marks the changes that have a thread, by their keys.
+  markThreaded(keys) {
+    for (const change of this.changes) {
+      change.marks.forEach(mark => mark.classList.toggle('threaded', keys.has(change.key)));
+    }
+  }
+
+  // A click on a change picks it. A link in the doc to a place in it scrolls there; one to the web
+  // opens apart from the page; any other (a file beside it, say) goes nowhere, as the frame shows no
+  // other doc.
+  follow(event) {
+    const mark = event.target.closest('[data-g]');
+    if (mark) {
+      this.pick(this.changes.findIndex(change => change.marks.includes(mark)));
+    }
+    const link = event.target.closest('a[href]');
+    if (!link) {
+      return;
+    }
+    event.preventDefault();
+    const href = link.getAttribute('href');
+    if (href.startsWith('#')) {
+      this.frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    } else if (/^https?:/i.test(href)) {
+      window.open(href, '_blank', 'noopener');
+    }
+  }
+}

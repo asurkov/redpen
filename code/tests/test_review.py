@@ -857,5 +857,96 @@ class AgentFiles(unittest.TestCase):
         self.assertTrue(review.is_other(f'{scratch.home}/.claude/settings.json'))
 
 
+class Rendered(unittest.TestCase):
+    """The Rendered view of a Markdown file: two of its texts rendered and diffed as docdiff diffs a doc."""
+
+    def setUp(self):
+        self.top = repo({'docs/a.md': '# Notes\n\nAlpha beta gamma.\n', 'a.py': 'x\n'})
+
+    def asked(self, path):
+        """What the page's GET of path within /code answers: (status, JSON)."""
+        answer = io.BytesIO()
+        h = mock.Mock(path=path, command='GET', wfile=answer, server=mock.Mock(locks={}))
+        review.respond(h, 'GET')
+        return h.send_response.call_args.args[0], json.loads(answer.getvalue())
+
+    def test_a_view_s_two_texts_are_diffed_rendered(self):
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n\nA new paragraph.\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        status, diff = self.asked(f'/api/{rv.session}/rendered/{key}?left=base&right=disk')
+        self.assertEqual((status, diff['changes']), (200, 2))
+        self.assertIn('<del class="chg"', diff['html'])
+        self.assertIn('delta', diff['html'])
+        self.assertIn('data-kind="add"', diff['html'])
+        # Accepted, nothing accepted yet: its two texts are the same.
+        self.assertEqual(self.asked(f'/api/{rv.session}/rendered/{key}?left=orig&right=base')[1]['changes'], 0)
+
+    def test_a_text_the_review_has_not_is_refused(self):
+        write(self.top, {'docs/a.md': '# Notes\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        self.assertEqual(self.asked(f'/api/{rv.session}/rendered/{key}?left=base&right=nowhere')[0], 400)
+
+    def test_only_a_markdown_file_is_rendered(self):
+        write(self.top, {'a.py': 'y\n'})
+        rv = reviewed(self.top)
+        status, answer = self.asked(f'/api/{rv.session}/rendered/{listed(rv)["a.py"]["key"]}?left=base&right=disk')
+        self.assertEqual((status, answer['error']), (400, 'Only a Markdown file is shown rendered.'))
+
+    def rendered_now(self, rv, key):
+        texts = rv.opened(key)['texts']
+        return review.rendered(rv.opened(key)['path'], texts['base']['text'], texts['disk']['text'])
+
+    def test_each_rendered_change_takes_the_lines_of_the_source_it_comes_from(self):
+        old = ('# Guide\n\nNodes come from a fresh image.\n\n1. Order the node.\n2. Install the OS.\n3. Join it.\n\n'
+               'An old paragraph, removed.\n\nSee the notes, wrapped\non two lines.\n')
+        new = ('# Guide\n\nNodes come from a snapshot image.\n\n1. Order the node.\n2. Join it.\n\n'
+               'See the notes, wrapped on\ntwo lines.\n')
+        write(self.top, {'docs/a.md': old})
+        git(self.top, 'commit', '-qam', 'old')
+        write(self.top, {'docs/a.md': new})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        diff = self.rendered_now(rv, key)
+        self.assertEqual(diff['changes'], 3)
+        by_line = {tuple(placed['left'] or ()): placed for placed in diff['lines'].values()}
+        self.assertEqual((by_line[(3, 3)]['right'], by_line[(3, 3)]['spans']),
+                         ([3, 3], [{'leftStart': 2, 'leftEnd': 3, 'rightStart': 2, 'rightEnd': 3}]))
+        # A removed block takes its old lines alone: the next paragraph's, wrapped anew, can share a change
+        # of the source with them.
+        self.assertTrue(all(span['rightStart'] == span['rightEnd'] for span in by_line[(9, 9)]['spans']))
+        # The rewrap, half in a change of the source a rendered change takes, is not offered yet: taking it
+        # now would change how the doc renders.
+        self.assertEqual(diff['unrendered'], [])
+        # Accepted one by one, as the page does, each in the doc as it then renders.
+        for _ in range(diff['changes']):
+            first = next(iter(self.rendered_now(rv, key)['lines'].values()))
+            rv.apply(key, 'accept', first['spans'], scratch.expected(rv, key, 'accept'))
+        after = self.rendered_now(rv, key)
+        self.assertEqual((after['changes'], after['lines']), (0, {}))
+        # What is left renders the same: the list renumbered, the paragraph wrapped anew.
+        self.assertTrue(after['unrendered'])
+        rv.apply(key, 'accept', after['unrendered'], scratch.expected(rv, key, 'accept'))
+        self.assertIsNone(listed(rv)['docs/a.md']['pending'])
+
+    def test_a_paragraph_wrapped_anew_alone_does_not_render(self):
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta\ngamma.\n'})
+        git(self.top, 'commit', '-qam', 'wrapped')
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha\nbeta gamma.\n'})
+        rv = reviewed(self.top)
+        diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
+        self.assertEqual((diff['changes'], diff['lines']), (0, {}))
+        self.assertEqual(diff['unrendered'], [{'leftStart': 2, 'leftEnd': 4, 'rightStart': 2, 'rightEnd': 4}])
+
+    def test_its_relative_images_are_the_work_tree_s_and_no_other_file_is_read(self):
+        (self.top / 'docs/pic.png').write_bytes(b'\x89PNG\r\n\x1a\n' + bytes(16))
+        (self.top / 'docs/notes.txt').write_text('not an image')
+        text = '# Notes\n\n![a picture](pic.png) ![a text](notes.txt)\n'
+        diff = review.rendered(str(self.top / 'docs/a.md'), text, text)
+        self.assertIn('src="data:image/png;base64,', diff['html'])
+        self.assertIn('src="notes.txt"', diff['html'])
+
+
 if __name__ == '__main__':
     unittest.main()

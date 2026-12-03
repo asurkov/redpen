@@ -11,7 +11,8 @@ runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#c
 | `prose/` | the changes to a repo's documents: Markdown, ReSpec specs, a GitHub PR | a local page; its own skill, `/docdiff` |
 
 `base/` is what the two share: so far the server, one for both parts' pages (127.0.0.1:7878), with one
-index of every review, and the channel that hands a page's comments and requests to the agent.
+index of every review, the channel that hands a page's comments and requests to the agent, and the diff
+of rendered Markdown, docdiff's, which the review page shows a `.md` file with too.
 
 ## What is tied to Claude Code
 
@@ -124,6 +125,25 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A file that is not text (not UTF-8, or past 16 MB) is "binary" and accepted or rejected whole. An
   image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) shows its two versions side by side, each with its
   size in pixels and bytes; SVG is text, and diffed as text.
+- A Markdown file (`.md`) has **Rendered** in the file bar, or `v`: the view's two texts rendered by
+  pandoc and diffed block by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and
+  removed in a block, blocks added, removed or rewritten whole, the old text folded above the new; its
+  relative images are the work tree's, for both texts. The doc is in a frame that runs none of its own
+  scripts or handlers. A change's actions take the lines of the source it comes from, which pandoc's
+  `sourcepos` places: the bar over the doc has the current change's **Accept** (**Unaccept** in
+  Accepted), its **↓**, and **Revise**, with `a`, Space and `r` as in the source, and `n` and `p` step
+  through the changes, on into the files around it. Changes in one block of the source go together,
+  and the bar says so ("with 1 more"); a removed block takes its old lines alone. Accepted, a change
+  is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
+  the source (on removed blocks, their old lines), and its thread shows under the doc while its change
+  is the current one, and in the source at its lines; a change with a thread is outlined. What changed
+  in the source and renders the same (a paragraph wrapped anew, a list renumbered, a comment, a link's
+  target) is "N source changes that do not render", with **Accept them**, offered while taking them
+  leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
+  rendered change: it is offered once that one is accepted). **Accept file**, **Reject file** and the
+  file's **Revise** act as ever. Where the blocks cannot be placed in the source, the bar says so and
+  the actions wait for the source. The choice holds for every Markdown file, the browser keeping it,
+  until `v` again; going to a line (a thread, an overview block, a link) shows the source.
 - The diff compares lines, not how they end. A change of the line endings alone says so ("Only the
   line endings changed: LF → CRLF"), accepted or rejected whole; one beside other changes is named
   in the file bar. A line ending the page's editor and the server split differently (a lone CR)
@@ -547,6 +567,7 @@ reviews' addresses and its state.
 |---|---|
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py` and the rest to `prose/docdiff.py`, each run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
 | `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next |
+| `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. docdiff builds its pages with it, and the review page's Rendered view shows a `.md` file with it |
 
 ## Setup
 

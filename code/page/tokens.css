@@ -1,0 +1,36 @@
+/* The page's colours, light and dark: the page's own (page.css) and the Rendered view's frame's
+   (rendered.css). */
+:root {
+  color-scheme: light dark;
+  --ground: #ffffff;
+  --panel: #f6f6f4;
+  --line: #e2e1dc;
+  --ink: #1f1e1c;
+  --dim: #77756e;
+  --accent: #b85c3a;
+  --added: #2b7a3d;
+  --removed: #b3372f;
+  --changed: #3a78c2;
+  --checker: #ecebe6;
+  --hover: #ecebe6;
+  --chosen: #e4e2da;
+  --mark: #f1c04055;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1e1e1e;
+    --panel: #262624;
+    --line: #3a3936;
+    --ink: #e6e4dd;
+    --dim: #9a978e;
+    --accent: #d98a6a;
+    --added: #6cc281;
+    --removed: #ec8078;
+    --changed: #74a7e0;
+    --checker: #2c2b29;
+    --hover: #32312e;
+    --chosen: #3d3b37;
+    --mark: #f1c04040;
+  }
+}

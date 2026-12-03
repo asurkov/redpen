@@ -1,5 +1,6 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, awaitedWords, button, goesWords, loaded, marked } from './editor.js';
+import { RenderedView } from './rendered.js';
 
 const session = location.pathname.split('/').at(-2);
 const api = `../../api/${session}`;
@@ -70,6 +71,20 @@ const state = {
   isText: false,
   // Whether All shows its diff; else the file as it is, its changes marked in the margin.
   isAllDiffShown: false,
+  // Whether a Markdown file shows rendered (the choice, kept for every review's page); whether the open
+  // file can, and does.
+  isRendered: false,
+  isRenderable: false,
+  isRenderedShown: false,
+  // The open file rendered, as the server placed it in the source: its key, where each rendered change's
+  // lines are and what accepting it takes ({key: {left, right, spans}}), and the source's changes that do
+  // not render; null where none is shown.
+  rendered: null,
+  // The comment or reply being written under the rendered doc: its target (the lines of a change, or
+  // the file) or the thread it replies in, and the text so far; and what the threads under it were
+  // drawn of.
+  renderedReply: null,
+  renderedDrawn: '',
   // The files whose diff the editor gave up on, by key, view and signature; and those whose diff was
   // asked for all the same, by key.
   givenUpFiles: new Set(),
@@ -120,7 +135,10 @@ const state = {
 const keptUnchangedShown = 'redpenUnchangedShown';
 // And whether Pending lists the reviewed files.
 const keptReviewedHidden = 'redpenReviewedHidden';
+// And whether a Markdown file shows rendered.
+const keptRendered = 'redpenRendered';
 let diffView;
+let renderedView;
 // One request after another: a poll never reads between an action and its redraw.
 let chain = Promise.resolve();
 const queued = work => (chain = chain.then(work, work));
@@ -267,7 +285,9 @@ function loadAgain() {
     return false;
   }
   try {
-    sessionStorage.setItem(resumed, JSON.stringify({ at: location.pathname, view: state.view, key: state.key, line: diffView.topLine() }));
+    // A file shown rendered opens rendered again, at its first change: a line would show its source.
+    const line = state.isRenderedShown ? null : diffView.topLine();
+    sessionStorage.setItem(resumed, JSON.stringify({ at: location.pathname, view: state.view, key: state.key, line }));
   } catch {
     // Without the storage the page opens as it does the first time.
   }
@@ -401,6 +421,9 @@ async function refresh() {
       await show(open.key, 'kept');
     } else {
       diffView.mark(state.threads.filter(thread => thread.key === state.key));
+      if (state.isRenderedShown) {
+        drawRenderedBar();
+      }
     }
     return;
   }
@@ -545,6 +568,8 @@ async function openPlain(path, place) {
   byId('fileActions').replaceChildren();
   byId('work').classList.toggle('bare', !state.isText);
   drawImages(null);
+  state.isRenderable = false;
+  showRendered(false);
   byId('note').textContent = state.isText ? '' : 'Not a text the page can show: too large, or not UTF-8.';
   if (state.isText) {
     diffView.show({
@@ -602,7 +627,9 @@ async function show(key, place) {
   byId('work').classList.toggle('bare', !file);
   byId('note').textContent = file ? '' : view.none;
   drawImages(null);
+  state.isRenderable = false;
   if (!file) {
+    showRendered(false);
     return;
   }
   const root = workRoot();
@@ -615,6 +642,17 @@ async function show(key, place) {
   const isEndingsOnly = isText && left.text !== right.text && left.text.replace(/\r\n?/g, '\n') === right.text.replace(/\r\n?/g, '\n');
   const isShown = isText && !isEndingsOnly;
   state.isText = isShown;
+  // A Markdown file shown as text can be read rendered too. Going to a line of it (a thread's, an
+  // overview block's) shows its source, where lines are.
+  state.isRenderable = isShown && !file.isLink && /\.md$/i.test(file.path);
+  if (typeof place === 'number' && state.isRendered) {
+    keepRendered(false);
+  }
+  const isRenderedShown = state.isRenderable && state.isRendered;
+  // One shown rendered again (after an accept, say) keeps the doc in view till the new one is drawn.
+  if (!isRenderedShown) {
+    showRendered(false);
+  }
   // An image, or none on one side: the two side by side.
   const areImages = !isTooChanged && !isText && [left, right].some(side => side.image) && [left, right].every(side => side.image || !side.exists);
   drawImages(areImages ? [[view.left, left], [view.right, right]] : null);
@@ -627,12 +665,17 @@ async function show(key, place) {
     : [];
   byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, state.view), ...editedElsewhere(file, state.view), ...counts(file[state.view]));
   byId('fileActions').replaceChildren();
-  if (isShown && state.view === 'all') {
+  if (state.isRenderable) {
+    const rendered = button(byId('fileActions'), 'Rendered', toggleRendered, `quiet${isRenderedShown ? ' chosen' : ''}`);
+    rendered.title = 'Show the file rendered, its changes marked as docdiff marks a doc\'s; off, its source, where its changes are accepted and revised (v)';
+  }
+  if (isShown && state.view === 'all' && !isRenderedShown) {
     const diff = button(byId('fileActions'), 'Diff', toggleAllDiff, `quiet${state.isAllDiffShown ? ' chosen' : ''}`);
     diff.title = 'Show the removed lines and the changes in colour; off, the file as it is, its changes marked in the margin (d)';
   }
   if (isShown) {
-    button(byId('fileActions'), 'Revise', () => diffView.openBox(diffView.fileTarget())).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
+    const revise = () => (state.isRenderedShown ? openRenderedBox(diffView.fileTarget()) : diffView.openBox(diffView.fileTarget()));
+    button(byId('fileActions'), 'Revise', revise).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
   }
   for (const [action, label, kind] of view.fileActions) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
@@ -672,6 +715,221 @@ async function show(key, place) {
       isDiffHidden: state.view === 'all' && !state.isAllDiffShown,
     });
   }
+  if (isRenderedShown) {
+    await drawRendered(key, view, place);
+  }
+}
+
+// Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
+// editor's place; the editor keeps the file, and what is done to its changes is done there. Where the
+// server cannot render (no pandoc, say), the files show their source, and the page says why.
+async function drawRendered(key, view, place) {
+  let diff;
+  try {
+    diff = await asked(`/rendered/${key}?left=${view.left}&right=${view.right}`);
+  } catch (error) {
+    keepRendered(false);
+    toast(`Not shown rendered: ${error.message}`);
+    return show(key, place);
+  }
+  if (state.rendered?.key !== key) {
+    state.renderedReply = null;
+  }
+  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered };
+  state.renderedDrawn = '';
+  showRendered(true);
+  await renderedView.show(diff.html, place);
+}
+
+function showRendered(isOn) {
+  state.isRenderedShown = isOn;
+  byId('rendered').hidden = !isOn;
+  byId('work').classList.toggle('rendered', isOn);
+}
+
+// The current rendered change, and where the server placed it in the source ({left, right, spans});
+// none where none is current.
+function renderedChange() {
+  const change = renderedView.changes[renderedView.current];
+  return change ? { ...change, placed: state.rendered?.lines?.[change.key] } : null;
+}
+
+// The rendered view's bar, over the doc: the current change and what can be done to it, as a change's
+// bar in the source has it (its actions take the lines of the source it comes from); and the source's
+// changes that do not render, with what can be done to them all.
+function drawRenderedBar() {
+  if (!state.rendered) {
+    return;
+  }
+  const view = views[state.view];
+  const bar = byId('renderedBar');
+  const { changes, current } = renderedView;
+  const change = renderedChange();
+  // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
+  const drawing = JSON.stringify([state.view, state.rendered, current, changes.length, state.agent]);
+  if (drawing !== bar.dataset.drawn) {
+    bar.dataset.drawn = drawing;
+    drawRenderedButtons(view, bar, changes, current, change);
+  }
+  const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
+  renderedView.markThreaded(new Set(threaded.map(other => other.key)));
+  drawRenderedThreads();
+}
+
+function drawRenderedButtons(view, bar, changes, current, change) {
+  bar.replaceChildren(span('where', !changes.length ? 'No change shows rendered'
+    : change ? `Change ${current + 1} of ${changes.length}` : `${changes.length} change${changes.length === 1 ? '' : 's'}`));
+  if (!state.rendered.lines) {
+    bar.append(span('note', 'Its blocks could not be placed in the source: v shows the source, to accept and revise there'));
+  } else if (change) {
+    for (const [action, label, key] of view.changeActions) {
+      const made = button(bar, label, () => actRendered(key));
+      made.dataset.key = key;
+      made.title = `${label} the lines of the source this change comes from (${key})`;
+      const goingOn = button(bar, '↓', () => actRendered(key, true), 'goOn');
+      goingOn.dataset.key = '␣';
+      goingOn.title = `${label}, then on to the next change (Space)`;
+      made.disabled = goingOn.disabled = !change.placed?.spans.length;
+    }
+    const revise = button(bar, 'Revise', () => openRenderedBox());
+    revise.dataset.key = 'r';
+    revise.title = `Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`;
+    revise.disabled = !change.placed;
+    // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
+    const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
+    const along = view.changeActions.length && change.placed ? changes.filter(other => other.key !== change.key
+      && state.rendered.lines[other.key]?.spans.some(a => change.placed.spans.some(b => meets(a, b)))).length : 0;
+    if (along) {
+      bar.append(span('note', `with ${along} more: the same lines of the source`));
+    }
+  }
+  const unrendered = state.rendered.unrendered || [];
+  if (unrendered.length) {
+    bar.append(span('spring', ''), span('note', `${unrendered.length} source change${unrendered.length === 1 ? '' : 's'} that do${unrendered.length === 1 ? 'es' : ''} not render`));
+    for (const [action, label] of view.changeActions) {
+      button(bar, `${label} ${unrendered.length === 1 ? 'it' : 'them'}`, () => act(action, Object.assign([...unrendered], { what: 'what does not render' })), 'quiet')
+        .title = 'What changed in the source and reads the same rendered: a paragraph wrapped anew, a comment, a link\'s target or reference';
+    }
+    button(bar, 'Show source', toggleRendered, 'quiet').title = 'Show the source, where these changes are (v)';
+  }
+}
+
+// Carries out the view's action that has the key on the current rendered change: on the lines of the
+// source it comes from; isGoingOn, then on to the next change.
+function actRendered(key, isGoingOn = false) {
+  const [action] = views[state.view].changeActions.find(([, , actionKey]) => actionKey === key) || [];
+  const change = renderedChange();
+  if (!action || !change) {
+    return;
+  }
+  if (!change.placed?.spans.length) {
+    return toast('This change could not be placed in the source: v shows the source.');
+  }
+  return act(action, Object.assign([...change.placed.spans], { what: 'a change' }), isGoingOn);
+}
+
+// The threads of a rendered change ({key, placed}): those on its lines in either text the view
+// compares; of none, the threads on the whole file.
+function renderedThreads(change) {
+  const view = views[state.view];
+  const meets = (lines, thread) => Boolean(lines) && thread.start <= lines[1] && lines[0] <= thread.end;
+  return state.threads.filter(thread => thread.key === state.key && (change
+    ? !thread.isFile && (thread.side === view.right && meets(change.placed?.right, thread)
+      || thread.side === view.left && meets(change.placed?.left, thread))
+    : thread.isFile));
+}
+
+// What a comment on the current rendered change is on: the lines of the source it comes from, in the
+// text shown on the right, or for removed blocks alone, in the left one, at the line they followed.
+function renderedTarget() {
+  const view = views[state.view];
+  const placed = renderedChange()?.placed;
+  if (!placed) {
+    return null;
+  }
+  const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
+  if (placed.right) {
+    return { side: view.right, start: placed.right[0], end: placed.right[1], quote: quote(view.right, placed.right) };
+  }
+  const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
+  return { side: view.left, start: placed.left[0], end: placed.left[1], quote: quote(view.left, placed.left), anchor, anchorSide: view.right };
+}
+
+// Opens the box under the rendered doc to revise the current change, or target (the whole file).
+function openRenderedBox(target = renderedTarget()) {
+  if (!target) {
+    return toast('Step to a change (n), or press v to revise the source.');
+  }
+  state.renderedReply = { target, text: '', isOpening: true };
+  drawRenderedThreads(true);
+}
+
+// Under the rendered doc: the current change's threads, or with none current the file's, and the box
+// being written there. A poll that found nothing new leaves them alone, and what is typed with them.
+function drawRenderedThreads(isForced = false) {
+  const change = renderedChange();
+  const threads = renderedThreads(change);
+  const writing = state.renderedReply;
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent]);
+  if (!isForced && drawing === state.renderedDrawn) {
+    return;
+  }
+  state.renderedDrawn = drawing;
+  const cancel = () => {
+    state.renderedReply = null;
+    drawRenderedThreads(true);
+  };
+  const boxes = threads.map(thread => threadBox(thread, writing?.thread === thread.id ? writing : null, {
+    send: text => {
+      const { side, start, end, quote, anchor, anchorSide } = thread;
+      return commentRendered({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+    },
+    cancel,
+    reply: () => {
+      state.renderedReply = { thread: thread.id, text: '', isOpening: true };
+      drawRenderedThreads(true);
+    },
+  }));
+  if (writing?.target) {
+    boxes.push(threadBox(null, writing, {
+      placeholder: writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
+        : 'What to change, or what to ask before you accept',
+      send: text => commentRendered({ ...writing.target, text }),
+      cancel,
+    }));
+  }
+  byId('renderedThreads').replaceChildren(...boxes);
+  byId('renderedThreads').hidden = !boxes.length;
+}
+
+function commentRendered(body) {
+  return queued(async () => {
+    try {
+      await asked('/comment', { key: state.key, ...body });
+      state.renderedReply = null;
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+    drawRenderedBar();
+  });
+}
+
+// Shows the open Markdown file rendered or as its source, and keeps the choice for the next one.
+function toggleRendered() {
+  return queued(() => {
+    keepRendered(!state.isRendered);
+    return show(state.key, state.isRendered ? undefined : 'kept');
+  });
+}
+
+function keepRendered(isOn) {
+  state.isRendered = isOn;
+  try {
+    localStorage.setItem(keptRendered, isOn ? 'yes' : '');
+  } catch {
+    // A browser that keeps nothing: the choice lasts until the page is loaded again.
+  }
 }
 
 // The editor gave up comparing the open file's texts: the file is shown counted instead, unless its
@@ -696,7 +954,7 @@ function toggleAllDiff() {
 // What an action was on: a change, the selected lines of some (a list), or the whole file.
 function whatOf(change) {
   if (Array.isArray(change)) {
-    return 'the selected lines';
+    return change.what || 'the selected lines';
   }
   return change ? 'a change' : 'the file';
 }
@@ -727,7 +985,14 @@ function act(action, change, isGoingOn = false) {
       isGoingOn = false;
     }
     await refreshAll();
-    if (isGoingOn && state.key === key && state.isText) {
+    if (isGoingOn && state.key === key && state.isRenderedShown) {
+      // Drawn anew where it was: the change that took this one's place is the current one.
+      if (renderedView.current >= 0) {
+        renderedView.goTo(renderedView.current);
+      } else {
+        await stepNow('next');
+      }
+    } else if (isGoingOn && state.key === key && state.isText) {
       // The editor has the file anew: once it has put the view in place (never waited for long).
       await Promise.race([diffView.settled(), new Promise(resolve => setTimeout(resolve, 3000))]);
       if (diffView.current >= 0) {
@@ -859,7 +1124,7 @@ async function stepNow(direction) {
       : files.findLast(file => treeOrder(file, here) < 0) || files.at(-1);
     return show(next.key, direction === 'next' ? undefined : 'last');
   }
-  if (!state.key || !files.length || (state.isText && diffView.go(direction))) {
+  if (!state.key || !files.length || (state.isText && (state.isRenderedShown ? renderedView : diffView).go(direction))) {
     return;
   }
   const index = files.findIndex(file => file.key === state.key);
@@ -1000,6 +1265,19 @@ function takeKey(event) {
     // A button or a folder reached by Tab takes Space as its own press; one clicked keeps the focus,
     // and Space still accepts.
     return;
+  } else if (key === 'v') {
+    if (state.isRenderable) {
+      toggleRendered();
+    }
+  } else if (state.isRenderedShown && (key === 'a' || key === ' ')) {
+    // On the lines of the source the current rendered change comes from.
+    if (!event.repeat) {
+      actRendered('a', key === ' ');
+    }
+  } else if (state.isRenderedShown && key === 'r') {
+    openRenderedBox();
+  } else if (state.isRenderedShown && key === 'd') {
+    // All's diff is the source's.
   } else if (key === 'a' || key === ' ') {
     // One press, one change: a key held down does not go on accepting. Space then goes on to the next.
     if (state.isText && !event.repeat) {
@@ -2124,6 +2402,12 @@ async function main() {
   await loaded();
   diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, open, gaveUp });
   diffView.openable = () => state.files.map(file => file.key);
+  renderedView = new RenderedView(byId('renderedDoc'), { takeKey, picked: drawRenderedBar });
+  try {
+    state.isRendered = localStorage.getItem(keptRendered) === 'yes';
+  } catch {
+    // A browser that keeps nothing: a Markdown file shows its source.
+  }
   byId('threadsButton').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
@@ -2202,7 +2486,8 @@ async function main() {
   // Keys reach the page only while it has the focus, and the app leaves the focus in the chat when
   // it opens the page; nor can the page take it. The current bar says so in the keys' place.
   window.addEventListener('focus', () => document.body.classList.remove('unfocused'));
-  window.addEventListener('blur', () => document.body.classList.add('unfocused'));
+  // A click into the Rendered view's frame leaves the keys with the page: the frame hands them on.
+  window.addEventListener('blur', () => document.body.classList.toggle('unfocused', document.activeElement !== renderedView.frame));
   document.body.classList.toggle('unfocused', !document.hasFocus());
   await queued(refresh);
   // A page loaded again goes back where it was, its link taken already; else a link into it opens
