@@ -78,7 +78,9 @@ Items by purpose, in the order to read them; lines from 1 in the file as it is n
 `"side": "orig"` in the file as it was (lines taken away, a deleted file); no start and end for a whole
 file. The command keeps each block's lines to find them again, refuses a path the review does not have
 or lines its file does not have, saying which, and lists the changes no block covers: add each to an
-item, unless it needs no word. Leave out the files the project generates.
+item, unless it needs no word. Leave out the files the project generates. Where the ask says so, add
+the commit message of the changes in each git work tree, `"commit": {"<work tree>": "<message>"}`: the
+page's Commit offers it once they are reviewed.
 
 ### A git review
 

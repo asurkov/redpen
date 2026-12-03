@@ -72,12 +72,18 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   A named file the record lacks, a change the recorder did not see, is taken in: its text when the session
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
-- **Commit**, in the header of a session's review, opens a drawer: by git work tree, the session's files
-  to commit, ticked (nothing of them pending, their text not HEAD's; a moved file with its old place),
-  those left out and why (still to review, edited elsewhere), and the message. The Claude Code mod drafts
-  it by a fork of the session, in the style of the tree's last 10 subjects, a subject line alone, no
-  attribution (`review.py --ask-commit`, `--commit-message`), and it lands in the box unless you typed
-  there. **Commit** commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m …
+- **Commit**, in the header of a session's review, opens a popover under it, over the editor (Esc or a
+  click outside closes it): by git work tree, the session's files to commit, ticked (nothing of them
+  pending, their text not HEAD's; a moved file with its old place), those left out and why (still to
+  review, edited elsewhere), and the message, in the style of the tree's last 10 subjects, a subject line
+  alone, no attribution. The agent drafts it with the overview, as a turn that edited ends (the answer's
+  `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are reviewed, as they
+  read then): it is there at once while those are the files to commit and read so. Else the popover asks,
+  and the Claude Code mod drafts it by a fork of the session (`review.py --ask-commit`,
+  `--commit-message`); the line over the box says "Claude is drafting the message…" while it waits, then
+  "Drafted by Claude" with **Redraft**, or **Use draft** where you typed other words, which a draft never
+  replaces. With no mod running (Codex, a session closed), nothing is promised: the draft comes with the
+  overview, or you write it. **Commit** commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m …
   -- <paths>`), whatever else is staged; **Commit and push** pushes the branch too (60 seconds at most). A
   commit git refuses (a hook, say) leaves staged only what was, and says why; your click is the go-ahead,
   nothing commits without it. A git review has none: its changes are anyone's.

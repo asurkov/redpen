@@ -323,6 +323,12 @@ uncovered_shown = 300
 taken_minutes = 20
 # The subjects of a repository's last commits a commit message is drafted after, for their style.
 style_subjects = 10
+# Why a file is left out of a commit while some of it is pending.
+still_to_review = 'still to review'
+# How a commit message is drafted, after "the commit message of each work tree".
+commit_style = ('in the style of its recent subjects: a subject line alone, unless a later reader needs more than it '
+                'can say, then a blank line and a short body; no attribution line (no Co-Authored-By). Say what the '
+                'change does.')
 # How long a push from the page may take.
 push_seconds = 60
 # The most of the changes, in characters, the question for an overview shows a model with no tools, and
@@ -1486,11 +1492,14 @@ class Review:
         changes = f"the changes in {self.git['repo']} against {self.git['spec']}" if self.git else 'your changes'
         # Asked by itself, of one that saw the files: an update, the changes since and the items it had, which it
         # keeps by their numbers. The user's Describe: the whole anew.
+        # With it, the commit message of the changes, for the page's Commit.
+        commit = self.commit_asked()
+        commit = f'\n\n{commit}' if commit else ''
         if not drafted and titles and isinstance(outline.get('seen'), dict):
             items = self.outline_shown(is_whole=True)['items']
-            return outline_update_asked(changes, items, self.git) + '\n\n' + self.changes_since(outline['seen'])
-        return (outline_asked(changes, self.git, self.session, titles, is_forked=True, is_users=bool(drafted)) + '\n\n' +
-                self.changes_shown())
+            return outline_update_asked(changes, items, self.git) + commit + '\n\n' + self.changes_since(outline['seen'])
+        return (outline_asked(changes, self.git, self.session, titles, is_forked=True, is_users=bool(drafted)) + commit +
+                '\n\n' + self.changes_shown())
 
     def drop_ask(self):
         """The last ask for an overview, taken by a fork that brought none: it waits no more."""
@@ -1557,13 +1566,11 @@ class Review:
             (self.folder / 'scope.json').unlink(missing_ok=True)
         return kept, missed
 
-    def commit_plan(self):
-        """What Commit on the page takes, by the git work tree each file is in: the session's work files with
-        nothing pending and a text other than HEAD's, to commit (a moved file with its old place); the ones
-        left out, each with why; the branch; and the message drafted for it (review/commit-draft.json), once
-        one came after the page asked (review/commit-ask.json)."""
-        if self.git:
-            raise Refusal(400, "A git review's changes are anyone's: commit them in the repository.")
+    def commit_files(self):
+        """The session's work files a commit takes once they are reviewed, by the git work tree each is in:
+        {top: [(listed, why, hash)]}, each a file with a change, not the agents' own, whose text is not HEAD's
+        (a moved one always); why it is left out of a commit now, if it is (still_to_review, or edited
+        elsewhere), else None; the hash of its text as it reads."""
         trees, heads = {}, {}
         for listed in self.listing()['files']:
             if listed['isOther'] or not listed['all']:
@@ -1571,68 +1578,128 @@ class Review:
             top = repository_top(existing_folder(listed['path']))
             if not top:
                 continue
-            tree = trees.setdefault(top, {'top': top, 'files': [], 'left': []})
-            # Committed as it reads: nothing to commit, nor to say of it.
+            entries = trees.setdefault(top, [])
             file = self.file(listed['key'])
             place = self.places(listed['key'], file)['disk']
-            if not listed['movedFrom'] and self.head_hash(file, heads) == self.disk_hash(file, place, signature(place)):
+            hashed = self.disk_hash(file, place, signature(place))
+            # Committed as it reads: nothing to commit, nor to say of it.
+            if not listed['movedFrom'] and self.head_hash(file, heads) == hashed:
                 continue
-            why = ('still to review' if listed['pending'] else
+            why = (still_to_review if listed['pending'] else
                    "edited elsewhere: it may hold changes not the session's" if listed.get('isEditedElsewhere') else None)
-            if why:
-                tree['left'].append({'path': listed['path'], 'why': why})
-                continue
-            tree['files'].append({'path': listed['path'], 'movedFrom': listed['movedFrom'], 'isNew': listed['isNew'],
-                                  'isGone': listed['isGone'], 'all': listed['all']})
-        asked = read_json(self.folder / 'commit-ask.json', {}) or {}
-        draft = read_json(self.folder / 'commit-draft.json', {}) or {}
-        is_drafted = bool(asked.get('time')) and str(draft.get('time') or '') >= asked['time']
-        return {'asked': asked.get('time'), 'trees': [
-            {**tree, 'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
-             'draft': (draft.get('messages') or {}).get(top) if is_drafted else None}
-            for top, tree in trees.items() if tree['files'] or tree['left']]}
+            entries.append((listed, why, hashed))
+        return trees
 
-    def ask_commit(self):
-        """The page's Commit opened: a message is asked for, which the Claude Code mod drafts by a fork of the
-        session (--ask-commit, --commit-message). Returns the plan."""
-        write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': now()}).encode())
-        return self.commit_plan()
+    def commit_plan(self):
+        """What Commit on the page takes, by the git work tree each file is in: the session's work files with
+        nothing pending and a text other than HEAD's, to commit (a moved file with its old place); the ones
+        left out, each with why; the branch; and the message drafted for just those files as they read
+        (review/commit-draft.json), with the overview or as the page asked. drafter: who drafts the message the
+        page asks for, the session's agent while its Claude Code mod runs, else None; isDrafting: an ask of
+        the page's waits for it (review/commit-ask.json)."""
+        if self.git:
+            raise Refusal(400, "A git review's changes are anyone's: commit them in the repository.")
+        draft = read_json(self.folder / 'commit-draft.json', {}) or {}
+        trees = []
+        for top, entries in self.commit_files().items():
+            files = [{'path': listed['path'], 'movedFrom': listed['movedFrom'], 'isNew': listed['isNew'],
+                      'isGone': listed['isGone'], 'all': listed['all']} for listed, why, _ in entries if not why]
+            left = [{'path': listed['path'], 'why': why} for listed, why, _ in entries if why]
+            if not files and not left:
+                continue
+            covered = {listed['key']: hashed for listed, why, hashed in entries if not why}
+            is_covered = bool(files) and (draft.get('covers') or {}).get(top) == covered
+            trees.append({'top': top, 'files': files, 'left': left,
+                          'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
+                          'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
+        asked = read_json(self.folder / 'commit-ask.json', {}) or {}
+        drafter = self.agent() if mod_state(self.session) else None
+        return {'asked': asked.get('time'), 'drafter': drafter, 'trees': trees,
+                'isDrafting': bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])}
+
+    def ask_commit(self, is_redrafted=False):
+        """The page's Commit opened, or its Redraft: a message is asked for, where no draft is of the files to
+        commit as they read, or anew (is_redrafted), which the Claude Code mod drafts by a fork of the session
+        (--ask-commit, --commit-message); nothing is asked with no mod to draft it. Returns the plan."""
+        plan = self.commit_plan()
+        if plan['drafter'] and (is_redrafted or any(tree['files'] and not tree['draft'] for tree in plan['trees'])):
+            write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': now()}).encode())
+            plan = self.commit_plan()
+        return plan
 
     def commit_question(self):
         """The question that drafts the commit messages while the page's ask waits, of each work tree with
         files to commit: its recent subjects, for their style, its files, and the overview; None with none."""
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
-        if not asked.get('time') or str(draft.get('time') or '') >= asked['time']:
+        if not asked.get('time') or str(draft.get('answered') or '') >= asked['time']:
             return None
         trees = [tree for tree in self.commit_plan()['trees'] if tree['files']]
         if not trees:
             return None
         out = ['The user is about to commit, from the redpen review page, the changes of yours they accepted, in each '
-               'git work tree below. Draft the commit message of each in the style of its recent subjects: a subject '
-               'line alone, unless a later reader needs more than it can say, then a blank line and a short body; no '
-               'attribution line (no Co-Authored-By). Say what the change does. Answer with JSON alone, no words and '
-               'no fence around it: {"<work tree>": "<message>"}.']
-        for tree in trees:
-            subjects = (git(tree['top'], 'log', f'-{style_subjects}', '--format=%s') or b'').decode().splitlines()
-            out += ['', f"=== {tree['top']} (branch {tree['branch']})", 'Recent subjects:', *(f'  {s}' for s in subjects),
-                    'Files:', *(f"  {f['path']}" + (f" (moved from {f['movedFrom']})" if f['movedFrom'] else
-                                                    ' (new)' if f['isNew'] else ' (deleted)' if f['isGone'] else '') +
-                                f" +{f['all']['added']} -{f['all']['removed']}" for f in tree['files'])]
+               f'git work tree below. Draft the commit message of each {commit_style} Answer with JSON alone, no words '
+               'and no fence around it: {"<work tree>": "<message>"}.', *commit_trees_told(trees)]
         items = self.outline_shown(is_whole=True)['items']
         if items:
             out += ['', 'The overview of the changes:', *(f"- {item['title']}: {item['text']}" for item in items)]
         return '\n'.join(out)
 
+    def commit_asked(self):
+        """What asks, with the overview, for the commit message of the session's changes in each git work tree,
+        as the page's Commit offers it once they are reviewed; '' with none, and for a git review."""
+        if self.git:
+            return ''
+        trees = []
+        for top, entries in self.commit_files().items():
+            listed = [listed for listed, why, _ in entries if why in (None, still_to_review)]
+            if listed:
+                trees.append({'top': top, 'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
+                              'files': [{'path': file['path'], 'movedFrom': file['movedFrom'], 'isNew': file['isNew'],
+                                         'isGone': file['isGone'], 'all': file['all']} for file in listed]})
+        if not trees:
+            return ''
+        return '\n'.join([
+            f'With the overview, draft the commit message of these changes in each git work tree below {commit_style} '
+            'The user commits them from the review page once they are reviewed. Add it to the JSON: '
+            '"commit": {"<work tree>": "<message>"}.', *commit_trees_told(trees)])
+
     def set_commit_draft(self, data):
-        """Keeps the drafted commit messages, {work tree: message}, for the page's Commit."""
+        """Keeps the drafted commit messages, {work tree: message}, for the page's Commit, each of the files to
+        commit there as they read now; the page's ask is answered."""
         if not isinstance(data, dict) or not data or not all(isinstance(v, str) and v.strip() for v in data.values()):
             raise Refusal(400, 'The draft is JSON: {"<work tree>": "<message>"}.')
-        unknown = set(data) - {tree['top'] for tree in self.commit_plan()['trees']}
+        covers = {top: {listed['key']: hashed for listed, why, hashed in entries if not why}
+                  for top, entries in self.commit_files().items()}
+        unknown = {top for top in data if not covers.get(top)}
         if unknown:
             raise Refusal(400, "No work tree of the session's to commit there: " + ', '.join(sorted(unknown)))
-        write_atomic(self.folder / 'commit-draft.json', json.dumps(
-            {'time': now(), 'messages': {top: message.strip() for top, message in data.items()}}, indent=1).encode())
+        asked = read_json(self.folder / 'commit-ask.json', {}) or {}
+        self.keep_commit_draft(data, covers, asked.get('time'))
+
+    def keep_overview_commit(self, messages, seen):
+        """The commit messages the overview's answer drafted, {work tree: message}, each kept for the files a
+        commit takes there once they are reviewed, as the fork saw them (seen, by key; else as they read):
+        the page's Commit shows one at once while it commits just those. A message of no such work tree, or
+        no text, is left out unsaid: the overview is kept whatever its draft."""
+        if not isinstance(messages, dict):
+            return
+        covers = {top: {listed['key']: (seen or {}).get(listed['key'], hashed) for listed, why, hashed in entries
+                        if why in (None, still_to_review)} for top, entries in self.commit_files().items()}
+        drafted = {top: message for top, message in messages.items()
+                   if isinstance(message, str) and message.strip() and covers.get(top)}
+        if drafted:
+            self.keep_commit_draft(drafted, covers, None)
+
+    def keep_commit_draft(self, messages, covers, answered):
+        """Writes the messages, by work tree, with the files each is of (covers); answered, the time of the
+        page's ask they answer, else the last one answered."""
+        draft = read_json(self.folder / 'commit-draft.json', {}) or {}
+        write_atomic(self.folder / 'commit-draft.json', json.dumps({
+            'answered': answered or draft.get('answered'),
+            'messages': {**(draft.get('messages') or {}), **{top: message.strip() for top, message in messages.items()}},
+            'covers': {**(draft.get('covers') or {}), **{top: covers[top] for top in messages}},
+        }, indent=1).encode())
 
     def commit(self, top, paths, message, is_pushed=False):
         """The user's Commit on the page: commits in the work tree top the files named, as they read, with the
@@ -1891,10 +1958,10 @@ class Review:
             # The work as it was when the fork was asked, else as it is: what the session last changed, and
             # each file's text, which an update of it is asked about the changes since (changes_since()).
             asked_edited, asked_seen = self.folder / 'asked-edited', self.folder / 'asked-seen'
-            edited = read_bytes(asked_edited)
+            edited, seen = read_bytes(asked_edited), read_json(asked_seen)
             write_atomic(self.folder / 'outline.json', json.dumps({
                 'time': now(), 'edited': self.edited() if edited is None else edited.decode(),
-                'seen': read_json(asked_seen) or self.texts_seen(), 'items': kept_items,
+                'seen': seen or self.texts_seen(), 'items': kept_items,
             }, indent=1).encode())
             asked_edited.unlink(missing_ok=True)
             asked_seen.unlink(missing_ok=True)
@@ -1906,6 +1973,9 @@ class Review:
                         and all(isinstance(comment, dict) and comment.get('describe') for comment in ask['comments'])]
             if answered:
                 channel.mark(self.sent, answered, 'outline')
+        # With it, the commit message of the changes, for the page's Commit.
+        if not self.git:
+            self.keep_overview_commit(data.get('commit'), seen)
         return self.outline_shown()
 
     def outline_shown(self, is_whole=False):
@@ -2047,13 +2117,17 @@ def fenced(text):
     return f'{fence}\n{text}\n{fence}'
 
 
-def described(comments, git=None, name=None):
-    """The comments as the model is told them, and an ask for an overview among them; git is what a
-    git review is of, name the review's."""
+def described(comments, git=None, name=None, review=None):
+    """The comments as the model is told them, and an ask for an overview among them, with the commit
+    message of the changes where review is given (Review.commit_asked()); git is what a git review is of,
+    name the review's."""
     changes = f"the changes in {git['repo']} against {git['spec']}" if git else 'your changes'
     asks = [comment for comment in comments if comment.get('describe')]
     comments = [comment for comment in comments if not comment.get('describe')]
     told = [outline_asked(changes, git, name)] if asks else []
+    commit = review.commit_asked() if asks and review else ''
+    if commit:
+        told.append(commit)
     if not comments:
         return '\n'.join(told)
     # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread.
@@ -2128,6 +2202,19 @@ def outline_asked(changes, git, name, titles=None, is_forked=False, is_users=Fal
         'what its block does, in a few words; say only what the code shows.', *again, *shown])
 
 
+def commit_trees_told(trees):
+    """Each work tree as a question for its commit message tells it: its branch, its recent subjects, for
+    their style, and its files with their lines added and taken away."""
+    out = []
+    for tree in trees:
+        subjects = (git(tree['top'], 'log', f'-{style_subjects}', '--format=%s') or b'').decode().splitlines()
+        out += ['', f"=== {tree['top']} (branch {tree['branch']})", 'Recent subjects:', *(f'  {s}' for s in subjects),
+                'Files:', *(f"  {f['path']}" + (f" (moved from {f['movedFrom']})" if f['movedFrom'] else
+                                                ' (new)' if f['isNew'] else ' (deleted)' if f['isGone'] else '') +
+                            f" +{f['all']['added']} -{f['all']['removed']}" for f in tree['files'])]
+    return out
+
+
 def outline_update_asked(changes, items, git=None):
     """What asks a fork with no tools to bring an overview of the changes up to date: the items it has, each
     numbered, with its blocks where their lines are now; it answers with the numbers of those to keep, as
@@ -2180,7 +2267,7 @@ def prompt_hook():
                 comments, asks = review.comments(), channel.waiting(review.sent)
                 told = [comment for ask in asks for comment in ask.get('comments') or []] + comments
                 if told:
-                    found.append((review, comments, asks, described(told, review.git, review.session)))
+                    found.append((review, comments, asks, described(told, review.git, review.session, review)))
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
         # come with the prompt, so it is not told to start one.
         unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
@@ -2282,7 +2369,7 @@ def wait(session):
             with channel.locked(review.sent):
                 review.post(channel)
             handed += channel.hand_over(review.sent, 'wait',
-                                        lambda ask: print(described(ask.get('comments') or [], review.git, review.session)))
+                                        lambda ask: print(described(ask.get('comments') or [], review.git, review.session, review)))
         if handed:
             return
         time.sleep(1)
@@ -3101,7 +3188,7 @@ def post(h, path, body):
     if found.group(2) == 'describe':
         return send_json(h, review.describe())
     if found.group(2) == 'commit-ask':
-        return send_json(h, review.ask_commit())
+        return send_json(h, review.ask_commit(body.get('redraft') is True))
     if found.group(2) == 'unscope':
         review.set_scope([])
         return send_json(h, {})

@@ -77,15 +77,16 @@
     </div>
     <div id="outline"></div>
   </aside>
-  <aside id="commit" hidden>
-    <div class="drawerHead"><b>Commit</b><span class="spring"></span><button id="commitClose" class="quiet" title="Close">✕</button></div>
-    <div id="commitBody"></div>
-  </aside>
   <aside id="history" hidden>
     <div class="drawerHead"><b>History</b><button id="historyClose" class="quiet" title="Close">✕</button></div>
     <ol id="journal"></ol>
   </aside>
 </main>
+<!-- Commit: a popover hanging from its button, its pointer at it. -->
+<div id="commit" role="dialog" aria-labelledby="commitTitle" hidden>
+  <div class="drawerHead"><b id="commitTitle">Commit</b><span class="spring"></span><button id="commitClose" class="quiet" title="Close (Esc)">✕</button></div>
+  <div id="commitBody"></div>
+</div>
 <footer id="waiting" hidden>
   <button id="waitingButton" class="quiet"></button>
   <ol id="waitingList" hidden></ol>

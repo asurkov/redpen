@@ -750,19 +750,59 @@ class Commit(unittest.TestCase):
         self.assertIn('git commit failed: no', str(refused.exception))
         self.assertEqual(git(self.top, 'diff', '--cached', '--name-only').split(), [])
 
+    def accept(self, name):
+        key = listed(self.rv)[name]['key']
+        self.rv.apply(key, 'accept', None, scratch.expected(self.rv, key, 'accept'))
+
     def test_the_message_is_drafted_for_the_ask_and_shown_with_the_plan(self):
+        # No mod runs to draft it: nothing is asked, nor promised.
+        plan = self.rv.ask_commit()
+        self.assertEqual((plan['drafter'], plan['isDrafting']), (None, False))
         self.assertIsNone(self.rv.commit_question())
-        self.rv.ask_commit()
+        write(review.store / self.who / 'review', {'mod-watcher': 'idle'})
+        self.assertIsNone(self.rv.commit_question())
+        plan = self.rv.ask_commit()
+        self.assertEqual((plan['drafter'], plan['isDrafting']), ('Claude', True))
         top = self.tree()['top']
         asked = self.rv.commit_question()
         self.assertIn(f'=== {top} (branch ', asked)
         self.assertIn('Recent subjects:\n  base\nFiles:\n  ' + f'{self.top}/a.py +1 -1', asked)
         self.rv.set_commit_draft({top: 'Change a\n'})
         self.assertEqual(self.tree()['draft'], 'Change a')
+        self.assertFalse(self.rv.commit_plan()['isDrafting'])
         self.assertIsNone(self.rv.commit_question())
+        # Opened again, the draft holds: nothing is asked. Redraft asks anew.
+        self.assertFalse(self.rv.ask_commit()['isDrafting'])
+        time.sleep(0.002)
+        self.assertTrue(self.rv.ask_commit(is_redrafted=True)['isDrafting'])
+        self.assertIsNotNone(self.rv.commit_question())
+        # Of a.py alone: with b.py accepted too, it is no draft of what Commit takes.
+        self.accept('b.py')
+        self.assertIsNone(self.tree()['draft'])
         with self.assertRaises(review.Refusal):
             self.rv.set_commit_draft({'/nowhere': 'x'})
 
+    def test_the_overview_drafts_the_message_commit_shows_once_its_files_are_reviewed(self):
+        top = self.tree()['top']
+        asked = self.rv.describe_by_fork()
+        self.assertIn('draft the commit message of these changes', asked)
+        self.assertIn(f'{self.top}/b.py +1 -1', asked)
+        self.rv.set_outline({'items': [{'title': 'A and B', 'text': 't', 'blocks': [{'path': f'{self.top}/a.py'}]}],
+                             'commit': {top: 'Change a and b', '/nowhere': 'x'}})
+        # b.py is still to review: the draft is of both.
+        self.assertIsNone(self.tree()['draft'])
+        self.accept('b.py')
+        self.assertEqual(self.tree()['draft'], 'Change a and b')
+        # The mod runs, and the draft holds: Commit asks for none.
+        write(review.store / self.who / 'review', {'mod-watcher': 'idle'})
+        self.assertFalse(self.rv.ask_commit()['isDrafting'])
+        # A file changed since, and accepted: the draft is not of it as it reads.
+        self.edit('b.py', 'B2\n')
+        self.accept('b.py')
+        self.assertEqual(len(self.tree()['files']), 2)
+        self.assertIsNone(self.tree()['draft'])
+        # An answer with no draft, or a broken one, keeps the overview.
+        self.assertEqual(len(self.rv.set_outline({'items': [{'title': 'A', 'text': 't'}], 'commit': 'x'})['items']), 1)
 
 
 class Scope(unittest.TestCase):
