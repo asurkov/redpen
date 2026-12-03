@@ -556,15 +556,17 @@ class Review:
         }
 
     def settle(self, key, file):
-        """Keeps the file's text before the session, once: from Claude Code's file history, else, for a
-        file the session did not create, the baseline as it is now."""
+        """Keeps the file's text before the session, once: for a file the session did not create, from
+        Claude Code's file history, else the baseline as it is now. A file the session created has none,
+        whatever the history holds: of a file a shell command moved there, then edited, its first version
+        is the moved text, which would hide the move (moves())."""
         orig = self.folder / 'orig' / key
         none = self.folder / 'orig' / f'{key}.none'
         if orig.exists() or none.exists():
             return
         first = history / self.session / f'{key}@v1'
         base = self.record / 'base' / key
-        source = first if first.is_file() else base if base.is_file() and not file.get('new') else None
+        source = None if file.get('new') else first if first.is_file() else base if base.is_file() else None
         if source:
             write_atomic(orig, source.read_bytes())
         else:

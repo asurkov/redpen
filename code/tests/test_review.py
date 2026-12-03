@@ -308,6 +308,24 @@ class AcceptAll(unittest.TestCase):
 
 
 class Moves(unittest.TestCase):
+    def test_a_file_a_session_moved_then_edited_is_one_moved_row(self):
+        # A shell command moves the file, then Edit calls change it at its new place: Claude Code's file
+        # history keeps the moved text as the new path's first version, which is no text before the session.
+        text = ''.join(f'line {n}\n' for n in range(20))
+        top, who = repo({'docs/a.md': text, 'archive/b.md': 'b\n'}), scratch.session()
+        scratch.shell(who, top, 'mv docs/a.md archive/a.md')
+        moved = top / 'archive/a.md'
+        first = scratch.home / '.claude/file-history' / who / f'{review.key(str(moved))}@v1'
+        first.parent.mkdir(parents=True, exist_ok=True)
+        first.write_text(text)
+        scratch.hook('pre', who, top, 'Edit', {'file_path': str(moved)})
+        write(top, {'archive/a.md': text.replace('line 3\n', 'line three\n')})
+        scratch.hook('post', who, top, 'Edit', {'file_path': str(moved)})
+        files = listed(review.Review(who))
+        self.assertEqual(set(files), {'archive/a.md'})
+        self.assertEqual(files['archive/a.md']['movedFrom'], f'{top}/docs/a.md')
+        self.assertEqual((files['archive/a.md']['pending']['added'], files['archive/a.md']['pending']['removed']), (1, 1))
+
     def test_a_renamed_file_is_one_row_and_reject_puts_it_back(self):
         top = repo({'a.py': 'one\ntwo\nthree\n'})
         git(top, 'mv', 'a.py', 'b.py')
