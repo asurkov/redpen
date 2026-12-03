@@ -82,12 +82,22 @@ def htmls(repo, base, head, old, new, out):
 # A reference's date in the bibliography, " 22 June 2026.": ReSpec looks it up (specref) when it renders,
 # so two renders on different days differ there with no edit to the spec.
 LOOKED_UP_DATE = re.compile(r' \d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\.')
+# ReSpec's hidden icon sprites, such as its dfn panel's copy icon: a newer ReSpec adds them where an older
+# one did not, so a version rendered weeks before the head differs from it there with no edit to the spec.
+ICON_SPRITE = re.compile(r'<svg class="respec-[\w-]+" aria-hidden="true">.*?</svg>', re.S)
 
 
 def undated(page):
-    """A render with its references' dates taken out (see LOOKED_UP_DATE), as the diff and the versions a
-    review round keeps see it; the renders kept stay as ReSpec made them."""
+    """A render with what the day it was made on put in it taken out, its references' dates (see
+    LOOKED_UP_DATE) and ReSpec's icon sprites (ICON_SPRITE), as the diff and the versions a review round
+    keeps see it; the renders kept stay as ReSpec made them."""
+    page = ICON_SPRITE.sub('', page)
     return re.sub(r'<dl class="bibliography">.*?</dl>', lambda m: LOOKED_UP_DATE.sub('', m.group(0)), page, flags=re.S)
+
+
+# A version a review round kept from a build before reads as this code renders it now (see docdiff's
+# version()).
+kept = undated
 
 
 def suggested(run, doc, path, text):

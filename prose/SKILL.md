@@ -314,7 +314,9 @@ on that side, so an unchanged side never renders twice. Before diffing, the fram
 contents, the index, section numbers and permalinks, and unwraps sections, so the diff pairs headings,
 paragraphs and list items. The references' dates ("W3C. 22 June 2026."), which ReSpec looks up when it
 renders, are left out where the diff reads a render (`undated()`), so two renders made on different days
-do not differ there. The diff sees through an algorithm's wrapper (`div.algorithm`) the same way, so
+do not differ there; so are ReSpec's hidden icon sprites (its dfn panel's copy icon), which a newer
+ReSpec adds, so a version rendered weeks before the head does not differ from it there either. A version
+a review round kept (its seen or last) reads the same way (plugins' `kept()`), so this starts no round. The diff sees through an algorithm's wrapper (`div.algorithm`) the same way, so
 each step is an item of its own, and so is the text that opens it when no paragraph holds that text
 (it shows as one in Diff); notes, examples and issues stay one block each. On "not rendered: …" in the
 bar, reload the page to retry.

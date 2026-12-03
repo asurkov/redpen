@@ -109,6 +109,20 @@ class Renders(unittest.TestCase):
         self.assertIn('style="text-align: right;"', page)
         self.assertIn('<style-note>kept</style-note>', page)
 
+    def test_an_icon_sprite_a_newer_respec_adds_is_no_change_and_a_kept_version_reads_without_it(self):
+        respec = next(m for m in docdiff.PLUGINS if m.__name__.endswith('respec'))
+        older = '<p>Alpha beta gamma.</p>\n\n<h2 id="references">References</h2>'
+        newer = older.replace('\n\n<h2', '\n\n<svg class="respec-visually-hidden" aria-hidden="true">\n<symbol '
+                                          'id="respec-dfn-panel-copy-icon"><path d="M2 13h4v1H2z"></path></symbol>\n</svg><h2')
+        self.assertTrue(docdiff.block_diff(older, newer, 'x')[1])
+        self.assertFalse(docdiff.block_diff(respec.undated(older), respec.undated(newer), 'x')[1])
+        # A round's version kept from before (here its seen) reads as a render does now.
+        out = pathlib.Path(tempfile.mkdtemp(dir=home))
+        (out / 'accepted').mkdir()
+        (out / 'accepted/spec.html.seen.html').write_text(newer)
+        self.assertEqual(docdiff.version(None, None, out, 'spec.html', None, 'spec.html', {'id': 'tree:0'}, 'seen'),
+                         (respec.undated(newer), None))
+
 
 class Since(unittest.TestCase):
     def test_a_base_merged_into_the_head_after_the_last_review_brings_none_of_its_changes_into_since(self):

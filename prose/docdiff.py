@@ -495,11 +495,15 @@ def version_name(rec):
 def version(repo, head, out, name, old, new, rec, which):
     """A version of the file that its round names (rec, which is 'seen' or 'last'), rendered: as kept beside
     the accepted copy, or else rendered from its commit and kept; None for the working tree's when it was
-    not kept, or a commit the repo no longer has. While it is not rendered yet (a spec renders in the page),
-    also what the file's section shows meanwhile, (state, html)."""
+    not kept, or a commit the repo no longer has. A kept one reads as renders read now (plugins' kept()).
+    While it is not rendered yet (a spec renders in the page), also what the file's section shows meanwhile,
+    (state, html)."""
     f, rev = out / 'accepted' / f'{name}.{which}.html', rec['id']
     if f.exists():
-        return f.read_text(), None
+        page = f.read_text()
+        for m in PLUGINS:
+            page = m.kept(page) if hasattr(m, 'kept') else page
+        return page, None
     if rev.startswith('tree:') or git(repo, 'cat-file', '-e', f'{rev}^{{commit}}', check=False).returncode:
         return None, None
     got, _, wait = htmls(repo, rev, head, new if new and read(repo, rev, new) is not None else old, new, out)
@@ -590,6 +594,8 @@ def load_plugins():
     htmls(repo, base, head, old, new, out): None for a doc not its own, else as htmls() returns it: both
       sides rendered, and while they are not, (state, html) for the file's section, words for its bar
       and what gets the page to render it.
+    kept(page): a version a review round kept (see version()), any doc's, as its htmls() would give it
+      now: respec.py's takes out what ReSpec's day put in, as its htmls() does.
     section(run, name): None, or (state, html) to add to a file's section: words for its bar, data for
       the page.
     share(run, name, memo): None, or what the doc's bar offers to copy beside docdiff's own (see
