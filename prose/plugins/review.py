@@ -84,12 +84,12 @@ def post(out, path, req):
                else f"threads on {req.get('source')} cannot be resolved from here")
         return {**state(run), 'refused': why}
     # A request for a reply to a thread from elsewhere goes to its source's shared store (or else the page's
-    # revisit.jsonl), with where that is (store), for Claude to answer there.
+    # revisit.jsonl), with where that is (store), for Claude to answer there; it reaches Claude as a revisit
+    # does (docdiff's revisited()).
     if req.get('reply'):
         r = dict(req['reply'])
         d = stores(run).get(str(r.get('remote') or '').partition(':')[0]) or out
-        _, watcher = docdiff.shared('channel').asked(d / 'revisit.jsonl', {**r, 'store': str(d)}, unwatched='clipboard')
-        return {**state(run), 'watched': bool(watcher)}
+        return {**state(run), **docdiff.revisited(out, {**r, 'store': str(d)}, d / 'revisit.jsonl')}
     with lock:
         doc = load(out)
         cs = doc['comments']

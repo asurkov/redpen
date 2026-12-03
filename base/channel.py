@@ -154,6 +154,26 @@ def mark_unwatched(session):
             datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds'))
 
 
+def note_log(session, log):
+    """Notes a log that is not one of the session's own pages' but has asks for it, each naming it as its
+    owner (a store every page showing a thread from elsewhere shares): the session's prompt hook and
+    waiting command look there too (noted_logs())."""
+    record = session_record(session)
+    if record and pathlib.Path(log) not in noted_logs(session):
+        (record / 'review').mkdir(parents=True, exist_ok=True)
+        with open(record / 'review' / 'logs', 'a') as logs:
+            logs.write(f'{log}\n')
+
+
+def noted_logs(session):
+    """The logs note_log() noted for the session, by their paths."""
+    record = session_record(session)
+    try:
+        return [pathlib.Path(line) for line in (record / 'review' / 'logs').read_text().splitlines() if line]
+    except (OSError, TypeError):
+        return []
+
+
 def delivery(log, session):
     """When an ask made now on the log reaches the session it is for: 'now', taken by a command waiting
     on the log, or sent on by the session's mod while it is idle; 'turn', by that mod as the session's

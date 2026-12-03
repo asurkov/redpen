@@ -452,12 +452,13 @@ quote=o.rev?o.rev.text:threadText(it),lead=o.rev?'Revise this reply drafted for 
 const r={file:(it||o.t).file,section:'',quote,view:cur,key:null,remote:o.rev?o.t.remote:it.rid,thread:o.rev?o.t.time:it.rts[0]?.time,lead,prompt:ask,
 ...(o.rev?{revises:o.rev.id}:{mode,weigh:x.weigh})},text=lead+':\n> '+quote.replace(/\n/g,'\n> ')+(ask?'\n\n'+ask:'');
 // It goes to the store shared by every page showing the thread (see state()); the answer says whether
-// Claude is watching there (watched).
-let queued=true,seen=false;try{const{watched,...st}=await post('review',{reply:{...r,text}});take(st);seen=watched;}catch(e){queued=false;}
+// Claude is watching there (watched), and else when it reaches the session that ran the review (delivery).
+let queued=true,seen=false,goes;try{const{watched,delivery,...st}=await post('review',{reply:{...r,text}});take(st);seen=watched;
+goes={now:'goes to Claude at once',turn:'goes to Claude when its turn ends',message:'goes to Claude with your next message in the chat'}[delivery];}catch(e){queued=false;}
 if(o.ask)x.ta.value='';else x.close();
 // How it went shows under the thread for a few seconds: the header's own line is redrawn too often.
-const copied=!seen&&await copy(text);
-sentNote.set(r.remote,seen?'sent, Claude is watching':(queued?'saved, but nobody is watching: ':'not saved: ')+(copied?'copied, paste it in the chat':'tell Claude'));
+const copied=!seen&&!goes&&await copy(text);
+sentNote.set(r.remote,seen?'sent, Claude is watching':goes?'sent, '+goes:(queued?'saved, but nobody is watching: ':'not saved: ')+(copied?'copied, paste it in the chat':'tell Claude'));
 const g=items.find(i=>i.kind==='g'&&i.rid===r.remote);if(g)reshow(g,!!o.ask);setTimeout(()=>{sentNote.delete(r.remote);const g=items.find(i=>i.kind==='g'&&i.rid===r.remote);if(g)reshow(g);},6000);}
 const sentNote=new Map(),sentLine=it=>sentNote.has(it.rid)?[mk('div',{className:'rvm rvsaid',textContent:sentNote.get(it.rid)})]:[];
 // A thread's ask box has one key in its card and one in its panel entry, so each place keeps its own.

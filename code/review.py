@@ -2268,11 +2268,11 @@ def prompt_hook():
                 if told:
                     found.append((review, comments, asks, described(told, review.git, review.session, review)))
         revisits = []
-        for folder in owned_docs(session):
-            with channel.locked(folder / 'revisit.jsonl'):
-                asks = channel.waiting(folder / 'revisit.jsonl')
+        for log, is_shared in owned_logs(session):
+            with channel.locked(log):
+                asks = asks_for(session, log, is_shared)
             if asks:
-                revisits.append((folder / 'revisit.jsonl', asks, revisits_described(folder, asks)))
+                revisits.append((log, asks, revisits_described(log, asks, is_shared)))
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
         # come with the prompt, so it is not told to start one.
         unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
@@ -2307,13 +2307,31 @@ def owned_docs(session):
             if (read_json(folder / '.run.json', {}) or {}).get('owner') == session]
 
 
-def revisits_described(folder, asks):
-    """A docdiff review's revisits as the model is told them: each its line of revisit.jsonl, as
+def owned_logs(session):
+    """The docdiff logs whose requests reach the session, [(log, whether it is shared)]: the revisit.jsonl of
+    each review it ran (owned_docs()), all its requests; and each store's a reply request of such a review
+    went to (../prose/plugins/review.py), shared by every page showing the thread, of whose requests those
+    alone that name the session are its (asks_for())."""
+    logs = [(folder / 'revisit.jsonl', False) for folder in owned_docs(session)]
+    return logs + [(log, True) for log in shared('channel').noted_logs(session) if (log, False) not in logs]
+
+
+def asks_for(session, log, is_shared):
+    """The requests of a docdiff log nobody was handed that are the session's: all of them, or of a shared
+    store, those that name it as their owner."""
+    asks = shared('channel').waiting(log)
+    return [ask for ask in asks if ask.get('owner') == session] if is_shared else asks
+
+
+def revisits_described(log, asks, is_shared=False):
+    """A docdiff log's requests as the model is told them: each its line of revisit.jsonl, as
     ../base/channel.py --wait prints it, to handle as docdiff's skill says."""
-    return '\n'.join([f'The user revisits the docs of the docdiff review {folder.name} ({folder}). Each line below is '
-                      'a request of its revisit.jsonl, as `channel.py --wait` prints one: handle it as docdiff\'s skill '
-                      f'says ({here.parent / "prose/SKILL.md"}), its answer appended to {folder / "answers.jsonl"}.',
-                      *(json.dumps(ask, ensure_ascii=False) for ask in asks)])
+    folder = log.parent
+    whose = (f'Requests for replies to threads from elsewhere, kept in the store {folder} that every page showing '
+             'them shares' if is_shared else f'The user revisits the docs of the docdiff review {folder.name} ({folder})')
+    return '\n'.join([f'{whose}. Each line below is a request of its revisit.jsonl, as `channel.py --wait` prints one: '
+                      f'handle it as docdiff\'s skill says ({here.parent / "prose/SKILL.md"}), its answer appended to '
+                      f'{folder / "answers.jsonl"}.', *(json.dumps(ask, ensure_ascii=False) for ask in asks)])
 
 
 def count_comments(session):
@@ -2331,9 +2349,9 @@ def count_comments(session):
         told = (read_json(folder / 'comments.json', []) +
                 [comment for ask in channel.waiting(folder / 'sent.jsonl') for comment in ask.get('comments') or []])
         count += sum(1 for comment in told if isinstance(comment, dict) and not comment.get('describe'))
-    for folder in owned_docs(session):
-        if channel.watching(folder / 'revisit.jsonl') != 'wait':
-            count += len(channel.waiting(folder / 'revisit.jsonl'))
+    for log, is_shared in owned_logs(session):
+        if channel.watching(log) != 'wait':
+            count += len(asks_for(session, log, is_shared))
     print(count)
 
 
@@ -2379,7 +2397,7 @@ def wait(session):
     the revisits of the docdiff reviews it ran, or else waits for the next ones, and ends: Claude keeps
     it running in the background while the user reviews, and starts it again each time. A git review
     made while it waits is waited on too, and so is a docdiff review."""
-    if not waited_reviews(session) and not owned_docs(session):
+    if not waited_reviews(session) and not owned_logs(session):
         sys.exit(f'No record of session {session!r}: it edited no file and ran no docdiff review yet, '
                  'or --session names no session.')
     channel = shared('channel')
@@ -2393,13 +2411,12 @@ def wait(session):
                 review.post(channel)
             handed += channel.hand_over(review.sent, 'wait',
                                         lambda ask: print(described(ask.get('comments') or [], review.git, review.session, review)))
-        for folder in owned_docs(session):
-            log = folder / 'revisit.jsonl'
+        for log, is_shared in owned_logs(session):
             channel.beat(log)
             with channel.locked(log):
-                asks = channel.waiting(log)
+                asks = asks_for(session, log, is_shared)
                 if asks:
-                    print(revisits_described(folder, asks), flush=True)
+                    print(revisits_described(log, asks, is_shared), flush=True)
                     channel.mark(log, asks, 'wait')
                     handed += len(asks)
         if handed:

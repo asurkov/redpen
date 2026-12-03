@@ -734,6 +734,25 @@ class RevisitDelivery(unittest.TestCase):
         self.assertEqual(review.owned_docs(scratch.session()), [])
         self.assertEqual(review.owned_docs(self.who), [self.folder])
 
+    def test_of_a_shared_store_only_the_requests_that_name_it_are_its(self):
+        # A store every page showing a Google Doc's comments shares: another session asks there too.
+        store = review.home / f'doc-{self.who}-replies'
+        store.mkdir()
+        other = scratch.session()
+        mine = self.channel.append(store / 'revisit.jsonl', {'remote': 'Google Docs:1', 'prompt': 'Draft it', 'owner': self.who})
+        theirs = self.channel.append(store / 'revisit.jsonl', {'remote': 'Google Docs:2', 'prompt': 'Polish', 'owner': other})
+        for who in (self.who, other):
+            self.channel.note_log(who, store / 'revisit.jsonl')
+        self.assertEqual(self.counted(), 2)
+        with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': self.who}))), \
+                contextlib.redirect_stdout(io.StringIO()) as told:
+            review.prompt_hook()
+        context = json.loads(told.getvalue())['hookSpecificOutput']['additionalContext']
+        self.assertIn(f'kept in the store {store}', context)
+        self.assertIn(json.dumps(mine, ensure_ascii=False), context)
+        self.assertNotIn(json.dumps(theirs, ensure_ascii=False), context)
+        self.assertEqual([ask['id'] for ask in self.channel.waiting(store / 'revisit.jsonl')], [theirs['id']])
+
 
 
 class Commit(unittest.TestCase):

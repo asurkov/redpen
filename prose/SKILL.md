@@ -241,8 +241,11 @@ hook), or, with redpen's Claude Code mod, by the mod's own message while the ses
 turn ends. Each comes as its line of `revisit.jsonl` under a line naming the review: handle it as one the
 command prints. The page says which ("goes to Claude at once", "when its turn ends", "with your next
 message in the chat"). `python3 ~/.claude/skills/redpen/code/review.py --wait`, the code review's
-waiting command, waits for these requests too, so one command serves both pages. A review run outside a
-session has no owner: with nobody waiting, the page copies the prompt for the user to paste.
+waiting command, waits for these requests too, so one command serves both pages. So do requests for a
+reply to a thread from elsewhere: those kept in a source's shared store name the owner (`owner` in their
+line), as the store is every page's, and the owner's hook and waiting command look in the store too,
+taking its requests alone, under a line naming the store. A review run outside a session has no owner:
+with nobody waiting, the page copies the prompt for the user to paste.
 
 ## Review rounds
 

@@ -1419,16 +1419,25 @@ def review_get(h, out, lock):
     send(h, 200, data, mime)
 
 
-def revisited(out, req):
-    """A revisit the page sends, kept in revisit.jsonl through redpen's channel (../base/channel.py), and
-    what the page is told: whether a command waits for it (watched), and else when it reaches the review's
-    owner, the session that ran it (delivery: 'now', 'turn' or 'message', as the channel says), marked for
-    its mod; with no owner (docdiff run outside a session), the page copies it for the user to paste."""
-    channel, log = shared('channel'), out / 'revisit.jsonl'
+def revisited(out, req, log=None):
+    """A revisit the page sends, kept in the review's revisit.jsonl, or in log, a store every page showing
+    a thread from elsewhere shares (a reply request, see plugins/review.py), through redpen's channel
+    (../base/channel.py); and what the page is told: whether a command waits for it (watched), and else
+    when it reaches the review's owner, the session that ran it (delivery: 'now', 'turn' or 'message', as
+    the channel says), marked for its mod; with no owner (docdiff run outside a session), the page copies
+    it for the user to paste. In a store, an ask names its owner, the store being every page's, and the
+    owner's prompt hook and waiting command look there too; a command waiting on a store may be another
+    session's, so the owner's mod is told all the same."""
+    channel, own = shared('channel'), out / 'revisit.jsonl'
+    log = log or own
     owner = json.loads((out / '.run.json').read_text()).get('owner')
     owner = owner if channel.session_record(owner) else None
+    is_shared = log != own
+    if owner and is_shared:
+        req = {**req, 'owner': owner}
+        channel.note_log(owner, log)
     _, watcher = channel.asked(log, req, unwatched=None if owner else 'clipboard')
-    if owner and not watcher:
+    if owner and (not watcher or is_shared):
         channel.mark_unwatched(owner)
     return {'watched': bool(watcher), 'delivery': channel.delivery(log, owner) if owner and not watcher else None}
 
