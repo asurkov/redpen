@@ -821,8 +821,9 @@ A posted one with a ```` ```suggestion ```` that GitHub has on other lines than 
 with the + on one line, say) says so in red in its card header and panel entry: "posted on 834, written
 for 841–843: applying its suggestion would replace the wrong lines"; delete it there and post it again
 over those lines. A copy on GitHub in other words says it the same way, after its link, when the one there
-sits on other lines than this one is written for. GitHub's lines count where it gives them for this head
-(`span`: as posted, or as a push has moved them); an outdated comment has none there and is not flagged.
+sits on other lines than this one is written for, and so does that one's thread, in its panel entry and
+card. GitHub's lines count where it gives them for this head (`span`: as posted, or as a push has moved
+them); an outdated comment has none there and is not flagged.
 
 **Yours** (your login known): a thread you wrote in, first or as a reply, is your comment on its change,
 as a 💬 is: accept there reads ✓ reviewed, the change counts in "with comments", and once it is settled

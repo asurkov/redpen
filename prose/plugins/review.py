@@ -637,8 +637,8 @@ return()=>{if(a.isConnected){a.focus();a.setSelectionRange?.(s,e);}};}
 // while open, and Open in its source. A thread a posted comment of yours stands for (own) leads with that: its
 // header, the text it is on, GitHub's copy of it, the replies there, and its local copy last.
 function ghPart(it,h,bd){const own=items.find(i=>i.kind==='c'&&i.thread?.rid===it.rid),m=mk('span',{className:'rvm'});
-m.append(...(own?postedAs(own,it):line(tag(it),[ghLabel(it.root),it.near&&'its text has changed: here at the closest match',
-it.members.length+' comment'+(it.members.length>1?'s':''),it.done&&ghSettled(it)])));h.append(m,...(it.file&&!it.done?[reply(it)]:[]),...ghSettle(it),ghOpen(it));
+m.append(...(own?postedAs(own,it):[...line(tag(it),[ghLabel(it.root),it.near&&'its text has changed: here at the closest match',
+it.members.length+' comment'+(it.members.length>1?'s':''),it.done&&ghSettled(it)]),...twinMis(it)]));h.append(m,...(it.file&&!it.done?[reply(it)]:[]),...ghSettle(it),ghOpen(it));
 bd.append(...(own?[mk('blockquote',{textContent:own.quote})]:[]),...ghBodies(it,own),...drafts(it,true),...sentLine(it),
 ...(opened.has(it.rid)&&!it.done?[box(it.rid,{it})]:[]),...(own?[local(own)]:[]));}
 // ✎ Ask, about a comment of yours not posted ("shorter", "as a question"): a revisit naming it as its
@@ -932,7 +932,7 @@ return it.wait?(asked?'question being answered':'reply being drafted'):unread.le
 // A panel entry: its line (where, state, actions), then its body, folded to a few lines when long.
 function row(it,files){const r=it.kind==='r',d=mk('div',{className:'rvi'+((it.kind==='c'?it.thread||it.ask:it)?.unread&&!it.done?' rvi-new':'')+(it.done?' rvdone':'')}),h=mk('div',{className:'rvih'}),m=mk('span',{className:'rvm'}),bd=mk('div',{className:'rvib'});
 d.dataset.id=rowId(it);if(selected.has(d.dataset.id))d.classList.add('rvsel');
-if(it.kind==='g'){m.append(...line(tag(it),[files>1&&it.file,ghLabel(it.root),it.fresh&&it.fresh+' new',it.done&&ghSettled(it),it.rts.length&&draftsNow(it)]));
+if(it.kind==='g'){m.append(...line(tag(it),[files>1&&it.file,ghLabel(it.root),it.fresh&&it.fresh+' new',it.done&&ghSettled(it),it.rts.length&&draftsNow(it)]),...twinMis(it));
 h.append(m,...(it.file&&!it.done?[reply(it)]:[]),...ghSettle(it),ghOpen(it));
 bd.append(...ghBodies(it),...drafts(it),...sentLine(it),...(opened.has(it.rid)&&!it.done&&!inCard(it)?[box(it.rid,{it})]:[]));d.append(h,bd);
 d.onclick=e=>{if(e.target.closest('a,button'))return;jump(it);looked(it);for(const t of it.rts)if(t.unread)setThread(t,{seen:true});};return d;}
@@ -1024,12 +1024,15 @@ let pushing=null;
 // A comment of yours not posted that reads much like one of yours on GitHub (most of their words shared) is
 // most likely a copy reworded here after it was posted: no longer posted, it would go to GitHub again. Its row
 // and card headers say so, and its editor's, linking to the one there; Copy drafts leaves it out, and a push's list says so.
-// Where the one there has its suggestion on other lines than this one was written for, they say that too (misplaced()).
+// Where the one there has its suggestion on other lines than this one was written for, they say that too (misplaced()),
+// and so do that one's thread's row and card header (twinMis()).
 const wordset=t=>new Set(norm(t).toLowerCase().match(/[\\p{L}\\p{N}]+/gu)||[]),like=(a,b)=>{const x=wordset(a),y=wordset(b);let n=0;for(const w of x)if(y.has(w))n++;return n/Math.max(1,x.size+y.size-n);};
 const twin=c=>(data.remotes||[]).flatMap(r=>r.posting&&r.me?r.comments.filter(g=>g.author===r.me):[]).find(g=>like(g.body,c.body)>=.6);
 const twinLink=it=>{const g=it.kind==='c'&&!it.posted&&twin(it);return g?[' · ',mk('a',{className:'rvtwin',href:g.url,target:'_blank',rel:'noopener',
 textContent:'on GitHub in other words ↗',title:'Much like your comment on GitHub: “'+short(g.body)+'”. Copy drafts leaves it out; open it there to edit it'}),
 ...misMark(misplaced(g,it.github),'Delete that one on GitHub and post this one')]:[];};
+const twinMis=t=>{const c=t.root&&items.find(i=>i.kind==='c'&&!i.posted&&twin(i)===t.root);
+return c?misMark(misplaced(t.root,c.github),'Delete it on GitHub and post your comment here, which rewords it,'):[];};
 function showPlan(got,sent){const by=new Map(data.comments.map(c=>[c.id,c])),sends=got.plan.filter(p=>['add','update','text'].includes(p.act));pl.replaceChildren();
 for(const[a,l]of groupsOf){const ps=got.plan.filter(p=>p.act===a&&by.has(p.id));if(!ps.length)continue;pl.append(mk('div',{className:'rvpg',textContent:l+' ('+ps.length+')'}));
 for(const p of ps){const c=by.get(p.id),r=mk('div',{className:'rvpi'}),miss=sent&&a!=='same'&&a!=='leave'&&!(p.id in got.pushed);

@@ -282,22 +282,25 @@ class Marks(unittest.TestCase):
         posted = lambda i, body, line: {'id': i, 'user': {'login': 'me'}, 'created_at': '2026-11-23T12:00:00Z', 'body': body,
                                         'path': 'docs/a.md', 'side': 'RIGHT', 'line': line, 'original_line': line,
                                         'commit_id': run['head'], 'original_commit_id': run['head']}
-        # Written for lines 3–4: posted on line 3 alone, and kept here in other words too (a twin). Written for
-        # line 7, and posted there: no flag.
-        rows = self.page(run, [posted(201, 'Tighter:' + sug, 3), posted(202, 'Fix:\n\n```suggestion\nIota kappa.\n```', 7)],
+        # Written for lines 3–4 and posted on line 3 alone: as written (c1), and in other words (c2, the one
+        # there a thread of its own). Written for line 7, and posted there: no flag.
+        joined = '\n\n```suggestion\nOmega psi chi phi upsilon.\n```'
+        rows = self.page(run, [posted(201, 'Tighter:' + sug, 3), posted(202, 'Fix:\n\n```suggestion\nIota kappa.\n```', 7),
+                               posted(203, 'Join them:' + joined, 3)],
                          [mine('c1', 'Tighter:' + sug, 'Alpha beta gamma delta epsilon.'),
-                          mine('c2', 'Tighter, say:' + sug, 'Alpha beta gamma delta epsilon.'),
+                          mine('c2', 'Join them, say:' + joined, 'Alpha beta gamma delta epsilon.'),
                           mine('c3', 'Fix:\n\n```suggestion\nIota kappa.\n```', 'Iota kappa lambda mu.')], '''
             const soon=async f=>{for(let i=0;i<100;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,100));}};
             (await soon(()=>document.querySelector('[title^="Review:"]'))).click();
-            await soon(()=>document.querySelectorAll('#rvp .rvi').length>=3);
+            await soon(()=>document.querySelectorAll('#rvp .rvi').length>=4);
             return [...document.querySelectorAll('#rvp .rvi')].map(r=>[r.querySelector('.rvih').innerText,
                 [...r.querySelectorAll('.rvmis')].map(m=>m.textContent)]);''')
         said = ['posted on 3, written for 3–4: applying its suggestion would replace the wrong lines']
         flagged = [head for head, mis in rows if mis]
-        self.assertEqual([mis for _, mis in rows if mis], [said, said], rows)
-        self.assertTrue(any('your comment, posted' in h for h in flagged), rows)
-        self.assertTrue(any('on GitHub in other words' in h for h in flagged), rows)
+        self.assertEqual([mis for _, mis in rows if mis], [said, said, said], rows)
+        kinds = ['posted' if 'your comment, posted' in h else 'twin' if 'in other words' in h else 'thread' if 'a.md:3 ·' in h
+                 else h for h in flagged]
+        self.assertEqual(sorted(kinds), ['posted', 'thread', 'twin'], rows)
         self.assertTrue(any('a.md:7' in head and not mis for head, mis in rows), rows)
 
 
