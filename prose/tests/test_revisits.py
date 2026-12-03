@@ -94,6 +94,20 @@ class Revisits(unittest.TestCase):
         self.assertFalse(self.channel.claim(store / 'revisit.jsonl', 'f-session'))
         self.assertFalse((store / '.run.json').exists())
 
+    def test_a_review_whose_owner_closed_becomes_the_session_s_that_waits_on_it(self):
+        self.run_by('h-session')
+        watcher = home / '.redpen/code/h-session/review/mod-watcher'
+        watcher.parent.mkdir(parents=True)
+        watcher.write_text('idle')
+        log = self.out / 'revisit.jsonl'
+        # Its mod beats: it stays the owner, though another session waits on the review.
+        self.assertFalse(self.channel.claim(log, 'i-session'))
+        # Closed, its mod stopped long ago: the waiting session takes the review over.
+        os.utime(watcher, (time.time() - 120,) * 2)
+        self.assertTrue(self.channel.claim(log, 'i-session'))
+        self.assertEqual(json.loads((self.out / '.run.json').read_text())['owner'], 'i-session')
+        self.assertEqual(docdiff.revisited(self.out, {'prompt': 'Shorter?'}), {'watched': False, 'delivery': 'message'})
+
     def test_one_whose_owner_closed_goes_by_the_clipboard(self):
         # Its mod beat for it once and stopped long ago: the session is closed, nobody would read it there.
         self.run_by('g-session')

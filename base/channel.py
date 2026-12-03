@@ -29,8 +29,8 @@ waiting command too. In the session's record, ~/.redpen/code/<session>/review/ (
 its Claude Code mod says every beat that it runs and whether a turn does (mod-watcher), and an ask made
 while no command waited is marked for it (unwatched-comment): the mod sends a prompt of its own, and
 code/review.py's prompt hook hands the asks over with it, or with the user's next message. A docdiff
-review with no owner (run outside a session, or before reviews kept one) gets the session whose --wait
-waits on it first (claim()).
+review with no owner (run outside a session, or before reviews kept one), or whose owner is closed, gets
+the session whose --wait waits on it first (claim()).
 """
 import argparse, contextlib, datetime, fcntl, json, os, pathlib, re, sys, time
 
@@ -205,11 +205,13 @@ def noted_logs(session):
 
 
 def claim(log, session):
-    """Makes the session the owner of the review whose log this is, where the review has none; returns
-    whether it did. A docdiff review keeps its owner in .run.json beside its log: the session that ran it
-    last. One run outside a session, or before reviews kept their owner, gets the session whose waiting
-    command waits on it first, so its asks reach that session once no command waits. An owner stays; a
-    store every page shares, and code/'s logs, have no .run.json and are nobody's."""
+    """Makes the session the owner of the review whose log this is, where the review has none, or its
+    owner is closed (is_closed()); returns whether it did. A docdiff review keeps its owner in .run.json
+    beside its log: the session that ran it last. One run outside a session, or before reviews kept their
+    owner, gets the session whose waiting command waits on it first, and so does one whose owner closed,
+    so its asks reach that session once no command waits, not the clipboard. An open owner stays, though
+    another session waits on the review; a store every page shares, and code/'s logs, have no .run.json
+    and are nobody's."""
     run = log.with_name('.run.json')
     if not session_record(session) or not run.is_file():
         return False
@@ -218,7 +220,7 @@ def claim(log, session):
             record = json.loads(run.read_text())
         except (OSError, ValueError):
             return False
-        if not isinstance(record, dict) or record.get('owner'):
+        if not isinstance(record, dict) or (record.get('owner') and not is_closed(record['owner'])):
             return False
         # By a rename, as the server reads the file at any time.
         fresh = run.with_name(f'.run.json-{os.getpid()}')

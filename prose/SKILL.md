@@ -236,8 +236,8 @@ The command is redpen's channel (`base/channel.py`), which keeps `handed.jsonl` 
 
 A review remembers the session that ran docdiff last (`owner` in `.run.json`, from
 `$CLAUDE_CODE_SESSION_ID`, or Codex's `$CODEX_THREAD_ID`); one with no owner (run outside a session, or
-before reviews kept one) gets the session whose `channel.py --wait` waits on it first, and keeps it until
-docdiff is run on it again. With nobody waiting, a request reaches that
+before reviews kept one), or whose owner is closed (see below), gets the session whose `channel.py --wait`
+waits on it first, and keeps it until docdiff is run on it again or that session closes in turn. With nobody waiting, a request reaches that
 session as the code review page's comments do: with the user's next message (redpen's `UserPromptSubmit`
 hook), or, with redpen's Claude Code mod, by the mod's own message while the session is idle or as its
 turn ends. Each comes as its line of `revisit.jsonl` under a line naming the review: handle it as one the
@@ -251,8 +251,9 @@ that takes the request waits: the owner's, or `channel.py --wait` on the store, 
 another session's `review.py --wait` leaves it to its owner, or to the clipboard. A review no session ran
 or waited on has no owner: with nobody waiting, the page copies the prompt for the user to paste. So it
 does where the owner is closed: its redpen mod beat for it once and has stopped for a minute, and a
-request left for it would wait unread until it is resumed. A session no mod ever ran in (Codex, no mod)
-cannot be told closed, and its requests wait for it.
+request left for it would wait unread until it is resumed, unless a session waits on the review and so
+takes it over. A session no mod ever ran in (Codex, no mod) cannot be told closed, and its requests wait
+for it.
 
 ## Review rounds
 
