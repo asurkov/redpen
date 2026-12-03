@@ -78,6 +78,8 @@ home = pathlib.Path.home()
 store = home / '.redpen/code'
 history = home / '.claude/file-history'
 here = pathlib.Path(__file__).resolve().parent
+# The colours of every page of redpen, light and dark, the review page's among them.
+shared_tokens = here.parent / 'base/tokens.css'
 # The agents' own folders, Claude Code's and Codex's: their settings, skills, sessions and memory.
 agent_homes = (f'{home}/.claude/', f"{(os.environ.get('CODEX_HOME') or f'{home}/.codex').rstrip('/')}/")
 # Files under these are the agents' own and temporary ones, not the work's: the page lists them apart.
@@ -3262,9 +3264,11 @@ def send_json(h, value, status=200):
 
 
 def page_code():
-    """What the review page's own code is now, by its files' signatures."""
-    return ' '.join(signature(here / 'page' / name)
-                    for name in ('page.html', 'page.js', 'editor.js', 'rendered.js', 'tokens.css', 'page.css', 'rendered.css'))
+    """What the review page's own code is now, by its files' signatures, the colours it shares with the
+    other pages too (shared_tokens)."""
+    return ' '.join([*(signature(here / 'page' / name)
+                       for name in ('page.html', 'page.js', 'editor.js', 'rendered.js', 'page.css', 'rendered.css')),
+                     signature(shared_tokens)])
 
 
 def send_file(h, root, name, cache='no-store'):
@@ -3301,6 +3305,9 @@ def respond(h, method):
 
 
 def get(h, path):
+    # The page and its Rendered view's frame link the colours as one of the page's files.
+    if path == '/page/tokens.css':
+        return send_file(h, shared_tokens.parent, shared_tokens.name)
     if path.startswith('/page/'):
         return send_file(h, here / 'page', path[6:])
     if path.startswith('/vs/'):

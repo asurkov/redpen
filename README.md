@@ -11,8 +11,9 @@ runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#c
 | `prose/` | the changes to a repo's documents: Markdown, ReSpec specs, a GitHub PR | a local page; its own skill, `/docdiff` |
 
 `base/` is what the two share: so far the server, one for both parts' pages (127.0.0.1:7878), with one
-index of every review, the channel that hands a page's comments and requests to the agent, and the diff
-of rendered Markdown, docdiff's, which the review page shows a `.md` file with too.
+index of every review, the channel that hands a page's comments and requests to the agent, the diff
+of rendered Markdown, docdiff's, which the review page shows a `.md` file with too, and the colours all
+the pages have.
 
 ## What is tied to Claude Code
 
@@ -585,6 +586,7 @@ reviews' addresses and its state.
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py` and the rest to `prose/docdiff.py`, each run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
 | `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next |
 | `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. docdiff builds its pages with it, and the review page's Rendered view shows a `.md` file with it |
+| `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, docdiff puts it in each page it builds, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 
 ## Setup
 

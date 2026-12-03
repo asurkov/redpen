@@ -1,4 +1,4 @@
-/* The colours are tokens.css's. */
+/* The colours are base/tokens.css's, which the server answers ../../page/tokens.css with. */
 :root {
   font: 13px/1.4 system-ui, -apple-system, sans-serif;
 }
@@ -681,7 +681,7 @@ body.unfocused .changeBar.current::after {
 }
 
 .commentedEdge {
-  border-left: 3px solid #d9a520;
+  border-left: 3px solid var(--amber);
   margin-left: 3px;
 }
 
@@ -705,7 +705,7 @@ body.unfocused .changeBar.current::after {
   margin: 3px 0 5px 14px;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-left: 3px solid #d9a520;
+  border-left: 3px solid var(--amber);
   border-radius: 6px;
   background: var(--panel);
   color: var(--ink);
@@ -722,7 +722,7 @@ body.unfocused .changeBar.current::after {
 
 /* The thread stepped to. */
 .thread.current {
-  box-shadow: 0 0 0 2px color-mix(in srgb, #d9a520 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent);
 }
 
 #threadsButton {

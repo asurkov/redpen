@@ -467,7 +467,7 @@ no other name for the address.
 The server runs docdiff's code as it is on disk: once `docdiff.py`, a plugin or a module of `base/` (`channel.py`,
 `rendered_diff.py`, the diff) changes, the next request loads it again (code that does not load goes to the log, and
 the code before it goes on). A page holds the code it was built with (its styles, script, bars and changes), so a
-change to `docdiff.py`, a plugin or the diff also makes
+change to `docdiff.py`, a plugin, the diff or the colours all of redpen's pages share (`base/tokens.css`) also makes
 every page stale: each is rebuilt when it is next asked for, and an open one reloads into it. Only a change
 to the server itself (`base/server.py`) needs a restart:
 

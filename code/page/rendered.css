@@ -1,5 +1,5 @@
 /* A Markdown file in the Rendered view's frame (rendered.js): read as a doc, as docdiff shows one, in
-   the page's colours (tokens.css), its changes marked as docdiff marks them. */
+   the colours of every page of redpen (base/tokens.css), its changes marked as docdiff marks them. */
 html {
   background: var(--ground);
   color: var(--ink);
@@ -18,7 +18,7 @@ main {
 }
 
 a {
-  color: var(--changed);
+  color: var(--link);
 }
 
 code {
@@ -65,13 +65,13 @@ blockquote {
 
 /* Words added and removed in a block. */
 ins {
-  background: color-mix(in srgb, var(--added) 16%, transparent);
+  background: var(--added-wash);
   box-shadow: inset 0 -2px var(--added);
   text-decoration: none;
 }
 
 del {
-  background: color-mix(in srgb, var(--removed) 14%, transparent);
+  background: var(--removed-wash);
   color: var(--removed);
   text-decoration: line-through;
 }
@@ -130,7 +130,7 @@ li.blk {
 /* A change with a thread, in the colour a commented line has in the source; its thread shows under
    the doc while it is the current one. */
 .threaded {
-  outline: 1px dashed #d9a520;
+  outline: 1px dashed var(--amber);
   outline-offset: 2px;
   border-radius: 2px;
 }

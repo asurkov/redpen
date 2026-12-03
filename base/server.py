@@ -39,12 +39,13 @@ log = pathlib.Path.home() / '.redpen/server.log'
 loaded = {}
 loading = threading.Lock()
 
+# The colours of every page of redpen, light and dark, read at each request for the index, which puts
+# its own style after them.
+shared_tokens = root / 'base/tokens.css'
 index_style = '''
-:root{--bg:#fff;--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--link:#0969da}
-@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1;--line:#3d444d;--link:#4493f8}}
-body{background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
+body{background:var(--ground);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
 main{max-width:920px;margin:0 auto;padding:16px;overflow-wrap:anywhere} a{color:var(--link)}
-h1{font-size:22px} h2{font-size:17px;margin:28px 0 0} .n{color:var(--muted);font-size:13px} p.n{margin:0}
+h1{font-size:22px} h2{font-size:17px;margin:28px 0 0} .n{color:var(--dim);font-size:13px} p.n{margin:0}
 .reviews{list-style:none;padding:0;margin:0} .reviews li{padding:12px 0;border-bottom:1px solid var(--line)}
 .reviews .name{font-weight:600}
 '''
@@ -124,7 +125,7 @@ def index():
                         f'<ul class="reviews">{"".join(rows) or "<li class=n>None yet.</li>"}</ul>')
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><title>redpen · reviews</title>'
-            f'<style>{index_style}</style></head><body><main><h1>Reviews</h1>{"".join(sections)}</main></body></html>')
+            f'<style>{shared_tokens.read_text()}{index_style}</style></head><body><main><h1>Reviews</h1>{"".join(sections)}</main></body></html>')
 
 
 def respond(h, method):

@@ -343,6 +343,8 @@ WORDS = {
 # The page's own style and script are files of page/, docdiff.css and docdiff.js, and a plugin's are
 # page/<plugin>.css and .js beside them (see page_code()), each read as a page is built and put in it.
 PAGE = pathlib.Path(__file__).resolve().parent / 'page'
+# The colours of every page of redpen, light and dark, put in the page before its own style.
+TOKENS = PAGE.parent.parent / 'base/tokens.css'
 
 
 def page_code(name):
@@ -354,8 +356,10 @@ def page_code(name):
 
 
 def page_signature():
-    """What the page's code files are now, by their times and sizes: a build made with others is stale."""
-    return ' '.join(f'{f.name}:{f.stat().st_mtime_ns}:{f.stat().st_size}' for f in sorted(PAGE.glob('*')) if f.is_file())
+    """What the page's code files and colours are now, by their times and sizes: a build made with others
+    is stale."""
+    return ' '.join(f'{f.name}:{f.stat().st_mtime_ns}:{f.stat().st_size}'
+                    for f in [*sorted(PAGE.glob('*')), TOKENS] if f.is_file())
 
 
 def htmls(repo, base, head, old, new, out):
@@ -884,7 +888,7 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
     # another host (remote_images_inlined()).
     named_plugins = [(m.__name__.removeprefix('docdiff_'), m) for m in PLUGINS]
     script = page_code('docdiff.js') + ''.join(getattr(m, 'SCRIPT', '') + page_code(f'{name}.js') for name, m in named_plugins)
-    style = page_code('docdiff.css') + ''.join(getattr(m, 'STYLE', '') + page_code(f'{name}.css') for name, m in named_plugins)
+    style = TOKENS.read_text() + page_code('docdiff.css') + ''.join(getattr(m, 'STYLE', '') + page_code(f'{name}.css') for name, m in named_plugins)
     allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'; base-uri 'none'; img-src 'self' data:">
