@@ -10,6 +10,8 @@ Beside a log, in its folder, the channel keeps:
 
   handed.jsonl    one line per ask handed over: {"ask": its id, "time", "by"}
   watcher         the time, written every second by the command waiting on the log
+  watcher-<id>    the same, by session <id>'s own waiting command (code/review.py --wait) on a store every
+                  page showing a thread from elsewhere shares, where it takes the asks naming <id> alone
   .channel.lock   locked while an ask is added or handed over
 
 An ask is handed over once, and whoever does it marks it in handed.jsonl, by:
@@ -96,11 +98,22 @@ def append(log, record):
     return ask
 
 
-def watching(log):
+def watching(log, owner=None):
     """What watches the log now: 'wait', this file's command, which takes the asks nobody was handed;
     'shell', a command of the kind it replaced, which touches the watcher and writes nothing in it;
-    None, nobody."""
-    watcher = log.with_name('watcher')
+    None, nobody. With owner, what watches it for an ask naming that session as its owner (in a store
+    every page showing a thread from elsewhere shares): 'wait' too where the owner's own waiting command
+    (code/review.py --wait) does, which takes only the asks naming it there and says so in a watcher of
+    its own (see beat())."""
+    found = watcher_state(log.with_name('watcher'))
+    if not found and session_record(owner):
+        return 'wait' if watcher_state(log.with_name(f'watcher-{owner}')) == 'wait' else None
+    return found
+
+
+def watcher_state(watcher):
+    """What a watcher says: 'wait' for a time a waiting command wrote within the last few seconds,
+    'shell' for one touched as lately, else None."""
     try:
         if time.time() - watcher.stat().st_mtime >= fresh_seconds:
             return None
@@ -112,12 +125,13 @@ def watching(log):
     return 'wait' if time.time() - written < fresh_seconds else 'shell'
 
 
-def beat(log):
+def beat(log, session=None):
     """Says that this command watches the log now: the time, put in the watcher by a rename, as a
-    watcher read empty is taken for a touched one."""
+    watcher read empty is taken for a touched one. With session, it watches for the asks naming that
+    session alone, in watcher-<session>: a store's asks for other sessions are not its to take."""
     fresh = log.with_name(f'.watcher-{os.getpid()}')
     fresh.write_text(repr(time.time()))
-    os.replace(fresh, log.with_name('watcher'))
+    os.replace(fresh, log.with_name(f'watcher-{session}' if session else 'watcher'))
 
 
 def session_record(session):
@@ -178,7 +192,7 @@ def delivery(log, session):
     """When an ask made now on the log reaches the session it is for: 'now', taken by a command waiting
     on the log, or sent on by the session's mod while it is idle; 'turn', by that mod as the session's
     turn ends; 'message', with the user's next message there, by the prompt hook."""
-    if watching(log) == 'wait':
+    if watching(log, session) == 'wait':
         return 'now'
     return {'idle': 'now', 'busy': 'turn'}.get(mod_state(session), 'message')
 
@@ -187,9 +201,10 @@ def asked(log, record, unwatched=None):
     """Adds an ask to the log, for a page; returns it and what watches the log (see watching()). A
     waiting command takes it from there. With a shell's command watching, it is marked as that one's;
     with nobody, as handed over by `unwatched` when the page has such a way (the clipboard), and else
-    it waits for whoever hands over next."""
+    it waits for whoever hands over next. An ask naming its owner is watched by the owner's own waiting
+    command too."""
     with locked(log):
-        watcher = watching(log)
+        watcher = watching(log, record.get('owner'))
         ask = append(log, record)
         if watcher != 'wait' and (watcher or unwatched):
             mark(log, [ask], watcher or unwatched)

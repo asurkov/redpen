@@ -767,6 +767,23 @@ class RevisitDelivery(unittest.TestCase):
         self.assertNotIn(json.dumps(theirs, ensure_ascii=False), context)
         self.assertEqual([ask['id'] for ask in self.channel.waiting(store / 'revisit.jsonl')], [theirs['id']])
 
+    def test_of_a_shared_store_its_own_waiting_command_alone_takes_its_requests(self):
+        store = review.home / f'doc-{self.who}-wait-replies'
+        store.mkdir()
+        log = store / 'revisit.jsonl'
+        mine = self.channel.append(log, {'remote': 'Google Docs:1', 'prompt': 'Draft it', 'owner': self.who})
+        self.channel.note_log(self.who, log)
+        # Another session's waiting command, on the store for the requests naming it: this one's still wait
+        # for the mod, besides the review's own.
+        self.channel.beat(log, scratch.session())
+        self.assertEqual(self.counted(), 2)
+        with contextlib.redirect_stdout(io.StringIO()) as told:
+            review.wait(self.who)
+        self.assertIn(json.dumps(mine, ensure_ascii=False), told.getvalue())
+        # It says that it waits there for this session's requests alone.
+        self.assertEqual(self.channel.watching(log), None)
+        self.assertEqual(self.channel.watching(log, self.who), 'wait')
+
 
 
 class Commit(unittest.TestCase):

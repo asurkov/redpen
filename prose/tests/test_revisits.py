@@ -55,6 +55,23 @@ class Revisits(unittest.TestCase):
         docdiff.revisited(self.out, {'prompt': 'Shorter?'})
         self.assertNotIn('owner', self.channel.waiting(self.out / 'revisit.jsonl')[0])
 
+    def test_a_store_another_sessions_command_waits_on_does_not_watch_a_request_not_its(self):
+        # A session's review.py --wait takes the store's requests that name it alone, and says so.
+        store = pathlib.Path(tempfile.mkdtemp(dir=home, prefix='replies-'))
+        log, reply = store / 'revisit.jsonl', {'remote': 'Google Docs:1', 'prompt': 'Draft it'}
+        self.channel.beat(log, 'other-session')
+        self.run_by(None)
+        self.assertEqual(docdiff.revisited(self.out, reply, log), {'watched': False, 'delivery': None})
+        self.assertEqual([line['by'] for line in self.channel.records(store / 'handed.jsonl')], ['clipboard'])
+        self.run_by('d-session')
+        self.assertEqual(docdiff.revisited(self.out, reply, log), {'watched': False, 'delivery': 'message'})
+        # The owner's own waiting command takes it, and so does one that takes them all (channel.py --wait).
+        self.channel.beat(log, 'd-session')
+        self.assertEqual(docdiff.revisited(self.out, reply, log), {'watched': True, 'delivery': None})
+        (store / 'watcher-d-session').unlink()
+        self.channel.beat(log)
+        self.assertEqual(docdiff.revisited(self.out, reply, log), {'watched': True, 'delivery': None})
+
     def test_one_with_no_owner_goes_by_the_clipboard(self):
         self.run_by(None)
         self.assertEqual(docdiff.revisited(self.out, {'prompt': 'Shorter?'}), {'watched': False, 'delivery': None})

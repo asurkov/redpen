@@ -71,8 +71,8 @@ the record is carried over to the new base commit then too (carried()), under th
 against HEAD keeps its base through commits made on top, and is carried over to HEAD once an amend or
 a rebase rewrote the branch (is_rewritten()).
 """
-import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, os, pathlib, re, subprocess
-import sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, mimetypes, os, pathlib, re
+import subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 home = pathlib.Path.home()
 store = home / '.redpen/code'
@@ -87,8 +87,13 @@ other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/privat
                f'{home}/Library/Application Support/Claude/')
 # A text past this is not sent to the page.
 shown_bytes = 16 << 20
-# The files the page also shows rendered, their changes marked as docdiff marks them: Markdown.
+# The files the page also shows rendered, their changes marked as docdiff marks them: Markdown, and the
+# .html files of a ReSpec spec (spec_index()), which the page renders in a frame (rendered_spec()).
 rendered_endings = ('.md',)
+# Whether an index.html holds a respecConfig, by the file and its signature: every listing asks.
+spec_indexes = {}
+# The renders of specs a review keeps (see keep_renders()): the newest so many, a few views' and actions'.
+kept_renders = 16
 # What takes a file away: to the Trash, where it can be got back from.
 trash_command = ['/usr/bin/trash']
 # How a symbolic link is kept as a text, before where it points: no text the page reads starts with
@@ -2361,7 +2366,7 @@ def count_comments(session):
                 [comment for ask in channel.waiting(folder / 'sent.jsonl') for comment in ask.get('comments') or []])
         count += sum(1 for comment in told if isinstance(comment, dict) and not comment.get('describe'))
     for log, is_shared in owned_logs(session):
-        if channel.watching(log) != 'wait':
+        if channel.watching(log, session if is_shared else None) != 'wait':
             count += len(asks_for(session, log, is_shared))
     print(count)
 
@@ -2423,7 +2428,8 @@ def wait(session):
             handed += channel.hand_over(review.sent, 'wait',
                                         lambda ask: print(described(ask.get('comments') or [], review.git, review.session, review)))
         for log, is_shared in owned_logs(session):
-            channel.beat(log)
+            # In a store, it takes the asks naming the session alone, and says so (see beat()).
+            channel.beat(log, session if is_shared else None)
             with channel.locked(log):
                 asks = asks_for(session, log, is_shared)
                 if asks:
