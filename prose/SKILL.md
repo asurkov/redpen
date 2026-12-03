@@ -538,7 +538,9 @@ below; `load_plugins()` in `docdiff.py` has their exact shapes. `run` is the run
   me, comments}` (its name, its link's words, whether ↻ can ask it again, whether your 💬 may be posted
   there, whether `push()` sends them there, whether `resolve()` resolves its threads); a thread's first
   comment has `thread`, `resolved` and `resolved_by` where the source said. `github_pr.py`'s reads the PR's
-  on GitHub, `gdoc_comments.py`'s the Google Docs' from the export.
+  on GitHub, a line comment with `start_line` where it is on several and `span`, the lines it is on in the
+  head (`[first, last]`; None where GitHub has its lines at other commits alone, as for an outdated one);
+  `gdoc_comments.py`'s the Google Docs' from the export.
 - `push(run, cs, last, dry)`: for other plugins, sends your comments to the source as your pending review,
   or with `dry` only says what it would do; `github_pr.py`'s ([GitHub PR](#github-pr), Pushing).
 - `resolve(run, out, thread, resolved)`: for other plugins, resolves or reopens a thread on the source, on
@@ -606,7 +608,9 @@ suggested (it becomes yours as it reads), or else **Post** (with a token: ⇪ Pu
 pending review; none without one, or on your own docs); then **Edit**, **✎ Ask** and **Delete**
 (pressed twice). Its place, `path:line ↗` or `path:start–end ↗` where its quote spans lines (a push takes
 the range too), opens it on GitHub, and **Copy** beside it copies its text as it will be posted, to paste
-there by hand. **Delete** only ever
+there by hand. For a ```` ```suggestion ```` on a range, Copy's tooltip and its "copied" say to select
+those lines on GitHub (drag over the line numbers, or shift-click): the + on one line makes a one-line
+comment, whose suggestion would replace that line alone. **Delete** only ever
 removes something of yours; a draft of Claude's has **Dismiss**. The editor's box is as tall as the
 comment, up to near half the window. Then threads from elsewhere, then
 questions, the resolved ones last. A card that holds several shows
@@ -809,6 +813,12 @@ and Open on GitHub ↗; its Review panel entry is the same, with no copy, which 
 GitHub's stays as it is, and a copy edited past matching is no longer posted. Such a copy, one that still
 shares most of its words (60%) with a comment of yours on GitHub, says **on GitHub in other words ↗** in
 its row, card and editor, linking to that comment, where you edit it if the new wording matters.
+A posted one with a ```` ```suggestion ```` that GitHub has on other lines than it was written for (made
+with the + on one line, say) says so in red in its card header and panel entry: "posted on 834, written
+for 841–843: applying its suggestion would replace the wrong lines"; delete it there and post it again
+over those lines. A copy on GitHub in other words says it the same way, after its link, when the one there
+sits on other lines than this one is written for. GitHub's lines count where it gives them for this head
+(`span`: as posted, or as a push has moved them); an outdated comment has none there and is not flagged.
 
 **Yours** (your login known): a thread you wrote in, first or as a reply, is your comment on its change,
 as a 💬 is: accept there reads ✓ reviewed, the change counts in "with comments", and once it is settled

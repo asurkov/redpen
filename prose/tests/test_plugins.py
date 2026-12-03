@@ -207,6 +207,24 @@ class Pushes(unittest.TestCase):
         ])
 
 
+class Reads(unittest.TestCase):
+    def test_a_line_comment_keeps_its_first_line_and_the_lines_it_is_on_in_the_head(self):
+        run, out, older = pr_run(), pathlib.Path(tempfile.mkdtemp(dir=home, prefix='out-')), 'f' * 40
+        on = lambda i, **k: {'id': i, 'user': {'login': 'me'}, 'created_at': '2026-12-01T12:00:00Z', 'path': 'docs/a.md',
+                             'side': 'RIGHT', 'body': '```suggestion\nAlpha\n```', **k}
+        (out / 'pr.json').write_text(json.dumps({'issue': [], 'reviews': [], 'review': [
+            # Posted at the head: over lines 3–4, and with the + on line 7 alone.
+            on(1, start_line=3, line=4, original_start_line=3, original_line=4, commit_id=run['head'], original_commit_id=run['head']),
+            on(2, start_line=None, line=7, original_line=7, commit_id=run['head'], original_commit_id=run['head']),
+            # Posted on line 5 of an older commit, and moved to line 7 by the push of the head.
+            on(3, line=7, original_line=5, commit_id=run['head'], original_commit_id=older),
+            # Outdated: its lines are an older commit's alone.
+            on(4, line=None, original_start_line=3, original_line=4, commit_id=older, original_commit_id=older)]}))
+        got = github.remarks({**run, 'pr_comments': str(out / 'pr.json')}, out)['comments']
+        self.assertEqual([(c['start_line'], c['line'], c['span'], c['outdated']) for c in got], [
+            (3, 4, [3, 4], False), (None, 7, [7, 7], False), (None, 7, [7, 7], False), (3, 4, None, True)])
+
+
 @unittest.skipUnless(CHROME, 'no Chrome to draw the page with')
 class Marks(unittest.TestCase):
     def page(self, run, on_github, comments):

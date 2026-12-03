@@ -198,8 +198,8 @@ def remarks(run, out, refresh=None):
             cache = fetch(run, cache)
             if not run.get('me') and not cache.get('me') and os.environ.get('GITHUB_TOKEN'):
                 cache['me'] = whoami()
-        # Placed again when the comments, the base or the head are others.
-        digest = hashlib.sha1(json.dumps([run['base'], run['head'], cache.get('data')], sort_keys=True).encode()).hexdigest()
+        # Placed again when the comments, the base, the head or the code that keeps them (docdiff's CODE) are others.
+        digest = hashlib.sha1(json.dumps([run['base'], run['head'], cache.get('data'), docdiff.CODE], sort_keys=True).encode()).hexdigest()
         if cache.get('placed_for') != digest and 'data' in cache:
             cs, done = comments(run, out, cache['data'])
             cache.update(comments=cs, placed_for=digest if done else None)
@@ -268,15 +268,18 @@ def fetch(run, cache):
 
 def comments(run, out, data):
     """The PR's comments as the page shows them, and whether every doc could be looked at (a spec waiting
-    for its render could not): line comments (outdated ones too, with their old line), with where they
-    are when place_lines() finds it, then the PR's own comments and its reviews with a body. Not your
+    for its render could not): line comments (outdated ones too, with their old lines), each with its
+    first line too where it is on several (start_line), the lines it is on in this head (span()), and
+    where it is when place_lines() finds it, then the PR's own comments and its reviews with a body. Not your
     pending review, nor its comments: GitHub shows them to you alone, so they are not posted yet."""
     who = lambda c: (c.get('user') or {}).get('login') or '?'
     pending = {r['id'] for r in data.get('reviews', []) if r.get('state') == 'PENDING'}
     cs = [{'id': c['id'], 'kind': 'line', 'author': who(c), 'time': c.get('created_at'), 'body': c.get('body') or '',
            'url': c.get('html_url'), 'reply_to': c.get('in_reply_to_id'), 'path': c.get('path'),
            'side': 'L' if c.get('side') == 'LEFT' else 'R', 'line': c.get('line') or c.get('original_line'),
-           'outdated': c.get('line') is None} for c in data.get('review', []) if c.get('pull_request_review_id') not in pending]
+           'start_line': c.get('start_line') if c.get('line') else c.get('original_start_line'),
+           'span': span(c, run['head']), 'outdated': c.get('line') is None}
+          for c in data.get('review', []) if c.get('pull_request_review_id') not in pending]
     cs += [{'id': c['id'], 'kind': 'pr', 'author': who(c), 'time': c.get('created_at'), 'body': c.get('body') or '',
             'url': c.get('html_url')} for c in data.get('issue', [])]
     cs += [{'id': r['id'], 'kind': 'review', 'author': who(r), 'time': r.get('submitted_at'), 'body': r.get('body') or '',
@@ -284,6 +287,18 @@ def comments(run, out, data):
            if (r.get('body') or '').strip() and r['id'] not in pending]
     done = place_lines(run, out, [c for c in cs if c['kind'] == 'line' and not c['outdated'] and not c['reply_to'] and c['line']])
     return cs, done
+
+
+def span(c, head):
+    """The lines a line comment of GitHub's (c, as its API lists it) is on in head, [first, last], first
+    last for a comment on one line (no start_line): the ones it was posted on, when that was at head, or
+    the ones a push has since moved it to, when head is where it is now. None where GitHub has its lines at
+    other commits alone, as for an outdated comment, which has none at the PR's head."""
+    for at, first, last in ((c.get('original_commit_id'), c.get('original_start_line'), c.get('original_line')),
+                            (c.get('commit_id'), c.get('start_line'), c.get('line'))):
+        if head and at == head and last:
+            return [first or last, last]
+    return None
 
 
 def place_lines(run, out, cs):

@@ -97,7 +97,7 @@ body:has(#rvc:not([hidden])) #pop{display:none}
 .rvpr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0 10px} .rvpr .rvx{margin:0} .rvpr .rvm{margin-right:2px}
 .rvdisc>summary{font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;margin:8px 0 6px} .rvdisc>summary:hover{color:var(--fg)} .rvdisc[open]>:not(summary,.rvbox){opacity:.85}
 .rvgone{display:none} .rvstub{opacity:.65} .rvdup{opacity:.6} .rvrep>summary{font-size:12px;color:var(--muted);cursor:pointer} .rvrep[open]>blockquote{opacity:.7}
-.rvused{color:var(--insb)} #rvp .rvtwin,#rvc .rvtwin,#cp .rvtwin{color:var(--rw)}
+.rvused{color:var(--insb)} #rvp .rvtwin,#rvc .rvtwin,#cp .rvtwin{color:var(--rw)} .rvmis{color:var(--delb);font-weight:600}
 .rvok{display:inline-block;margin:0 3px;padding:0 5px;border-radius:9px;font:600 11px/15px -apple-system,BlinkMacSystemFont,sans-serif;vertical-align:2px;color:var(--insb);background:var(--ins);cursor:default;user-select:none;-webkit-user-select:none} .rvok::before{content:'✓'}
 .rvbox{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
 .rvbox textarea{width:100%;box-sizing:border-box;min-height:4.5em;font:inherit;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
@@ -537,7 +537,7 @@ const fresh0=new Map();
 function looked(t){if(t?.fresh)post('review',{threads:{[t.rid]:t.newest}}).then(take).catch(()=>{});}
 const newer=(it,c)=>!!it.src?.me&&!isMe(c)&&(c.time||'')>(fresh0.has(it.rid)?fresh0.get(it.rid):it.seen||'');
 const ago=t=>{const s=(Date.now()-t)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<129600?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago';};
-const at=c=>c.path?c.path.split('/').pop()+(c.line?':'+c.line:'')+(c.side==='L'?' (old)':''):'';
+const at=c=>c.path?c.path.split('/').pop()+(c.line?':'+(c.start_line&&c.start_line!==c.line?c.start_line+'–':'')+c.line:'')+(c.side==='L'?' (old)':''):'';
 // Where a comment is, in its source's words: its line, or the PR or a review; a source's own note, such as
 // what a push does to a Google Doc comment's text, comes after.
 const ghLabel=c=>c.kind==='pr'?'on the PR':c.kind==='review'?'review'+(c.state?': '+c.state.toLowerCase().replace(/_/g,' '):''):
@@ -548,7 +548,19 @@ const m=mk('div',{className:'rvm',textContent:c.author+(isMe(c)?' (you)':'')+' �
 d.append(...(own&&c===own.gh&&!c.reply_to?[]:[m]),x);return d;});
 // A posted comment's card or panel entry: its header words, and its copy kept here, which GitHub's does not
 // follow: edit and delete act on that alone.
-const postedAs=(own,t)=>line(tag(own),['your comment, posted '+ago(new Date(own.gh.time)),t.shown&&t.shown+(t.shown>1?' replies':' reply'),t.fresh&&t.fresh+' new',t.done&&ghSettled(t)]);
+const postedAs=(own,t)=>[...line(tag(own),['your comment, posted '+ago(new Date(own.gh.time)),t.shown&&t.shown+(t.shown>1?' replies':' reply'),
+t.fresh&&t.fresh+' new',t.done&&ghSettled(t)]),...misMark(misplaced(own.gh,own.github),'Delete it on GitHub and post it again')];
+// A comment of yours on GitHub (g) with a ```suggestion that GitHub has on other lines than those its comment
+// here was written for (w, its github; made with the + on a single line, say) would, applied, replace the
+// wrong lines: the header of the comment here says so, posted or a twin. GitHub's lines are those it gives
+// for this page's head (span: as posted, or as a push has moved them); an outdated comment has none there,
+// and is not flagged.
+const misMark=(m,what)=>m?[' · ',mk('span',{className:'rvmis',textContent:m.said,
+title:what+' on lines '+m.want+': select them there (drag over the line numbers, or shift-click)'})]:[];
+const misplaced=(g,w)=>{const e=w?.end||w?.line;if(!g?.span||!e||!g.body.includes('```suggestion'))return null;
+const[a,b]=g.span,ls=(x,y,s)=>(x===y?x:x+'–'+y)+(s==='L'?' (old)':''),want=ls(w.line,e,w.side);
+if(g.path===w.path&&g.side===w.side&&a===w.line&&b===e)return null;
+return{want,said:'posted on '+(g.path===w.path?'':g.path.split('/').pop()+':')+ls(a,b,g.side)+', written for '+want+': applying its suggestion would replace the wrong lines'};};
 const ghSettled=t=>'resolved'+(t.by?' by '+t.by:'');
 // ✓ Resolve or ↺ Reopen a thread on its source (GitHub), as its own Resolve conversation does, on this click
 // alone; its state here is what the source answers. Until the server has read that (it takes a token) there
@@ -886,8 +898,14 @@ card.style.top=(down?r.bottom+4:r.top-4-card.offsetHeight)+scrollY+'px';}
 const where=it=>{const g=it.github;return g&&g.path?g.path+(g.line?':'+g.line+(g.end?'–'+g.end:'')+(g.side==='L'?' (old)':''):''):'';};
 // A comment's file and line on GitHub, linked to it there, in its panel entry and its card's header.
 // A comment of yours not posted has Copy beside it: its text as it will be posted, to paste at those lines.
-const ghLine=it=>{const w=where(it);if(!w||!it.github.href)return[];
-const c=it.kind==='c'&&!it.thread&&act('Copy','Copy it as it will be posted, to paste at '+w+' on GitHub',async()=>{c.textContent=await copy(it.body)?'copied':'copying failed';setTimeout(()=>c.textContent='Copy',1500);});
+const ghLine=it=>{const w=where(it);if(!w||!it.github.href)return[];const g=it.github,
+// A ```suggestion replaces the lines its comment is on: one written for several says to select them all,
+// as the + on a single line makes a one-line comment, whose suggestion would replace that line alone.
+wantedLines=g.end&&it.body.includes('```suggestion')?g.line+'–'+g.end:'',how='drag over the line numbers, or shift-click',
+c=it.kind==='c'&&!it.thread&&act('Copy','Copy it as it will be posted, to paste at '+w+' on GitHub'+
+(wantedLines?'. There, select lines '+wantedLines+' ('+how+'): the + on one line makes a one-line comment, whose suggestion would replace that line alone':''),async()=>{
+const ok=await copy(it.body);c.textContent=ok?'copied'+(wantedLines?' · select lines '+wantedLines+' on GitHub: '+how:''):'copying failed';
+setTimeout(()=>c.textContent='Copy',ok&&wantedLines?6000:1500);});
 if(c)c.classList.add('rvsec');
 return[' · ',mk('a',{href:it.github.href,target:'_blank',rel:'noopener',textContent:w.split('/').pop()+' ↗',title:'Its line'+(it.github.end?'s':'')+' on GitHub: '+w}),...(c?[' ',c]:[])];};
 function order(){const secs=[...document.querySelectorAll('section')].map(s=>s.dataset.file);
@@ -996,10 +1014,12 @@ let pushing=null;
 // A comment of yours not posted that reads much like one of yours on GitHub (most of their words shared) is
 // most likely a copy reworded here after it was posted: no longer posted, it would go to GitHub again. Its row
 // and card headers say so, and its editor's, linking to the one there; Copy drafts leaves it out, and a push's list says so.
+// Where the one there has its suggestion on other lines than this one was written for, they say that too (misplaced()).
 const wordset=t=>new Set(norm(t).toLowerCase().match(/[\\p{L}\\p{N}]+/gu)||[]),like=(a,b)=>{const x=wordset(a),y=wordset(b);let n=0;for(const w of x)if(y.has(w))n++;return n/Math.max(1,x.size+y.size-n);};
 const twin=c=>(data.remotes||[]).flatMap(r=>r.posting&&r.me?r.comments.filter(g=>g.author===r.me):[]).find(g=>like(g.body,c.body)>=.6);
 const twinLink=it=>{const g=it.kind==='c'&&!it.posted&&twin(it);return g?[' · ',mk('a',{className:'rvtwin',href:g.url,target:'_blank',rel:'noopener',
-textContent:'on GitHub in other words ↗',title:'Much like your comment on GitHub: “'+short(g.body)+'”. Copy drafts leaves it out; open it there to edit it'})]:[];};
+textContent:'on GitHub in other words ↗',title:'Much like your comment on GitHub: “'+short(g.body)+'”. Copy drafts leaves it out; open it there to edit it'}),
+...misMark(misplaced(g,it.github),'Delete that one on GitHub and post this one')]:[];};
 function showPlan(got,sent){const by=new Map(data.comments.map(c=>[c.id,c])),sends=got.plan.filter(p=>['add','update','text'].includes(p.act));pl.replaceChildren();
 for(const[a,l]of groupsOf){const ps=got.plan.filter(p=>p.act===a&&by.has(p.id));if(!ps.length)continue;pl.append(mk('div',{className:'rvpg',textContent:l+' ('+ps.length+')'}));
 for(const p of ps){const c=by.get(p.id),r=mk('div',{className:'rvpi'}),miss=sent&&a!=='same'&&a!=='leave'&&!(p.id in got.pushed);
