@@ -3,7 +3,8 @@ spec, which shows as one doc. The page renders it: each side loads in a hidden f
 the renders to the server, which keeps them in <out>/rendered/<sources id>.html, so an unchanged side
 never renders twice. The frame gets the spec's sources at a commit, /src/<commit>/<path>, or in the working
 tree, /src/new/<path> (/src/old/ is the base); with ?render=1 the entry file also gets RENDER, which posts
-the rendered spec up. A commit other than the base and the head is a version a review round names.
+the rendered spec up. A commit other than the base and the head is a version a review round names; a
+tree (/src/<tree>/) is the version last reviewed with the base's later changes in it (docdiff's replayed()).
 A comment's suggestion renders so too, from the head's sources with the file it is in patched,
 /src/p-<id>/<path>, and comes up in place, /suggested (see suggested()).
 """
@@ -70,8 +71,10 @@ def htmls(repo, base, head, old, new, out):
     got = {s: out / 'rendered' / f'{i}.html' for s, _, _, i in sides}
     pending = [x for x in sides if not got[x[0]].exists()]
     text = lambda s: undated(got[s].read_text()) if s in got and got[s].exists() else ''
+    # A side's commit by its full id; a full id as it comes, which a tree's is (docdiff's replayed()).
+    full_id = lambda rev: rev if re.fullmatch(r'[0-9a-f]{40}', rev) else docdiff.commit(repo, rev)
     frames = ''.join(f'<iframe class="render" sandbox="allow-scripts allow-same-origin" data-id="{i}" '
-                     f'data-src="src/{docdiff.commit(repo, rev) if rev else "new"}/{html.escape(p)}?render=1"></iframe>'
+                     f'data-src="src/{full_id(rev) if rev else "new"}/{html.escape(p)}?render=1"></iframe>'
                      for s, rev, p, i in pending)
     return text('old'), text('new'), ('rendering with ReSpec…', frames) if pending else None
 

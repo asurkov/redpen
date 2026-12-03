@@ -341,11 +341,9 @@ async function send(){const ask=rt.value.trim();if(!ask||!req)return;
 const q=t=>'> '+t.replace(/\n/g,'\n> '),text=(req.lead||W.prompt+repo+'/'+req.file+(req.section?', section "'+req.section+'"':'')+(req.view==='old'?' (old version)':''))+':\n'+q(req.quote)+
 (req.focus?'\n\nAbout this part of it:\n'+q(req.focus):'')+'\n\n'+ask;
 let queued=true,got={};try{got=await post('revisit',{...req,prompt:ask,text});}catch(e){queued=false;}
-// The server says whether Claude is watching (watched), and else when it reaches the session that ran the
-// review (delivery: at once, as its turn ends, or with your next message); with neither, the clipboard is the way in.
-const watched=queued&&got.watched,goes={now:'goes to Claude at once',turn:'goes to Claude when its turn ends',
-message:'goes to Claude with your next message in the chat'}[queued&&got.delivery];
-closeRev();pos.textContent=W.sent+': '+(watched?'sent, Claude is watching':goes?'sent, '+goes:await copy(text)?
+// The server says whether Claude is watching (watched); with nobody, the clipboard is the way in.
+const watched=queued&&got.watched;
+closeRev();pos.textContent=W.sent+': '+(watched?'sent, Claude is watching':await copy(text)?
 'copied; nobody is watching, paste it in the chat':'not sent: nobody is watching and copying failed');}
 rev.onmousedown=e=>e.preventDefault();rev.onclick=()=>openRev(grab());
 $('rs').onclick=send;$('rc').onclick=closeRev;

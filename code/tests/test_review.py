@@ -696,45 +696,6 @@ class CommentDelivery(unittest.TestCase):
         self.assertEqual(self.counted(), 0)
 
 
-class RevisitDelivery(unittest.TestCase):
-    """A revisit of a docdiff review the session ran (its owner, in its .run.json) reaches the session as
-    its comments do: counted for the mod's prompt, handed over by the prompt hook, or by --wait."""
-
-    def setUp(self):
-        self.who = scratch.session()
-        self.folder = review.home / '.docdiff' / f'notes-{self.who}'
-        self.folder.mkdir(parents=True)
-        (self.folder / '.run.json').write_text(json.dumps({'name': self.folder.name, 'owner': self.who}))
-        self.log = self.folder / 'revisit.jsonl'
-        self.channel = review.shared('channel')
-        self.ask = self.channel.append(self.log, {'file': 'a.md', 'prompt': 'Shorter?', 'text': 'Revisit a.md:\n> x\n\nShorter?'})
-
-    def counted(self):
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            review.count_comments(self.who)
-        return int(out.getvalue())
-
-    def test_the_prompt_hook_hands_it_over_once(self):
-        self.assertEqual(self.counted(), 1)
-        with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': self.who}))), \
-                contextlib.redirect_stdout(io.StringIO()) as told:
-            review.prompt_hook()
-        context = json.loads(told.getvalue())['hookSpecificOutput']['additionalContext']
-        self.assertIn(f'docdiff review {self.folder.name}', context)
-        self.assertIn(json.dumps(self.ask, ensure_ascii=False), context)
-        self.assertEqual((self.counted(), self.channel.waiting(self.log)), (0, []))
-
-    def test_the_waiting_command_prints_it(self):
-        with contextlib.redirect_stdout(io.StringIO()) as told:
-            review.wait(self.who)
-        self.assertIn(json.dumps(self.ask, ensure_ascii=False), told.getvalue())
-        self.assertEqual(self.channel.waiting(self.log), [])
-
-    def test_another_sessions_review_is_not_its(self):
-        self.assertEqual(review.owned_docs(scratch.session()), [])
-        self.assertEqual(review.owned_docs(self.who), [self.folder])
-
-
 
 class Commit(unittest.TestCase):
     """Commit on the page: the session's accepted files alone, with the user's message, whatever else is

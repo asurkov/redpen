@@ -110,6 +110,31 @@ class Renders(unittest.TestCase):
         self.assertIn('<style-note>kept</style-note>', page)
 
 
+class Since(unittest.TestCase):
+    def test_a_base_merged_into_the_head_after_the_last_review_brings_none_of_its_changes_into_since(self):
+        # Reviewed at the PR's first commit; then main moves on, is merged into the PR, and the PR adds a word.
+        run = pr_run(BASE.replace('gamma', 'gamma omicron'))
+        top, reviewed = pathlib.Path(run['repo']), run['head']
+        git(top, 'checkout', '-q', run['base'])
+        (top / 'docs/a.md').write_text(BASE.replace('lambda', 'lambda sigma'))
+        git(top, 'commit', '-qam', 'main')
+        main = git(top, 'rev-parse', 'HEAD')
+        git(top, 'checkout', '-q', reviewed)
+        git(top, 'merge', '-q', '--no-edit', main)
+        (top / 'docs/a.md').write_text((top / 'docs/a.md').read_text().replace('theta', 'theta upsilon'))
+        git(top, 'commit', '-qam', 'head')
+        name = f'since-{top.name}'
+        subprocess.run([sys.executable, '-I', str(pathlib.Path(docdiff.__file__)), '--repo', str(top), '--base', main,
+                        '--head', git(top, 'rev-parse', 'HEAD'), '--reviewed-at', reviewed, '--name', name],
+                       check=True, capture_output=True)
+        page = (docdiff.HOME / name / 'index.html').read_text()
+        since = json.loads(re.search(r'<script type="application/json" class="html">(.*?)</script>', view(page, 'since'), re.S).group(1))
+        changed = ' '.join(t for _, t in re.findall(r'<(ins|del)\b[^>]*>(.*?)</\1>', since, re.S))
+        self.assertIn('upsilon', changed)
+        self.assertNotIn('sigma', changed)
+        self.assertNotIn('omicron', changed)
+
+
 class Suggestions(unittest.TestCase):
     """A comment's suggestion as its doc reads with it (review.py's suggestion()): a Markdown doc rendered
     here, a ReSpec spec by the page, from the head's sources with the suggestion's file patched."""

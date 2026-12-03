@@ -21,14 +21,8 @@ An ask is handed over once, and whoever does it marks it in handed.jsonl, by:
   clipboard   nobody was watching, and the page copied it for the user to paste
 
 A line with no id is from before the channel, and nobody's to hand over.
-
-An ask reaches the session it is for (a page's owner: the session that made the review) without a
-waiting command too. In the session's record, ~/.redpen/code/<session>/review/ (code/recorder.py's),
-its Claude Code mod says every beat that it runs and whether a turn does (mod-watcher), and an ask made
-while no command waited is marked for it (unwatched-comment): the mod sends a prompt of its own, and
-code/review.py's prompt hook hands the asks over with it, or with the user's next message.
 """
-import argparse, contextlib, datetime, fcntl, json, os, pathlib, re, sys, time
+import argparse, contextlib, fcntl, json, os, pathlib, sys, time
 
 # A watcher older than this many seconds is nobody's: the command that wrote it has stopped.
 fresh_seconds = 5
@@ -118,49 +112,6 @@ def beat(log):
     fresh = log.with_name(f'.watcher-{os.getpid()}')
     fresh.write_text(repr(time.time()))
     os.replace(fresh, log.with_name('watcher'))
-
-
-def session_record(session):
-    """The session's record folder, where its mod and marks are; None for what is no session's id."""
-    if not re.fullmatch(r'[\w-]+', session or ''):
-        return None
-    return pathlib.Path.home() / '.redpen/code' / session
-
-
-def mod_state(session):
-    """What the session's Claude Code mod says of it while the mod runs (review/mod-watcher, rewritten
-    every 1.5 s): 'idle', an ask made now reaches the session at once, by a prompt of the mod's; 'busy',
-    once its turn ends. None where no mod runs: a closed session, Codex, no mod."""
-    record = session_record(session)
-    try:
-        watcher = record / 'review' / 'mod-watcher'
-        if time.time() - watcher.stat().st_mtime >= fresh_seconds:
-            return None
-        state = watcher.read_text().strip()
-    except (OSError, TypeError):
-        return None
-    return state if state in ('idle', 'busy') else None
-
-
-def mark_unwatched(session):
-    """Marks that an ask for the session was made while no command waited: its mod sends it on. The
-    mark is made where the session has no record yet too (it ran a review and edited nothing), and its
-    mod then beats there."""
-    record = session_record(session)
-    if record:
-        (record / 'review').mkdir(parents=True, exist_ok=True)
-        # The time, to the millisecond, as code/'s records keep times: each mark another.
-        (record / 'review' / 'unwatched-comment').write_text(
-            datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds'))
-
-
-def delivery(log, session):
-    """When an ask made now on the log reaches the session it is for: 'now', taken by a command waiting
-    on the log, or sent on by the session's mod while it is idle; 'turn', by that mod as the session's
-    turn ends; 'message', with the user's next message there, by the prompt hook."""
-    if watching(log) == 'wait':
-        return 'now'
-    return {'idle': 'now', 'busy': 'turn'}.get(mod_state(session), 'message')
 
 
 def asked(log, record, unwatched=None):

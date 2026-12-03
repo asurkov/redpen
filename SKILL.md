@@ -52,10 +52,7 @@ or act on each. A comment reaches you once: from this command, or from the `User
 the user's next message, or, in Claude Code with redpen's mod, with the redpen plugin's own message
 ("2 new comments on the review page."), which the mod sends while you are idle or as your turn ends:
 answer those the same way. While a git review of the session's has no command waiting and no mod sends
-its comments on, the hook says so with the prompt: start the command then. The same command, hook and
-mod hand over the requests of the docdiff reviews (`/docdiff`) the session ran last, each as its line of
-`revisit.jsonl` under a line naming the review: handle those as docdiff's skill says
-(`~/.claude/skills/redpen/prose/SKILL.md`), the answer appended to that review's `answers.jsonl`.
+its comments on, the hook says so with the prompt: start the command then.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your

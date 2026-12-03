@@ -16,7 +16,7 @@ the server started if it is not running, and "URL: ..." printed. The server stor
 sends in the review's dir: accepted/<file>.html, the file as accepted so far, which tells which changes
 are still to review; revisit requests in revisit.jsonl. When the head or the base moves, the accepted copy is carried
 over by where its changes are, and what changed since the last review is new, with a blue edge (see
-accepted_html(), next_round()); --reviewed-at REV, or the header's picker, makes REV the version last reviewed. The server runs
+accepted_html(), next_round(); of commits, the base's own changes since are none of it: last_reviewed()); --reviewed-at REV, or the header's picker, makes REV the version last reviewed. The server runs
 docdiff's code as it is on disk at each request; restarting it, stopping it and the LaunchAgent that keeps
 it running are ../base/server.py's.
 
@@ -422,7 +422,9 @@ def next_round(repo, base, head, out, name, old, new, rnd, seen, old_html, new_h
     had been reviewed (or when there was none yet); otherwise it stays, and what is new adds up."""
     acc, copy = out / 'accepted', (out / 'accepted' / f'{name}.html').read_text()
     if 'last' in rnd:
-        last, wait = version(repo, head, out, name, old, new, rnd['last'], 'last')
+        # On the base that seen and the copy went with, as what was new there was counted.
+        then = acc / f'{name}.base'
+        last, wait = last_reviewed(repo, then.read_text() if then.exists() else base, head, out, name, old, new, rnd['last'])
         if wait:
             return copy, wait
         if last is None or not meets([(s, e) for k, _, _, s, e in places(block_diff(last, seen, 'x')) if k],
@@ -506,6 +508,32 @@ def version(repo, head, out, name, old, new, rec, which):
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(got)
     return got, None
+
+
+def last_reviewed(repo, base, head, out, name, old, new, rec):
+    """The version last reviewed (rec, a round's last), rendered, for what is new since it: of commits, with
+    the changes base has had since it replayed into it (replayed()), so that a base merged into the head
+    since (main into a PR), or a head rebased onto it, brings nothing new of the base's own; otherwise, and
+    for the working tree, as version() has it. While it is not rendered yet, also what the file's section
+    shows meanwhile, (state, html)."""
+    tree = head and not rec['id'].startswith('tree:') and replayed(repo, base, rec['id'])
+    if not tree:
+        return version(repo, head, out, name, old, new, rec, 'last')
+    got, _, wait = htmls(repo, tree, head, new if new and read(repo, tree, new) is not None else old, new, out)
+    if wait:
+        return None, (f'rendering {version_name(rec)}, last reviewed, on the base with ReSpec…', wait[1])
+    return got, None
+
+
+def replayed(repo, base, rev, fetch=True):
+    """rev with the changes base has had since rev forked off it: the tree git merge-tree makes of the two,
+    which writes objects and moves no ref, by its full id. None where base is in rev already, where the
+    two conflict, or where the merge needs a file the clone lacks and fetch is false (a blobless clone
+    fetches it otherwise, as read() does)."""
+    if git(repo, 'merge-base', '--is-ancestor', base, rev, check=False).returncode != 1:
+        return None
+    r = git(repo, *([] if fetch else ['--no-lazy-fetch']), 'merge-tree', '--write-tree', '--no-messages', base, rev, check=False)
+    return r.stdout.decode().split()[0] if r.returncode == 0 else None
 
 
 def see(repo, head, out, name, new_html):
@@ -745,7 +773,7 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
         copy, wait = accepted_html(repo, base, head, out, old, new, old_html, new_html)
         rnd = round_of(out, name)
         lasts.add(rnd.get('last', {}).get('id'))
-        last, wait = version(repo, head, out, name, old, new, rnd['last'], 'last') if 'last' in rnd and not wait else (None, wait)
+        last, wait = last_reviewed(repo, base, head, out, name, old, new, rnd['last']) if 'last' in rnd and not wait else (None, wait)
         if wait:
             sections.append(waiting_for(k, name, wait))
             continue
@@ -1177,12 +1205,14 @@ def versions_compared(repo, base, head, lasts):
 def last_picker(repo, head, its, last, gone, paths):
     """The header's picker of the version last reviewed (see reviewed_at(), versions_compared()): a button
     that shows it and opens a list of its and, first, last where it is gone, each with its subject, author,
-    date and the lines the docs (paths) change from it to the head (the page's script draws the list). Only
-    where there is a choice: two commits on top of the base at least, or a last reviewed that is gone."""
+    date and the lines the docs (paths) change from it to the head (the page's script draws the list), from
+    it with the base's later changes in it, as Since counts (replayed(), with nothing fetched). Only where
+    there is a choice: two commits on top of the base at least, or a last reviewed that is gone."""
     if not gone and len(its) < 3:
         return ''
     kind = lambda i: 'base' if i == 0 else 'head' if i == len(its) - 1 else ''
-    versions = [{'id': c, 'short': h, 'subject': s, 'author': a, 'date': d, 'tag': k, 'lines': lines_to(repo, c, head, paths)}
+    lines = lambda c: lines_to(repo, replayed(repo, its[0][0], c, fetch=False) or c, head, paths)
+    versions = [{'id': c, 'short': h, 'subject': s, 'author': a, 'date': d, 'tag': k, 'lines': lines(c)}
                 for (c, h, s, a, d), k in [*([(last, 'gone')] if gone else []), *((v, kind(i)) for i, v in enumerate(its))]]
     picked = last and last[1]
     data = html.escape(json.dumps({'versions': versions, 'last': last and last[0], 'head': its[-1][1]}, ensure_ascii=False))
@@ -1383,20 +1413,6 @@ def review_get(h, out, lock):
     send(h, 200, data, mime)
 
 
-def revisited(out, req):
-    """A revisit the page sends, kept in revisit.jsonl through redpen's channel (../base/channel.py), and
-    what the page is told: whether a command waits for it (watched), and else when it reaches the review's
-    owner, the session that ran it (delivery: 'now', 'turn' or 'message', as the channel says), marked for
-    its mod; with no owner (docdiff run outside a session), the page copies it for the user to paste."""
-    channel, log = shared('channel'), out / 'revisit.jsonl'
-    owner = json.loads((out / '.run.json').read_text()).get('owner')
-    owner = owner if channel.session_record(owner) else None
-    _, watcher = channel.asked(log, req, unwatched=None if owner else 'clipboard')
-    if owner and not watcher:
-        channel.mark_unwatched(owner)
-    return {'watched': bool(watcher), 'delivery': channel.delivery(log, owner) if owner and not watcher else None}
-
-
 def review_post(h, out, lock):
     """The page's POSTs in a review: /accept and /unaccept move a change into or out of the accepted copy
     and rebuild the page; /reviewed-at makes a version the one last reviewed (see last_picker()) and rebuilds
@@ -1433,7 +1449,9 @@ def review_post(h, out, lock):
             rebuild(out)
             reply = {}
         elif h.path == '/revisit':
-            reply = revisited(out, req)
+            # Through redpen's channel (../base/channel.py), which knows who hands it to Claude.
+            _, watcher = shared('channel').asked(out / 'revisit.jsonl', req, unwatched='clipboard')
+            reply = {'watched': bool(watcher)}
         elif h.path == '/commit':
             try:
                 data, code = commit_accepted(out, req).encode(), 200
@@ -1570,11 +1588,8 @@ def main():
         HOME.mkdir(parents=True, exist_ok=True)
         link.symlink_to(out.resolve())
     # The server rebuilds from this after an accept; plugins read their arguments from it.
-    # The session that ran it last, its owner: the page's revisits reach it as the code page's comments reach
-    # theirs, by its prompt hook and its mod (see ../base/channel.py), where no command waits for them.
-    owner = os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID') or before.get('owner')
     run = {**{k: v for k, v in vars(a).items() if k != 'reviewed_at'}, 'project': project, 'link': part,
-           'name': name, 'repo': str(repo), 'out': str(out.resolve()), 'owner': owner}
+           'name': name, 'repo': str(repo), 'out': str(out.resolve())}
     (out / '.run.json').write_text(json.dumps(run))
     if a.reviewed_at:
         reviewed_at(repo, a.base, a.head, out, a.paths, a.reviewed_at)
