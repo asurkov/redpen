@@ -1,11 +1,12 @@
 """docdiff's plugins on a scratch repository with a base and a head commit, as a PR's review reads it:
 where a comment's quote is in the PR's files (its line range and the text there), what a push to
-GitHub sends, GitHub played by a stand-in, and where the page draws a comment's mark, as headless Chrome
-renders it from a server of the test's own. docdiff keeps its state in a scratch DOCDIFF_HOME.
+GitHub sends, GitHub played by a stand-in, and where the page draws a comment's mark and what its Review
+panel says of it, as headless Chrome renders it from a server of the test's own. docdiff keeps its state
+in a scratch DOCDIFF_HOME.
 
 Run them all: python3 -m unittest discover -s ~/.claude/skills/redpen/prose/tests
 """
-import atexit, http.server, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
+import atexit, fcntl, http.server, json, os, pathlib, re, select, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 import urllib.request
 
 home = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix='docdiff-tests-')))
@@ -227,9 +228,9 @@ class Reads(unittest.TestCase):
 
 @unittest.skipUnless(CHROME, 'no Chrome to draw the page with')
 class Marks(unittest.TestCase):
-    def page(self, run, on_github, comments):
+    def page(self, run, on_github, comments, script=None):
         """The page of run's review as a PR, its line comments on_github (as GitHub's API lists them) and
-        comments its own, as headless Chrome draws it."""
+        comments its own, as headless Chrome draws it; with script, what that comes to on it (in_page())."""
         name, prs = f"marks-{pathlib.Path(run['repo']).name}", home / 'pr-comments.json'
         prs.write_text(json.dumps({'review': on_github, 'issue': [], 'reviews': []}))
         env, here = {**os.environ, 'DOCDIFF_GITHUB_API': 'http://127.0.0.1:9'}, pathlib.Path(docdiff.__file__).parent
@@ -251,6 +252,8 @@ class Marks(unittest.TestCase):
                 break
             except OSError:
                 time.sleep(0.1)
+        if script:
+            return in_page(url, script)
         return subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', f'--user-data-dir={home / "chrome"}',
                                '--virtual-time-budget=5000', '--dump-dom', url], capture_output=True, text=True, timeout=60).stdout
 
@@ -270,6 +273,32 @@ class Marks(unittest.TestCase):
         # In Head, where its quote reads.
         self.assertIn('On GitHub: someone', block(new, 'To frob'))
         self.assertNotIn('class="rvb', block(new, 'Let knob'))
+
+
+    def test_a_suggestion_of_yours_on_github_on_other_lines_than_it_was_written_for_is_flagged_in_red(self):
+        run, sug = pr_run(), '\n\n```suggestion\nAlpha beta gamma delta epsilon.\n```'
+        mine = lambda i, body, quote: {**comment(quote, body=body), 'id': i, 'time': '2026-11-23T11:00:00', 'view': 'new', 'key': None,
+                                       'section': 'Notes'}
+        posted = lambda i, body, line: {'id': i, 'user': {'login': 'me'}, 'created_at': '2026-11-23T12:00:00Z', 'body': body,
+                                        'path': 'docs/a.md', 'side': 'RIGHT', 'line': line, 'original_line': line,
+                                        'commit_id': run['head'], 'original_commit_id': run['head']}
+        # Written for lines 3–4: posted on line 3 alone, and kept here in other words too (a twin). Written for
+        # line 7, and posted there: no flag.
+        rows = self.page(run, [posted(201, 'Tighter:' + sug, 3), posted(202, 'Fix:\n\n```suggestion\nIota kappa.\n```', 7)],
+                         [mine('c1', 'Tighter:' + sug, 'Alpha beta gamma delta epsilon.'),
+                          mine('c2', 'Tighter, say:' + sug, 'Alpha beta gamma delta epsilon.'),
+                          mine('c3', 'Fix:\n\n```suggestion\nIota kappa.\n```', 'Iota kappa lambda mu.')], '''
+            const soon=async f=>{for(let i=0;i<100;i++){const v=f();if(v)return v;await new Promise(r=>setTimeout(r,100));}};
+            (await soon(()=>document.querySelector('[title^="Review:"]'))).click();
+            await soon(()=>document.querySelectorAll('#rvp .rvi').length>=3);
+            return [...document.querySelectorAll('#rvp .rvi')].map(r=>[r.querySelector('.rvih').innerText,
+                [...r.querySelectorAll('.rvmis')].map(m=>m.textContent)]);''')
+        said = ['posted on 3, written for 3–4: applying its suggestion would replace the wrong lines']
+        flagged = [head for head, mis in rows if mis]
+        self.assertEqual([mis for _, mis in rows if mis], [said, said], rows)
+        self.assertTrue(any('your comment, posted' in h for h in flagged), rows)
+        self.assertTrue(any('on GitHub in other words' in h for h in flagged), rows)
+        self.assertTrue(any('a.md:7' in head and not mis for head, mis in rows), rows)
 
 
 @unittest.skipUnless(CHROME, 'no Chrome to draw the page with')
@@ -350,6 +379,59 @@ def view(dom, v):
 def block(markup, start):
     """The paragraph or list item whose text starts with start, its markup."""
     return re.search(r'<(p|li)>' + re.escape(start) + r'.*?</\1>', markup, re.S).group(0)
+
+
+def in_page(url, script):
+    """What script (a function's body, which may await) returns on the page at url once it has loaded, as JSON,
+    in headless Chrome driven over its DevTools pipe: it reads commands from fd 3 and answers on fd 4, each
+    message JSON ended by a NUL."""
+    (ours, its_in), (its_out, theirs) = os.pipe(), os.pipe()
+
+    def onto_3_and_4():
+        # Moved out of the way first, so neither end lands on the other's place, nor on its own, where dup2
+        # would keep it closed on exec.
+        a, b = (fcntl.fcntl(fd, fcntl.F_DUPFD, 10) for fd in (ours, theirs))
+        os.dup2(a, 3), os.dup2(b, 4)
+    chrome = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-pipe',
+                               f'--user-data-dir={home / "chrome-pipe"}', 'about:blank'], pass_fds=(3, 4),
+                              preexec_fn=onto_3_and_4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.close(ours), os.close(theirs)
+    said, seen, n = b'', [], 0
+
+    def heard():
+        nonlocal said
+        while b'\0' not in said:
+            if not select.select([its_out], [], [], 30)[0] or not (got := os.read(its_out, 1 << 16)):
+                raise RuntimeError('Chrome said nothing')
+            said += got
+        m, said = said.split(b'\0', 1)
+        return json.loads(m)
+
+    def ask(method, session=None, **params):
+        nonlocal n
+        n += 1
+        os.write(its_in, json.dumps({'id': n, 'method': method, 'params': params, **({'sessionId': session} if session else {})}).encode() + b'\0')
+        while (m := heard()).get('id') != n:
+            seen.append(m.get('method'))
+        if 'error' in m:
+            raise RuntimeError(m['error'])
+        return m['result']
+
+    try:
+        target = ask('Target.createTarget', url='about:blank')['targetId']
+        session = ask('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
+        ask('Page.enable', session)
+        ask('Page.navigate', session, url=url)
+        while 'Page.loadEventFired' not in seen:
+            seen.append(heard().get('method'))
+        got = ask('Runtime.evaluate', session, expression=f'(async()=>{{{script}}})()', awaitPromise=True, returnByValue=True)
+        if 'exceptionDetails' in got:
+            raise RuntimeError(got['exceptionDetails'])
+        return got['result'].get('value')
+    finally:
+        chrome.kill()
+        chrome.wait()
+        os.close(its_in), os.close(its_out)
 
 
 if __name__ == '__main__':
