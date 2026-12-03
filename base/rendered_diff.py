@@ -39,13 +39,18 @@ INLINE = {'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'del', '
 COMMENT = re.compile(r'<!--.*?-->', re.S)
 # A ReSpec algorithm's wrapper, which the diff sees through: its steps are items of its list.
 ALGORITHM = re.compile(r'<div\s(?:[^>]*?\s)?class="(?:[^"]*\s)?algorithm[\s"]')
+# Elements of a doc's raw HTML that act on the page it shows in, not on the doc: a <meta> refresh navigates
+# the page away, a <link> or <style> restyles it and, by its selectors, can send its attributes to another
+# host. GitHub drops them too; style attributes stay (pandoc aligns table cells with them). An unclosed
+# <style> goes to the end.
+PAGE_WIDE_TAGS = re.compile(r'<style(?=[\s/>]).*?(?:</style\s*>|$)|<(?:meta|link)(?=[\s/>])[^>]*>', re.S | re.I)
 
 
 def render(markdown):
     r = subprocess.run(['pandoc', '-f', 'gfm', '-t', 'html'], input=markdown, capture_output=True)
     if r.returncode:
         sys.exit(f'pandoc: {r.stderr.decode().strip()}')
-    return r.stdout.decode()
+    return PAGE_WIDE_TAGS.sub('', r.stdout.decode())
 
 
 def embed_images(page, folder, read):

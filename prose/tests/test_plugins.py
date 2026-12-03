@@ -97,6 +97,17 @@ class Blocks(unittest.TestCase):
         self.assertEqual(docdiff.apply(pieces, 'old', set()), docdiff.apply(docdiff.block_diff(old, old, 'x')[2], 'old', set()))
 
 
+class Renders(unittest.TestCase):
+    def test_a_docs_meta_link_and_style_elements_are_dropped_and_its_style_attributes_kept(self):
+        page = docdiff.render(b'<meta http-equiv="refresh" content="0;url=http://127.0.0.1:9/">\n\n'
+                              b'<LINK rel=stylesheet href="http://127.0.0.1:9/a.css">\n\n<style>#acc{display:none}</style>\n\n'
+                              b'| a |\n|--:|\n| 1 |\n\n<style-note>kept</style-note>\n\n<style>p{color:red}\n')
+        self.assertNotRegex(page, r'(?i)<(?:meta|link|style)[\s/>]|display:none|color:red')
+        # pandoc's table alignment, and an element whose name only starts so.
+        self.assertIn('style="text-align: right;"', page)
+        self.assertIn('<style-note>kept</style-note>', page)
+
+
 class Suggestions(unittest.TestCase):
     """A comment's suggestion as its doc reads with it (review.py's suggestion()): a Markdown doc rendered
     here, a ReSpec spec by the page, from the head's sources with the suggestion's file patched."""
