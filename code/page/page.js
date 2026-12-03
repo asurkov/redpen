@@ -826,29 +826,30 @@ function drawRenderedBar() {
   const { changes, current } = renderedView;
   const change = renderedChange();
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
-  const drawing = JSON.stringify([state.view, state.rendered, current, changes.length, state.agent]);
+  const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
+  const drawing = JSON.stringify([state.view, state.rendered, current, block, changes.length, state.agent]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
     drawRenderedButtons(view, bar, changes, current, change);
   }
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
-  const spots = threadSpots();
-  renderedView.markThreadedBlocks([...spots.keys()]);
-  // A block whose threads were all resolved is current no more.
-  if (renderedView.block && !spots.has(renderedView.block)) {
-    renderedView.pick(-1);
-  }
+  renderedView.markThreadedBlocks([...threadSpots().keys()]);
   const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
   renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
 }
 
 function drawRenderedButtons(view, bar, changes, current, change) {
-  bar.replaceChildren(span('where', !changes.length ? 'No change shows rendered'
+  bar.replaceChildren(span('where', renderedView.block ? 'Text shown unchanged' : !changes.length ? 'No change shows rendered'
     : change ? `Change ${current + 1} of ${changes.length}` : `${changes.length} change${changes.length === 1 ? '' : 's'}`));
   if (!state.rendered.lines) {
     bar.append(span('note', 'Its blocks could not be placed in the source: v shows the source, to accept and revise there'));
+  } else if (renderedView.block) {
+    const revise = button(bar, 'Revise', () => openRenderedBox());
+    revise.dataset.key = 'r';
+    revise.title = `Revise this text with ${state.agent}: what to change in it, or what to ask (r)`;
+    revise.disabled = !blockLines(renderedView.block);
   } else if (change) {
     for (const [action, label, key] of view.changeActions) {
       const made = button(bar, label, () => actRendered(key));
@@ -950,15 +951,25 @@ function focusThread(thread) {
   return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');
 }
 
-// What a comment on the current rendered change is on: the lines of the source it comes from, in the
-// text shown on the right, or for removed blocks alone, in the left one, at the line they followed.
+// What a comment from the rendered doc is on, as lines of the source, quoted: the text selected there (the
+// lines of the blocks it is in), else the current block shown unchanged, else the current change (the lines
+// it comes from in the text shown on the right, or for removed blocks alone, in the left one, at the line
+// they followed).
 function renderedTarget() {
   const view = views[state.view];
+  const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
+  const onRight = lines => lines && { side: view.right, start: lines[0], end: lines[1], quote: quote(view.right, lines) };
+  const selected = renderedView.selectedItems().map(itemLines).filter(Boolean);
+  if (selected.length) {
+    return onRight([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
+  }
+  if (renderedView.block) {
+    return onRight(blockLines(renderedView.block));
+  }
   const placed = renderedChange()?.placed;
   if (!placed) {
     return null;
   }
-  const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
   if (placed.right) {
     return { side: view.right, start: placed.right[0], end: placed.right[1], quote: quote(view.right, placed.right) };
   }
@@ -966,10 +977,30 @@ function renderedTarget() {
   return { side: view.left, start: placed.left[0], end: placed.left[1], quote: quote(view.left, placed.left), anchor, anchorSide: view.right };
 }
 
-// Opens the box under the rendered doc to revise the current change, or target (the whole file).
+// A block of the doc's lines in the right text: of one shown unchanged, as the server placed it
+// (state.rendered.blocks), the nth of those that read alike, as threadSpots() finds a block for a thread;
+// of one a change is in, that change's new lines. None where they are not known.
+function itemLines(item) {
+  const mark = item.matches('[data-g]') ? item : item.querySelector('[data-g]');
+  if (!mark) {
+    return blockLines(item);
+  }
+  const change = renderedView.changes.find(candidate => candidate.marks.includes(mark));
+  return state.rendered?.lines?.[change?.key]?.right || null;
+}
+
+function blockLines(block) {
+  const stills = renderedView.stills();
+  const text = stills.find(still => still.block === block)?.text;
+  const nth = stills.filter(still => still.text === text).findIndex(still => still.block === block);
+  const found = text == null ? null : (state.rendered?.blocks || []).filter(placed => placed?.[3] && placed[2] === text)[nth];
+  return found ? [found[0], found[1]] : null;
+}
+
+// Opens the box under the rendered doc to revise what renderedTarget() names, or target (the whole file).
 function openRenderedBox(target = renderedTarget()) {
   if (!target) {
-    return toast('Step to a change (n), or press v to revise the source.');
+    return toast('Click a block or a change, or select text, then press r; or press v to revise the source.');
   }
   state.renderedReply = { target, text: '', isOpening: true };
   drawRenderedThreads(true);
@@ -1003,8 +1034,9 @@ function drawRenderedThreads(isForced = false) {
   }));
   if (writing?.target) {
     boxes.push(threadBox(null, writing, {
+      // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.
       placeholder: writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
-        : 'What to change, or what to ask before you accept',
+        : renderedChange() ? 'What to change, or what to ask before you accept' : `What to change in this text, or what to ask ${state.agent}`,
       send: text => commentRendered({ ...writing.target, text }),
       cancel,
     }));

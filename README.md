@@ -138,9 +138,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
   is the current one, and in the source at its lines; a change with a thread is outlined. A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
-  found in the doc by its words (the nth of the unchanged blocks that read alike); a click on it shows
-  its threads under the doc. `t` and `Shift+t` step through the threads there, on changes and blocks
-  alike. What changed
+  found in the doc by its words (the nth of the unchanged blocks that read alike). A click on a block
+  shown unchanged makes it the current one ("Text shown unchanged" in the bar), its threads under the
+  doc, and **Revise** (`r`) there starts a thread on the lines of the source it comes from; with text
+  selected, `r` starts one on the lines of the blocks the selection is in, a changed block's being its
+  change's new lines. A click elsewhere in a changed block picks its change. `t` and `Shift+t` step
+  through the threads there, on changes and blocks alike. What changed
   in the source and renders the same (a paragraph wrapped anew, a list renumbered, a comment, a link's
   target) is "N source changes that do not render", with **Accept them**, offered while taking them
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a

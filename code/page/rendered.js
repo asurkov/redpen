@@ -93,29 +93,41 @@ export class RenderedView {
     this.handlers.picked();
   }
 
-  // Makes a block shown unchanged the current one, for its threads, and brings it into view unless it
-  // is in view already.
-  pickBlock(block) {
+  // Makes a block shown unchanged the current one, for its threads and to revise it, and brings it into
+  // view unless it is in view already; one clicked (isClicked) is where the reader looks, and stays.
+  pickBlock(block, isClicked = false) {
     this.pick(-1);
     this.block = block;
     block.classList.add('current');
     const box = block.getBoundingClientRect();
-    if (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight) {
+    if (!isClicked && (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight)) {
       block.scrollIntoView({ block: 'center' });
     }
     this.handlers.picked();
   }
 
-  // The nth of the doc's blocks shown unchanged whose words are these: as the diff lays them out, its
-  // top-level blocks, a list's items each one; none in a change.
+  // The doc's blocks as the diff lays them out: its top-level blocks, a list's items each one.
+  items() {
+    const main = this.frame.contentDocument?.querySelector('main');
+    return [...main?.children || []].flatMap(child => (/^(UL|OL)$/.test(child.tagName) ? [...child.children] : [child]));
+  }
+
+  // The doc's blocks shown unchanged, none in a change, each with its words, in the doc's order.
+  stills() {
+    this.stillBlocks ||= this.items().filter(item => !item.matches('[data-g]') && !item.querySelector('[data-g]'))
+      .map(block => ({ block, text: words(block) }));
+    return this.stillBlocks;
+  }
+
+  // The nth of the doc's blocks shown unchanged whose words are these.
   reading(text, nth) {
-    if (!this.stillBlocks) {
-      const items = [...this.frame.contentDocument.querySelector('main').children]
-        .flatMap(child => (/^(UL|OL)$/.test(child.tagName) ? [...child.children] : [child]));
-      this.stillBlocks = items.filter(item => !item.matches('[data-g]') && !item.querySelector('[data-g]'))
-        .map(block => ({ block, text: words(block) }));
-    }
-    return this.stillBlocks.filter(still => still.text === text)[nth]?.block || null;
+    return this.stills().filter(still => still.text === text)[nth]?.block || null;
+  }
+
+  // The doc's blocks the text selected in it is in, in order; none with nothing selected.
+  selectedItems() {
+    const selection = this.frame.contentWindow?.getSelection();
+    return selection && !selection.isCollapsed ? this.items().filter(item => selection.containsNode(item, true)) : [];
   }
 
   // Marks the blocks shown unchanged that have a thread.
@@ -146,16 +158,16 @@ export class RenderedView {
     }
   }
 
-  // A click on a change picks it, and one on a block shown unchanged with a thread picks that. A link in
-  // the doc to a place in it scrolls there; one to the web opens apart from the page; any other (a file
-  // beside it, say) goes nowhere, as the frame shows no other doc.
+  // A click on a change picks it, and so does one elsewhere in a block it changes; one on a block shown
+  // unchanged picks that. A link in the doc to a place in it scrolls there; one to the web opens apart from
+  // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
-    const mark = event.target.closest('[data-g]');
-    const block = this.threadedBlocks.find(threaded => threaded.contains(event.target));
+    const item = this.items().find(candidate => candidate.contains(event.target));
+    const mark = event.target.closest('[data-g]') || item?.querySelector('[data-g]');
     if (mark) {
       this.pick(this.changes.findIndex(change => change.marks.includes(mark)));
-    } else if (block && block !== this.block) {
-      this.pickBlock(block);
+    } else if (item && item !== this.block) {
+      this.pickBlock(item, true);
     }
     const link = event.target.closest('a[href]');
     if (!link) {
