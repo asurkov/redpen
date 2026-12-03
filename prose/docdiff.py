@@ -432,8 +432,12 @@ header .step:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 60%,var(--b
 '''
 
 SCRIPT = '''
-// Each doc's HTML into the element before it (isolated_html()), parsed apart from the page.
-for(const j of document.querySelectorAll('script.html')){j.previousElementSibling.innerHTML=JSON.parse(j.textContent);j.remove();}
+// Each doc's HTML into the element before it (isolated_html()), parsed apart from the page. Its ids and names
+// become data-anchor, where follow() finds them, so none takes the place of the page's own ($('words'),
+// document.body); by Element's own methods, as a doc's form overrides its own.
+{const get=Element.prototype.getAttribute,set=Element.prototype.setAttribute,drop=Element.prototype.removeAttribute;
+for(const j of document.querySelectorAll('script.html')){const t=j.previousElementSibling;t.innerHTML=JSON.parse(j.textContent);j.remove();
+for(const e of (t.content||t).querySelectorAll('[id],[name]')){set.call(e,'data-anchor',get.call(e,'id')??get.call(e,'name'));drop.call(e,'id');drop.call(e,'name');}}}
 const $=id=>document.getElementById(id),body=document.body,repo=body.dataset.repo,W=JSON.parse($('words').textContent);
 // A sessionStorage or localStorage key of this review's: every review's page shares the server's origin.
 const sk=k=>k+'@'+location.pathname.replace(/[^/]*$/,'');
@@ -699,7 +703,7 @@ fetch('open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSO
 .then(r=>{if(!r.ok)throw new Error(r.status);}).catch(()=>window.open(a.href,'_blank','noopener'));return;}
 if(!a.closest('main')||a.classList.contains('lnk'))return;e.preventDefault();if(web)window.open(a.href,'_blank','noopener');else follow(a);},true);
 // A link into the doc goes to its target in the view on screen, flashed: the shown copy (not one a change
-// removed), by its id, or in the Old and New views its data-anchor. The history entry it leaves holds where
+// removed), by its data-anchor (its id or name in the doc). The history entry it leaves holds where
 // the page was, so Back returns there; until then a chip offers the same.
 const back=Object.assign(document.createElement('button'),{id:'ddback',className:'ui',textContent:'↩ Back to where you were',hidden:true});
 back.onclick=()=>history.back();body.append(back);
@@ -1230,9 +1234,8 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
         # A doc shown only because it was named, with nothing changed, stays out of the docs at the top.
         if n:
             nav.append((sid, label, f'{todo} to review · {accepted} {words["accepted"]}'))
-        # The Diff view keeps the ids; the Old and New views keep theirs as data-anchor, so none clash and a
-        # link into the doc finds its target in any view (follow()).
-        plain = lambda h, missing: re.sub(r'\sid="([^"]*)"', r' data-anchor="\1"', h) or f'<p class="n">({missing})</p>'
+        # The page moves a doc's ids into data-anchor in every view (SCRIPT's first line).
+        plain = lambda h, missing: h or f'<p class="n">({missing})</p>'
         # Both, the one with nothing to move hidden: an accept on the page shows the other in place.
         bar = (f'<button class="accf" data-a="accept"{"" if todo else " hidden"}>{words["accept_file"]}</button>'
                f'<button class="accf" data-a="unaccept"{"" if accepted else " hidden"}>{words["unaccept_file"]}</button>')

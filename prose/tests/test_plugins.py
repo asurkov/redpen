@@ -313,6 +313,14 @@ class Scripts(unittest.TestCase):
         self.assertIn('src="data:image/png;base64,cG5n"', view(dom, 'new'))
         self.assertEqual(asked, ['/a.png'])
 
+    def test_a_docs_ids_and_names_take_the_place_of_none_of_the_pages_own(self):
+        # pandoc's id for a heading "Words" is the page's word list's; a name of document's own replaces it.
+        run = pr_run(HEAD + '\n## Words\n\n<img name="querySelectorAll" alt="q"> <span id="pop">p</span>\n')
+        dom = self.page(run, [], [])
+        self.assertIn('rv-settled', re.search(r'<body[^>]*>', dom).group(0))
+        self.assertIn('<h2 data-anchor="words">Words</h2>', view(dom, 'diff'))
+        self.assertNotRegex(view(dom, 'diff') + view(dom, 'new'), r'\s(?:id|name)="(?:words|pop|querySelectorAll)"')
+
 
 def view(dom, v):
     """One view of the page's doc, its markup."""
