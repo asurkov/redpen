@@ -94,6 +94,25 @@ class Revisits(unittest.TestCase):
         self.assertFalse(self.channel.claim(store / 'revisit.jsonl', 'f-session'))
         self.assertFalse((store / '.run.json').exists())
 
+    def test_one_whose_owner_closed_goes_by_the_clipboard(self):
+        # Its mod beat for it once and stopped long ago: the session is closed, nobody would read it there.
+        self.run_by('g-session')
+        watcher = home / '.redpen/code/g-session/review/mod-watcher'
+        watcher.parent.mkdir(parents=True)
+        watcher.write_text('idle')
+        os.utime(watcher, (time.time() - 120,) * 2)
+        self.assertEqual(docdiff.revisited(self.out, {'prompt': 'Shorter?'}), {'watched': False, 'delivery': None})
+        self.assertEqual([line['by'] for line in self.channel.records(self.out / 'handed.jsonl')], ['clipboard'])
+        self.assertFalse((watcher.parent / 'unwatched-comment').exists())
+        # In a shared store too, where the request names nobody.
+        store = pathlib.Path(tempfile.mkdtemp(dir=home, prefix='replies-'))
+        reply = {'remote': 'Google Docs:1', 'prompt': 'Draft it'}
+        self.assertEqual(docdiff.revisited(self.out, reply, store / 'revisit.jsonl'), {'watched': False, 'delivery': None})
+        self.assertNotIn('owner', self.channel.records(store / 'revisit.jsonl')[0])
+        # A beat late, it is still there: the request waits for it.
+        os.utime(watcher, (time.time() - 10,) * 2)
+        self.assertEqual(docdiff.revisited(self.out, {'prompt': 'And?'}), {'watched': False, 'delivery': 'message'})
+
     def test_one_with_no_owner_goes_by_the_clipboard(self):
         self.run_by(None)
         self.assertEqual(docdiff.revisited(self.out, {'prompt': 'Shorter?'}), {'watched': False, 'delivery': None})

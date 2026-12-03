@@ -1430,14 +1430,15 @@ def revisited(out, req, log=None):
     a thread from elsewhere shares (a reply request, see plugins/review.py), through redpen's channel
     (../base/channel.py); and what the page is told: whether a command waits for it (watched), and else
     when it reaches the review's owner, the session that ran it (delivery: 'now', 'turn' or 'message', as
-    the channel says), marked for its mod; with no owner (docdiff run outside a session), the page copies
-    it for the user to paste. In a store, an ask names its owner, the store being every page's, and the
-    owner's prompt hook and waiting command look there too; a command waiting on a store may be another
-    session's, so the owner's mod is told all the same."""
+    the channel says), marked for its mod; with no owner (docdiff run outside a session), or one that is
+    closed (its requests would wait unread until it is resumed), the page copies it for the user to paste.
+    In a store, an ask names its owner, the store being every page's, and the owner's prompt hook and
+    waiting command look there too; a command waiting on a store may be another session's, so the owner's
+    mod is told all the same."""
     channel, own = shared('channel'), out / 'revisit.jsonl'
     log = log or own
     owner = json.loads((out / '.run.json').read_text()).get('owner')
-    owner = owner if channel.session_record(owner) else None
+    owner = owner if channel.session_record(owner) and not channel.is_closed(owner) else None
     is_shared = log != own
     if owner and is_shared:
         req = {**req, 'owner': owner}

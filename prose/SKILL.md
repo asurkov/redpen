@@ -249,7 +249,10 @@ line), as the store is every page's, and the owner's hook and waiting command lo
 taking its requests alone, under a line naming the store. So "Claude is watching" there means a command
 that takes the request waits: the owner's, or `channel.py --wait` on the store, which takes them all;
 another session's `review.py --wait` leaves it to its owner, or to the clipboard. A review no session ran
-or waited on has no owner: with nobody waiting, the page copies the prompt for the user to paste.
+or waited on has no owner: with nobody waiting, the page copies the prompt for the user to paste. So it
+does where the owner is closed: its redpen mod beat for it once and has stopped for a minute, and a
+request left for it would wait unread until it is resumed. A session no mod ever ran in (Codex, no mod)
+cannot be told closed, and its requests wait for it.
 
 ## Review rounds
 

@@ -36,6 +36,9 @@ import argparse, contextlib, datetime, fcntl, json, os, pathlib, re, sys, time
 
 # A watcher older than this many seconds is nobody's: the command that wrote it has stopped.
 fresh_seconds = 5
+# A session whose mod has not beaten for this many seconds is closed (see is_closed()): a beat late, or a
+# Mac waking from sleep, is not.
+closed_seconds = 60
 
 
 def stamp():
@@ -156,6 +159,17 @@ def mod_state(session):
     except (OSError, TypeError):
         return None
     return state if state in ('idle', 'busy') else None
+
+
+def is_closed(session):
+    """Whether the session is closed, as far as can be told: its Claude Code mod beat for it once and has
+    stopped for a minute (its app quit, or the session was closed), so an ask left for it would wait unread
+    until it is resumed. Where no mod ever ran (Codex, no mod) it cannot be told, and is taken as open."""
+    record = session_record(session)
+    try:
+        return time.time() - (record / 'review' / 'mod-watcher').stat().st_mtime >= closed_seconds
+    except (OSError, TypeError):
+        return False
 
 
 def mark_unwatched(session):
