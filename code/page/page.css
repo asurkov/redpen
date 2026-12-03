@@ -49,7 +49,7 @@ button.quiet {
 button.main {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--ground);
 }
 
 button.main:hover:not(:disabled) {
@@ -1287,7 +1287,7 @@ body.unfocused .changeBar.current::after {
 
 #toast button {
   background: none;
-  border-color: #8886;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
   color: inherit;
 }
 
