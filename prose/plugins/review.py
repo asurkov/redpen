@@ -898,15 +898,23 @@ card.style.top=(down?r.bottom+4:r.top-4-card.offsetHeight)+scrollY+'px';}
 const where=it=>{const g=it.github;return g&&g.path?g.path+(g.line?':'+g.line+(g.end?'–'+g.end:'')+(g.side==='L'?' (old)':''):''):'';};
 // A comment's file and line on GitHub, linked to it there, in its panel entry and its card's header.
 // A comment of yours not posted has Copy beside it: its text as it will be posted, to paste at those lines.
-const ghLine=it=>{const w=where(it);if(!w||!it.github.href)return[];const g=it.github,
+// While a rework of Claude's waits in its place (rvredo), Copy takes the text shown: it copies the rework and
+// accepts it, as Accept does (↶ Undo brings yours back), so the comment here reads as the one posted. With
+// more than one waiting it copies none until one is accepted or the others are dismissed.
+const reworks=it=>it.cts.flatMap(t=>[...t.proposals.values()]).filter(p=>p.state==='proposed');
+const ghLine=it=>{const w=where(it);if(!w||!it.github.href)return[];
+const rw=it.kind==='c'&&!it.thread?reworks(it):[],to=' to paste at '+w+' on GitHub',g=it.github,
 // A ```suggestion replaces the lines its comment is on: one written for several says to select them all,
 // as the + on a single line makes a one-line comment, whose suggestion would replace that line alone.
-wantedLines=g.end&&it.body.includes('```suggestion')?g.line+'–'+g.end:'',how='drag over the line numbers, or shift-click',
-c=it.kind==='c'&&!it.thread&&act('Copy','Copy it as it will be posted, to paste at '+w+' on GitHub'+
+wantedLines=rw.length<2&&g.end&&(rw[0]?.text??it.body).includes('```suggestion')?g.line+'–'+g.end:'',how='drag over the line numbers, or shift-click',
+c=it.kind==='c'&&!it.thread&&act('Copy',(rw.length>1?'Claude proposes '+rw.length+' reworks of it: accept one or dismiss the others first':
+rw.length?'Accept Claude’s rework shown here and copy it,'+to+' (↶ Undo brings your text back)':'Copy it as it will be posted,'+to)+
 (wantedLines?'. There, select lines '+wantedLines+' ('+how+'): the + on one line makes a one-line comment, whose suggestion would replace that line alone':''),async()=>{
-const ok=await copy(it.body);c.textContent=ok?'copied'+(wantedLines?' · select lines '+wantedLines+' on GitHub: '+how:''):'copying failed';
-setTimeout(()=>c.textContent='Copy',ok&&wantedLines?6000:1500);});
-if(c)c.classList.add('rvsec');
+// The card is drawn anew once the rework is accepted: its Copy, and the panel entry's, say how it went.
+const say=(t,ms=1500)=>document.querySelectorAll('.rvcopy').forEach(b=>{if(b.dataset.c===it.id){b.textContent=t;setTimeout(()=>b.textContent='Copy',ms);}});
+if(rw.length>1)return say('accept one first');const ok=await copy(rw[0]?.text??it.body);
+if(ok&&rw[0])await save({id:it.id,body:rw[0].text,uses:[rw[0].id]});say(ok?'copied'+(wantedLines?' · select lines '+wantedLines+' on GitHub: '+how:''):'copying failed',ok&&wantedLines?6000:1500);});
+if(c){c.classList.add('rvsec','rvcopy');c.dataset.c=it.id;}
 return[' · ',mk('a',{href:it.github.href,target:'_blank',rel:'noopener',textContent:w.split('/').pop()+' ↗',title:'Its line'+(it.github.end?'s':'')+' on GitHub: '+w}),...(c?[' ',c]:[])];};
 function order(){const secs=[...document.querySelectorAll('section')].map(s=>s.dataset.file);
 const at=it=>{const v=it.at[cur]?cur:vorder.find(x=>it.at[x]);if(!v)return 2;const b=it.at[v],w=b.closest('.v'),r=document.createRange();
@@ -973,13 +981,15 @@ g.append(mk('summary',{textContent:'Resolved ('+done.length+')'}),...done.map(it
 // Copy drafts (N) copies your 💬 comments not posted yet, whatever the audience filter, to post by hand where
 // ⇪ Push cannot (no token); it is offered only while there are some. A posted one is on GitHub already, and
 // pasted again would be posted twice; so is, in other words, one much like a comment of yours there (twin()),
-// which it leaves out too. Each one has its own copy too.
+// which it leaves out too. Each one has its own copy too. One with a rework of Claude's waiting in its place
+// goes as you wrote it, and it says so: the rework is yours only once you accept it.
 const to=posting()?.source,unsent=mine.filter(i=>i.kind==='c'&&!i.posted&&!twin(i)),twins=mine.filter(i=>i.kind==='c'&&!i.posted).length-unsent.length,
+held=unsent.filter(i=>reworks(i).length).length,heldSaid=held+' as you wrote '+(held>1?'them':'it')+', not Claude’s rework waiting',
 cl=(to?'Copy drafts (':'Copy comments (')+unsent.length+')',h=mk('div',{className:'rvh'}),x=mk('button',{textContent:'×',title:'Close'}),cm=mk('button',{textContent:cl,
 title:to?'Your comments not on '+to+' yet, as Markdown, each with its file:line and quote, to post there by hand'+((data.remotes||[]).some(r=>r.push)?'':' (⇪ Push needs a GITHUB_TOKEN on the server)')+
-(twins?'; not the '+twins+' much like comments of yours there':''):'Your comments as Markdown, each with its file, section and quote'});
-cm.onclick=async()=>{cm.textContent=await copy(markdown(unsent))?'copied '+unsent.length+(twins?' · left out '+twins+' already on GitHub in other words':''):'copying failed';
-setTimeout(()=>cm.textContent=cl,twins?3000:1500);};
+(twins?'; not the '+twins+' much like comments of yours there':'')+(held?'; '+heldSaid+': accept or dismiss it first':''):'Your comments as Markdown, each with its file, section and quote'});
+cm.onclick=async()=>{cm.textContent=await copy(markdown(unsent))?'copied '+unsent.length+(held?' · '+heldSaid:'')+(twins?' · left out '+twins+' already on GitHub in other words':''):'copying failed';
+setTimeout(()=>cm.textContent=cl,twins||held?3000:1500);};
 // ⇪ Push, while some of your comments are not on GitHub, with how many are new or edited since pushed.
 const ups=unposted(),fresh=ups.filter(c=>c.pushed?.body!==c.body).length,pb=ups.length&&(data.remotes||[]).some(r=>r.push)&&
 mk('button',{textContent:fresh?'⇪ Push '+fresh+' as a pending review':'⇪ Pending review',title:'Your comments not on GitHub yet, as your pending review on the PR, which you submit there'});
@@ -1024,7 +1034,9 @@ function showPlan(got,sent){const by=new Map(data.comments.map(c=>[c.id,c])),sen
 for(const[a,l]of groupsOf){const ps=got.plan.filter(p=>p.act===a&&by.has(p.id));if(!ps.length)continue;pl.append(mk('div',{className:'rvpg',textContent:l+' ('+ps.length+')'}));
 for(const p of ps){const c=by.get(p.id),r=mk('div',{className:'rvpi'}),miss=sent&&a!=='same'&&a!=='leave'&&!(p.id in got.pushed);
 r.append(mk('span',{className:'rvpw',textContent:where(c).split('/').pop()||c.section||c.file}),mk('span',{className:'rvpt',textContent:short(c.body)}));
-const g=!sent&&a==='add'&&twin(c),why=miss?'not sent':p.why||g&&'much like your comment on GitHub: “'+short(g.body)+'”';
+// One with a rework of Claude's waiting goes as you wrote it (see Copy drafts).
+const g=!sent&&a==='add'&&twin(c),it=!sent&&a!=='same'&&a!=='leave'&&items.find(i=>i.kind==='c'&&i.id===p.id),
+why=miss?'not sent':p.why||g&&'much like your comment on GitHub: “'+short(g.body)+'”'||it&&reworks(it).length&&'as you wrote it: Claude’s rework waits, accept or dismiss it first';
 if(why)r.append(mk('span',{className:'rvpwhy',textContent:why}));pl.append(r);}}
 if(!got.plan.length)pl.append(mk('div',{className:'rvpg',textContent:'Nothing to push'}));return sends.length;}
 const submitAt=got=>mk('a',{href:got.url,target:'_blank',rel:'noopener',textContent:'Submit it on GitHub, under Files changed ↗'});

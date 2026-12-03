@@ -608,9 +608,12 @@ suggested (it becomes yours as it reads), or else **Post** (with a token: ⇪ Pu
 pending review; none without one, or on your own docs); then **Edit**, **✎ Ask** and **Delete**
 (pressed twice). Its place, `path:line ↗` or `path:start–end ↗` where its quote spans lines (a push takes
 the range too), opens it on GitHub, and **Copy** beside it copies its text as it will be posted, to paste
-there by hand. For a ```` ```suggestion ```` on a range, Copy's tooltip and its "copied" say to select
-those lines on GitHub (drag over the line numbers, or shift-click): the + on one line makes a one-line
-comment, whose suggestion would replace that line alone. **Delete** only ever
+there by hand. While a rework of Claude's waits in its place, Copy takes the text shown: it copies the
+rework and accepts it, as Accept does (↶ Undo brings yours back), so the comment here reads as the one
+posted; with more than one waiting it copies none ("accept one first"). For a ```` ```suggestion ```` on
+a range, Copy's tooltip and its "copied" say to select those lines on GitHub (drag over the line numbers,
+or shift-click): the + on one line makes a one-line comment, whose suggestion would replace that line
+alone. **Delete** only ever
 removes something of yours; a draft of Claude's has **Dismiss**. The editor's box is as tall as the
 comment, up to near half the window. Then threads from elsewhere, then
 questions, the resolved ones last. A card that holds several shows
@@ -658,7 +661,8 @@ GitHub; without `--pr`, the file and section), the quote and the comment, whatev
 panel's audience filter, to post by hand while ⇪ Push cannot (no token), leaving out the posted ones ([GitHub PR](#github-pr),
 Posted), which pasted again would be posted twice, and the ones that read much like a comment of yours
 there ("copied 2 · left out 2 already on GitHub in other words"); with a token, **⇪ Push** sends them to the PR as your
-pending review (Pushing). Saving a comment shows it in place, with no
+pending review (Pushing). Neither takes a rework of Claude's that waits in a comment's place: that comment
+goes as you wrote it, and they say so ("1 as you wrote it, not Claude’s rework waiting"). Saving a comment shows it in place, with no
 rebuild; comments outlast rebuilds, accepts and server restarts.
 
 Revisits show the same way, one thread per 💬 (✎ in its card): the revisits of one change, or of one quote,
