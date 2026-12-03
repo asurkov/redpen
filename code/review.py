@@ -817,8 +817,11 @@ class Review:
             files = [listed for listed in files if listed['path'] in scoped or listed['movedFrom'] in scoped]
         # Generated files, which the page folds away; Claude's own and temporary ones are folded already.
         marked = generated_paths([listed['path'] for listed in files if not listed['isOther']])
+        top = self.top()
         for listed in files:
             listed['isGenerated'] = listed['path'] in marked
+            # A file of a ReSpec spec, which shows rendered as the whole spec.
+            listed['isSpec'] = bool(spec_index(listed['path'], top))
         info = self.git or read_json(self.record / 'session.json', {})
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
@@ -847,7 +850,7 @@ class Review:
                 # The last move of a git review to another base commit: {from, to, time}.
                 'rebased': (self.git or {}).get('rebased'),
                 # Where the page's full tree starts.
-                'top': self.top(),
+                'top': top,
                 # What the page's own code is now: a page made of other code loads itself again.
                 'page': page_code(),
                 'untaken': sum(len(ask.get('comments') or []) for ask in channel.waiting(self.sent))}
@@ -873,6 +876,46 @@ class Review:
                 texts[name]['image'] = f'data:{kind};base64,{base64.b64encode(data).decode()}'
         return {'key': key, 'path': file['path'], 'movedFrom': moved[1]['path'] if moved else None,
                 'isLink': bool(file.get('link')), 'texts': texts}
+
+    def side_text(self, path, name):
+        """The file at path as one of the review's texts has it (orig, base or disk), for a spec's render:
+        a file of the record's as that text of it is, any other as it is on disk, the same in every text.
+        Each at its own path: a moved file is at its old one in orig, as the spec then read it."""
+        k = key(path)
+        if (self.record / 'files' / f'{k}.json').exists():
+            file = self.file(k)
+            return self.read(file, name, self.places(k, file)[name])
+        return read_bytes(pathlib.Path(path))
+
+    def spec_sources(self, index, name):
+        """Names the sources of the spec at index as one of the review's texts has them, for its render to
+        be kept by: a hash of the texts of the record's files in its folder, of the signatures of the
+        others, and of the code that marks and renders them (../base/respec.py)."""
+        folder = os.path.dirname(index)
+        recorded = {file['path'] for _, file in self.entries() if file['path'].startswith(f'{folder}/')}
+        paths = set(recorded)
+        for root, folders, names in os.walk(folder):
+            folders[:] = [each for each in folders if not each.startswith('.') and each != 'node_modules']
+            paths.update(os.path.join(root, each) for each in names)
+        hashed_sources = hashlib.sha1((here.parent / 'base/respec.py').read_bytes())
+        for path in sorted(paths):
+            mark = sha(self.side_text(path, name)) if path in recorded else signature(pathlib.Path(path))
+            hashed_sources.update(f'{path}\0{mark}\0'.encode())
+        return hashed_sources.hexdigest()
+
+    def keep_renders(self, renders):
+        """Keeps the renders of a spec the page made (see rendered_spec()), each by the name of its
+        sources, and of those kept before, the newest few."""
+        if not isinstance(renders, list):
+            raise Refusal(400, 'No renders.')
+        folder = self.folder / 'rendered'
+        for render in renders:
+            if (isinstance(render, dict) and isinstance(render.get('id'), str) and re.fullmatch(r'[0-9a-f]{40}', render['id'])
+                    and isinstance(render.get('html'), str)):
+                write_atomic(folder / f'{render["id"]}.html', render['html'].encode())
+        for old in sorted(folder.glob('*.html'), key=lambda place: place.stat().st_mtime_ns, reverse=True)[kept_renders:]:
+            old.unlink(missing_ok=True)
+        return {}
 
     def top(self):
         """The folder the page's full tree starts from, with its closing slash: a git review's work
@@ -2749,17 +2792,13 @@ def rendered(path, left, right):
     its words, whether it shows unchanged in the doc], or None where pandoc places it nowhere. All three
     are None where the blocks cannot be placed in the source."""
     if not path.lower().endswith(rendered_endings):
-        raise Refusal(400, 'Only a Markdown file is shown rendered.')
+        raise Refusal(400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.')
     if left is None or right is None:
         raise Refusal(422, 'The file is not text.')
     diff = shared('rendered_diff')
-
-    def image(place):
-        data = read_bytes(pathlib.Path(place))
-        return data if data and len(data) <= shown_bytes and (image_type(data) or place.lower().endswith('.svg')) else None
     try:
         raws = [diff.render(text.encode()) if text else '' for text in (left, right)]
-        page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), image) for raw in raws), 'r')
+        page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), work_tree_image) for raw in raws), 'r')
         return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces, page)}
     except FileNotFoundError:
         raise Refusal(500, 'pandoc is not installed: brew install pandoc')
@@ -2767,11 +2806,82 @@ def rendered(path, left, right):
         raise Refusal(500, str(e))
 
 
-def placed_in_source(diff, texts, raws, pieces, page):
+def work_tree_image(place):
+    """An image a rendered doc shows, as the work tree has it; None for a file that is no image."""
+    data = read_bytes(pathlib.Path(place))
+    return data if data and len(data) <= shown_bytes and (image_type(data) or place.lower().endswith('.svg')) else None
+
+
+def spec_index(path, top):
+    """The ReSpec spec an .html file is of: the nearest index.html at or above its folder, in the tree
+    from top (with its closing slash), that holds a respecConfig; None if there is none."""
+    if not path.lower().endswith('.html'):
+        return None
+    folder = os.path.dirname(path)
+    while True:
+        index = os.path.join(folder, 'index.html')
+        mark = signature(pathlib.Path(index))
+        if (index, mark) not in spec_indexes:
+            if len(spec_indexes) > 1000:
+                spec_indexes.clear()
+            spec_indexes[(index, mark)] = mark != '-' and b'respecConfig' in (read_bytes(pathlib.Path(index)) or b'')
+        if spec_indexes[(index, mark)]:
+            return index
+        if not top or f'{folder}/' == top or not f'{folder}/'.startswith(top) or folder == os.path.dirname(folder):
+            return None
+        folder = os.path.dirname(folder)
+
+
+def rendered_spec(kept, path, texts, top, index, sources, sides):
+    """An .html file of a ReSpec spec (index, its entry file) as the page's Rendered view shows it: the
+    whole spec, as the view's two texts (sides) have its sources, rendered by the page and diffed as
+    rendered() diffs Markdown, its blocks placed in the file's source by the marks they come with
+    (../base/respec.py). Until the renders of both, by their sources' names, are kept (kept, the review's
+    folder), {pending}: each one the page is to make, {id, src}, src the address its frame loads, from the
+    review's API.
+
+    A change of the spec's other files names that file (elsewhere), where it is accepted. The source's
+    changes no rendered change takes are counted (unrenderedCount) and not offered: whether taking them
+    leaves the spec rendering as it does would take another render."""
+    if texts[0] is None or texts[1] is None:
+        raise Refusal(422, 'The file is not text.')
+    got = [kept / 'rendered' / f'{name}.html' for name in sources]
+    entry = urllib.parse.quote(os.path.relpath(index, top))
+    pending = {name: {'id': name, 'src': f'src/{side}/{entry}?render=1'}
+               for name, side, place in zip(sources, sides, got) if not place.exists()}
+    if pending:
+        return {'pending': list(pending.values())}
+    diff, respec = shared('rendered_diff'), shared('respec')
+    pages = [respec.undated(place.read_text()) for place in got]
+    raws = [respec.unmarked(page) for page in pages]
+    page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(index), work_tree_image) for raw in raws), 'r')
+    blocks, elsewhere = zip(*(spec_block_lines(diff, respec, marked, os.path.relpath(path, top), top) for marked in pages))
+    return {'html': page, 'changes': changes, **placed_in_source(diff, texts, raws, pieces, page, blocks, elsewhere)}
+
+
+def spec_block_lines(diff, respec, page, name, top):
+    """Where each top-level block of a spec's render (page, its marks in it) comes from, as block_lines()
+    has it of Markdown: its lines in the file name (from top), [(first, last)], None for a block of
+    another file or of none; and the other file each block comes from, by its path, else None. None for
+    both where no block has a mark: the spec has none to give, its body read as Markdown, say."""
+    lines, others = [], []
+    for _, block in diff.split_blocks(page):
+        found = respec.places(block)
+        # An include's blocks, its placeholder's mark in them, are the include's: the file most marks are of.
+        source = max(found, key=lambda each: found[each][2]) if found else None
+        lines.append(found[source][:2] if source == name else None)
+        others.append(os.path.join(top, source) if source and source != name else None)
+    return (lines, others) if any(lines) or any(others) else (None, None)
+
+
+def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=None):
     """Where the rendered changes of block_diff()'s pieces lie in the two source texts (raws, their
     renders; page, the diff shown), the source's changes none of them takes, and where the right text's
-    blocks lie: rendered()'s lines, unrendered and blocks."""
-    blocks = [block_lines(diff, text, raw) for text, raw in zip(texts, raws)]
+    blocks lie: rendered()'s lines, unrendered and blocks. blocks: each text's blocks' lines as
+    block_lines() finds them; for a spec, as spec_block_lines() does, with elsewhere, the other file each
+    block comes from, and rendered_spec()'s elsewhere and unrenderedCount."""
+    if blocks is None:
+        blocks = [block_lines(diff, text, raw) for text, raw in zip(texts, raws)]
     # Each piece is of an old block, a new block or both, in both texts' order.
     sides, counted = [], [0, 0]
     for _, _, parts in pieces:
@@ -2781,13 +2891,15 @@ def placed_in_source(diff, texts, raws, pieces, page):
     if None in blocks or counted != [len(blocks[0]), len(blocks[1])]:
         return {'lines': None, 'unrendered': None, 'blocks': None}
     ops = changes_between(*(text.split('\n') for text in texts))
-    found, taken = {}, set()
+    found, taken, others = {}, set(), {}
     for places, (_, _, parts) in zip(sides, pieces):
         for key in {key for key, _, _ in parts if key}:
             spans = found.setdefault(key, [[], []])
             for n in (0, 1):
                 if places[n] is not None and blocks[n][places[n]]:
                     spans[n].append(blocks[n][places[n]])
+                elif places[n] is not None and elsewhere and elsewhere[n][places[n]]:
+                    others.setdefault(key, elsewhere[n][places[n]])
     lines = {}
     for key, (olds, news) in found.items():
         left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
@@ -2795,10 +2907,13 @@ def placed_in_source(diff, texts, raws, pieces, page):
         parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right))]
         taken.update(at for at, _ in parts)
         lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts]}
+        # A change of a spec's other file alone is accepted there.
+        if not olds and not news and key in others:
+            lines[key]['elsewhere'] = others[key]
     unrendered = [span_of(op[1:]) for at, op in enumerate(ops) if at not in taken]
     # Offered only while taking them leaves the doc rendering as it does: half of a paragraph wrapped anew
     # can be in a change of the source a rendered change takes, and its other half is not, till that one is.
-    if unrendered and diff.block_diff(raws[0], diff.render(spliced(texts[0].encode(), texts[1].encode(), unrendered, False)), 'u')[1]:
+    if elsewhere is None and unrendered and diff.block_diff(raws[0], diff.render(spliced(texts[0].encode(), texts[1].encode(), unrendered, False)), 'u')[1]:
         unrendered = []
     # A block shows unchanged where no change of it is marked in the doc: a link's target alone changed
     # is none.
@@ -2808,6 +2923,8 @@ def placed_in_source(diff, texts, raws, pieces, page):
             still[places[1]] = not any(key in marked for key, _, _ in parts)
     shown = [[*place, block_words(diff, block), still[n]] if place else None
              for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]
+    if elsewhere is not None:
+        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown}
     return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
 
 
@@ -3289,6 +3406,39 @@ def send_file(h, root, name, cache='no-store'):
     send(h, 200, target.read_bytes(), types.get(target.suffix, 'application/octet-stream'), cache)
 
 
+def send_source(h, session, name, path):
+    """A file of the review's tree, its path from the top, as one of the review's texts has it (see
+    side_text()), for the frame a spec renders in (rendered_spec()): with ?render=1, the spec's entry file,
+    marked (../base/respec.py) and with RENDER after it; with ?rp=1, an include, marked."""
+    path = os.path.normpath(path)
+    with kept_lock(h):
+        review = Review(session)
+        top = review.top()
+        place = os.path.join(top or '/', path)
+        if not top or os.path.isabs(path) or path.startswith('..') or not os.path.realpath(place).startswith(os.path.realpath(top).rstrip('/') + '/'):
+            raise Refusal(404, 'Not found.')
+        data = review.side_text(place, name)
+    if data is None:
+        raise Refusal(404, 'Not found.')
+    query = urllib.parse.urlsplit(h.path).query
+    if path.lower().endswith('.html') and query in ('render=1', 'rp=1'):
+        respec = shared('respec')
+        try:
+            data = respec.marked(data.decode(), path).encode()
+        except UnicodeDecodeError:
+            pass
+        if query == 'render=1':
+            data += f'<script>{respec.RENDER}</script>'.encode()
+    send(h, 200, data, types.get(os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or 'application/octet-stream')
+
+
+def framed(path):
+    """Whether a GET of path is answered on localhost too (see ../base/server.py), where a spec renders, on
+    another origin than the page's: a review's sources alone (send_source()), so a spec's own scripts read
+    none of its state."""
+    return bool(re.fullmatch(r'/api/[\w-]+/src/(?:orig|base|disk)/.+', path))
+
+
 def respond(h, method):
     """Answers a request redpen's server (../base/server.py) hands on, its path the one within /code.
     That a page of the server's own asks, the server has checked."""
@@ -3297,7 +3447,8 @@ def respond(h, method):
         if method != 'POST':
             return get(h, path)
         length = int(h.headers.get('Content-Length') or 0)
-        if not 0 < length <= 1 << 20:
+        # A spec's render runs to megabytes; anything else the page posts is small.
+        if not 0 < length <= (64 << 20 if path.endswith('/renders') else 1 << 20):
             raise Refusal(400, 'No request body.')
         try:
             body = json.loads(h.rfile.read(length))
@@ -3352,8 +3503,18 @@ def get(h, path):
             raise Refusal(400, 'No such text.')
         # The texts read under the lock, rendered without it: pandoc takes a while.
         with kept_lock(h):
-            opened = Review(found.group(1)).opened(found.group(2))
-        return send_json(h, rendered(opened['path'], *(opened['texts'][name]['text'] for name in named)))
+            review = Review(found.group(1))
+            opened = review.opened(found.group(2))
+            texts = [opened['texts'][name]['text'] for name in named]
+            top = review.top()
+            index = spec_index(opened['path'], top)
+            sources = [review.spec_sources(index, name) for name in named] if index else None
+        if index:
+            return send_json(h, rendered_spec(review.folder, opened['path'], texts, top, index, sources, named))
+        return send_json(h, rendered(opened['path'], *texts))
+    found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk)/(.+)', path)
+    if found:
+        return send_source(h, *found.groups())
     found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|file/([0-9a-f]{16}))', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -3384,7 +3545,7 @@ def top_of(h, session):
 
 def post(h, path, body):
     found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|send|resolve|describe'
-                         r'|commit-ask|commit|unscope)', path)
+                         r'|commit-ask|commit|unscope|renders)', path)
     if not found:
         raise Refusal(404, 'Not found.')
     review = Review(found.group(1))
@@ -3399,6 +3560,8 @@ def post(h, path, body):
         return send_json(h, review.apply_item(body.get('index'), body.get('time'), body.get('signatures')))
     if found.group(2) == 'describe':
         return send_json(h, review.describe())
+    if found.group(2) == 'renders':
+        return send_json(h, review.keep_renders(body.get('renders')))
     if found.group(2) == 'commit-ask':
         return send_json(h, review.ask_commit(body.get('redraft') is True))
     if found.group(2) == 'unscope':

@@ -649,11 +649,13 @@ def load_plugins():
 
 
 PLUGINS = load_plugins()
-# The code a page is built with, docdiff's, its plugins' and the diff's, which bakes its styles, script, bars
-# and changes into the page: a build made with other code is stale (see fingerprint()).
+# The code a page is built with, docdiff's, its plugins' and the diff's, and what specs render with, which
+# bakes its styles, script, bars and changes into the page: a build made with other code is stale (see
+# fingerprint()).
 CODE = hashlib.sha256(b''.join(f.read_bytes() for f in [pathlib.Path(__file__),
                                                          *sorted((pathlib.Path(__file__).parent / 'plugins').glob('*.py')),
-                                                         pathlib.Path(rendered_diff.__file__)])).hexdigest()[:12]
+                                                         pathlib.Path(rendered_diff.__file__),
+                                                         pathlib.Path(shared('respec').__file__)])).hexdigest()[:12]
 
 
 def plugin_actions(actors, old, new, pieces):

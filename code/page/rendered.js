@@ -1,5 +1,6 @@
-// The Rendered view of a Markdown file: its two texts rendered and diffed block by block as docdiff
-// diffs a doc (the server's /rendered), in a frame that runs none of the doc's own scripts or handlers,
+// The Rendered view of a Markdown file, or of a file of a ReSpec spec, the whole spec: its two texts
+// rendered and diffed block by block as docdiff diffs a doc (the server's /rendered; a spec rendered by
+// renderedSpecs() first), in a frame that runs none of the doc's own scripts or handlers,
 // its changes stepped through as the editor's are. What is done to a change is done to the lines of
 // the source it comes from: the page's bar over the frame has its buttons.
 export class RenderedView {
@@ -181,6 +182,52 @@ export class RenderedView {
       window.open(href, '_blank', 'noopener');
     }
   }
+}
+
+// Renders a ReSpec spec's sides the server has no render of yet (its pending, each {id, src}, src from the
+// review's API, api): each in a frame of its own on localhost, another origin than the page's
+// 127.0.0.1, so the spec's own scripts reach neither this page nor the review. The script the server
+// puts after the spec posts the render up, which comes in cleaned of anything that runs. Resolves to the
+// renders, [{id, html}]; rejects with why not.
+export function renderedSpecs(pending, api) {
+  return Promise.all(pending.map(({ id, src }) => new Promise((resolve, reject) => {
+    const frame = document.createElement('iframe');
+    const done = (error, html) => {
+      clearTimeout(late);
+      removeEventListener('message', heard);
+      frame.remove();
+      return error ? reject(new Error(error)) : resolve({ id, html: inert(html) });
+    };
+    const late = setTimeout(() => done('ReSpec took too long'), 120000);
+    const heard = event => {
+      if (event.source === frame.contentWindow) {
+        done(typeof event.data?.html === 'string' ? null : event.data?.error || 'ReSpec gave no render', event.data?.html);
+      }
+    };
+    addEventListener('message', heard);
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    // Laid out, as ReSpec needs, but not seen.
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:800px;height:600px;border:0;opacity:0;pointer-events:none';
+    const address = new URL(`${api}/${src}`, location.href);
+    address.hostname = 'localhost';
+    frame.src = address.href;
+    document.body.append(frame);
+  })));
+}
+
+// A render as the page takes it in, as docdiff's page does (prose/page/respec.js): with nothing in it that
+// runs or loads.
+function inert(markup) {
+  const doc = new DOMParser().parseFromString(markup, 'text/html');
+  doc.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,style,form').forEach(node => node.remove());
+  for (const node of doc.body.querySelectorAll('*')) {
+    for (const attribute of [...node.attributes]) {
+      if (/^on/i.test(attribute.name) || /^\s*javascript:/i.test(attribute.value)) {
+        node.removeAttribute(attribute.name);
+      }
+    }
+  }
+  return doc.body.innerHTML;
 }
 
 // An element's words as the server reads them from its HTML (block_words() in review.py): letters,

@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import contextlib, io, json, os, time, unittest
+import contextlib, io, json, os, re, time, unittest
 from unittest import mock
 
 import scratch
@@ -981,7 +981,7 @@ class Rendered(unittest.TestCase):
         write(self.top, {'a.py': 'y\n'})
         rv = reviewed(self.top)
         status, answer = self.asked(f'/api/{rv.session}/rendered/{listed(rv)["a.py"]["key"]}?left=base&right=disk')
-        self.assertEqual((status, answer['error']), (400, 'Only a Markdown file is shown rendered.'))
+        self.assertEqual((status, answer['error']), (400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.'))
 
     def rendered_now(self, rv, key):
         texts = rv.opened(key)['texts']
@@ -1053,6 +1053,111 @@ class Rendered(unittest.TestCase):
         diff = review.rendered(str(self.top / 'docs/a.md'), text, text)
         self.assertIn('src="data:image/png;base64,', diff['html'])
         self.assertIn('src="notes.txt"', diff['html'])
+
+
+class RenderedSpec(unittest.TestCase):
+    """The Rendered view of a file of a ReSpec spec: the whole spec, rendered by the page from the review's
+    texts of its sources, marked so its blocks are placed in them (../base/respec.py)."""
+    index = ('<script class="remove">var respecConfig = {};</script>\n<p>Intro text.</p>\n'
+             '<div data-include="section/a.html" data-include-replace="true"></div>\n'
+             '<pre data-include="example.txt" data-include-format="text"></pre>\n')
+
+    def setUp(self):
+        self.respec = review.shared('respec')
+        self.top = repo({'spec/index.html': self.index, 'spec/section/a.html': '<h2>A</h2>\n<p>Alpha beta.</p>\n<p>Gamma.</p>\n',
+                         'spec/example.txt': '<b>as text</b>\n', 'site/page.html': '<p>Not a spec.</p>\n'})
+
+    def asked(self, path, as_json=True):
+        """What the page's GET of path within /code answers: (status, JSON, or the body)."""
+        answer = io.BytesIO()
+        h = mock.Mock(path=path, command='GET', wfile=answer, server=mock.Mock(locks={}))
+        review.respond(h, 'GET')
+        return h.send_response.call_args.args[0], json.loads(answer.getvalue()) if as_json else answer.getvalue()
+
+    def rendered(self, rv, sides='left=base&right=disk', key=None):
+        return self.asked(f'/api/{rv.session}/rendered/{key or listed(rv)["spec/section/a.html"]["key"]}?{sides}')[1]
+
+    def render(self, rv, side):
+        """The spec as ReSpec renders the review's text side of it, as RENDER posts it up: the entry's body,
+        its include in place, the marks kept, the scripts gone and the text include's text in."""
+        served = lambda path, query: self.asked(f'/api/{rv.session}/src/{side}/spec/{path}?{query}', False)[1].decode()
+        page = served('index.html', 'render=1').split('<script>')[0]
+        page = re.sub(r'<script class="remove"[^>]*>.*?</script>\n', '', page)
+        page = re.sub(r'<div data-include="section/a.html\?rp=1"[^>]*></div>', lambda m: served('section/a.html', 'rp=1'), page)
+        return page.replace('</pre>', '&lt;b&gt;as text&lt;/b&gt;\n</pre>')
+
+    def test_marks_give_each_element_its_lines_and_come_out_whole(self):
+        text = '<ul>\n<li>one\n<li>two\n  more\n</ul>\n<p>a\n<p>b\n\n<div>c</div>\n<script>if (a<b) x("<p>")</script>\n'
+        found = self.respec.marked(text, 'f.html')
+        self.assertEqual(re.findall(r'<(\w+) data-rp="f.html:(\d+-\d+)"', found),
+                         [('ul', '1-5'), ('li', '2-2'), ('li', '3-4'), ('p', '6-6'), ('p', '7-7'), ('div', '9-9'), ('script', '10-10')])
+        self.assertEqual(self.respec.unmarked(found), text)
+        # An include in HTML asks for its file marked too; one of text, for it as it is.
+        found = self.respec.marked(self.index, 'spec/index.html')
+        self.assertIn('data-include="section/a.html?rp=1"', found)
+        self.assertIn('data-include="example.txt" data-include-format="text"', found)
+        # A body read as Markdown has no tags to mark.
+        markdown = '<script>var respecConfig = {format: "markdown"};</script>\n<p>x</p>\n'
+        self.assertEqual(self.respec.marked(markdown, 'i.html'), markdown)
+
+    def test_a_spec_s_html_files_are_listed_as_a_spec_s(self):
+        write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n', 'site/page.html': '<p>Changed.</p>\n'})
+        rv = reviewed(self.top)
+        self.assertEqual((listed(rv)['spec/section/a.html']['isSpec'], listed(rv)['site/page.html']['isSpec']), (True, False))
+        status, answer = self.asked(f'/api/{rv.session}/rendered/{listed(rv)["site/page.html"]["key"]}?left=base&right=disk')
+        self.assertEqual((status, answer['error']), (400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.'))
+
+    def test_its_sources_are_served_as_each_text_has_them_and_on_localhost_alone_these(self):
+        write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
+        rv = reviewed(self.top)
+        source = lambda side, path, query='': self.asked(f'/api/{rv.session}/src/{side}/{path}{query}', False)
+        self.assertEqual(source('orig', 'spec/section/a.html')[1], b'<h2>A</h2>\n<p>Alpha beta.</p>\n<p>Gamma.</p>\n')
+        self.assertEqual(source('disk', 'spec/section/a.html')[1], b'<p>Alpha.</p>\n')
+        self.assertEqual(source('disk', 'spec/section/a.html', '?rp=1')[1], b'<p data-rp="spec/section/a.html:1-1">Alpha.</p>\n')
+        entry = source('orig', 'spec/index.html', '?render=1')[1].decode()
+        self.assertIn('<p data-rp="spec/index.html:2-2">Intro text.</p>', entry)
+        self.assertIn('document.respec', entry)
+        # A file the review has not is as it is on disk, in every text; none outside the tree.
+        self.assertEqual(source('orig', 'spec/example.txt')[1], b'<b>as text</b>\n')
+        self.assertEqual(source('disk', '../outside')[0], 404)
+        self.assertTrue(review.framed(f'/api/{rv.session}/src/disk/spec/index.html'))
+        self.assertFalse(review.framed(f'/api/{rv.session}/rendered/{listed(rv)["spec/section/a.html"]["key"]}'))
+        self.assertFalse(review.framed(f'/api/{rv.session}/files'))
+
+    def test_a_spec_shows_once_the_page_rendered_it_its_changes_placed_in_this_file_or_named_in_another(self):
+        write(self.top, {'spec/index.html': self.index.replace('Intro text.', 'Intro words.'),
+                         'spec/section/a.html': '<h2>A</h2>\n<p>Alpha beta delta.</p>\n<p>Gamma.</p>\n<!-- a note -->\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['spec/section/a.html']['key']
+        # The page renders each side the server has no render of, from the sources' address on the API.
+        pending = self.rendered(rv)['pending']
+        self.assertEqual([item['src'] for item in pending], ['src/base/spec/index.html?render=1', 'src/disk/spec/index.html?render=1'])
+        rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('base', 'disk'))])
+        diff = self.rendered(rv)
+        self.assertEqual(diff['changes'], 2)
+        self.assertNotIn('data-rp', diff['html'])
+        by_side = {placed.get('elsewhere') or tuple(placed['right']): placed for placed in diff['lines'].values()}
+        self.assertEqual(by_side[(2, 2)]['spans'], [{'leftStart': 1, 'leftEnd': 2, 'rightStart': 1, 'rightEnd': 2}])
+        # The intro is index.html's, accepted there; the comment renders nowhere and is counted.
+        self.assertEqual(by_side[str(self.top / 'spec/index.html')]['spans'], [])
+        self.assertEqual(diff['unrenderedCount'], 1)
+        self.assertIsNone(diff['unrendered'])
+        # Accepted on its lines, the file's base is new: that side renders again, the other is kept.
+        rv.apply(key, 'accept', by_side[(2, 2)]['spans'], scratch.expected(rv, key, 'accept'))
+        self.assertEqual([item['src'] for item in self.rendered(rv)['pending']], ['src/base/spec/index.html?render=1'])
+        # Its index.html shows the same spec, the intro its own to accept.
+        index_key = listed(rv)['spec/index.html']['key']
+        self.assertEqual(self.rendered(rv, 'left=orig&right=disk', index_key).get('pending'), None)
+        diff = self.rendered(rv, 'left=orig&right=disk', index_key)
+        self.assertEqual([placed['right'] for placed in diff['lines'].values() if not placed.get('elsewhere')], [[2, 2]])
+
+    def test_a_spec_whose_blocks_have_no_marks_shows_without_its_lines(self):
+        write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
+        rv = reviewed(self.top)
+        pending = self.rendered(rv)['pending']
+        rv.keep_renders([{'id': item['id'], 'html': html} for item, html in zip(pending, ('<p>Alpha beta.</p>', '<p>Alpha.</p>'))])
+        diff = self.rendered(rv)
+        self.assertEqual((diff['changes'], diff['lines'], diff['blocks']), (1, None, None))
 
 
 if __name__ == '__main__':

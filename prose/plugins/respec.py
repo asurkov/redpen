@@ -18,21 +18,10 @@ IN_PLACE = ['/suggested']
 # This plugin's style and script for the page are page/respec.css and page/respec.js (see page_code() in
 # docdiff.py).
 
-# Runs in a spec's render frame, after the spec: once ReSpec is done, posts the page the rendered spec
-# cut down to what is worth diffing. Navigation, the index, ReSpec's copy buttons with their icons and
-# status, which a newer ReSpec adds, and section numbers go (numbers would mark
-# every heading after an added section); sections and heading wrappers are unwrapped, so headings,
-# paragraphs and list items are the blocks the diff pairs. A framed ReSpec reports progress to its parent
-# through parent.location, which a frame of another origin cannot read, and stops; so the frame
-# keeps its parent for the result and tells ReSpec it has none.
-RENDER = '''(async()=>{const up=parent,t=Date.now(),say=m=>up.postMessage(m,'*');window.parent=window;
-while(!document.respec){if(Date.now()-t>60000)return say({error:'ReSpec did not load'});await new Promise(r=>setTimeout(r,200));}
-try{await document.respec.ready;}catch(e){return say({error:'ReSpec failed: '+e});}
-const b=document.body.cloneNode(true);
-b.querySelectorAll('script,style,link,meta,iframe,#toc,#toc-nav,#index,#respec-ui,.dfn-panel,.self-link,.secno,.respec-button-copy-paste,.respec-copy-sprite,#respec-copy-status').forEach(e=>e.remove());
-b.querySelectorAll('section,.header-wrapper').forEach(e=>e.replaceWith(...e.childNodes));
-b.querySelectorAll('[id^="ref-for-"]').forEach(e=>e.removeAttribute('id'));
-say({html:b.innerHTML});})();'''
+# The script a spec's render frame runs after the spec, and undated(), are redpen's base/respec.py, which
+# the code page's Rendered view renders specs with too.
+respec_base = docdiff.shared('respec')
+RENDER, undated = respec_base.RENDER, respec_base.undated
 
 
 def doc(repo, revs, path, memo):
@@ -77,22 +66,6 @@ def htmls(repo, base, head, old, new, out):
                      f'data-src="src/{full_id(rev) if rev else "new"}/{html.escape(p)}?render=1"></iframe>'
                      for s, rev, p, i in pending)
     return text('old'), text('new'), ('rendering with ReSpec…', frames) if pending else None
-
-
-# A reference's date in the bibliography, " 22 June 2026.": ReSpec looks it up (specref) when it renders,
-# so two renders on different days differ there with no edit to the spec.
-LOOKED_UP_DATE = re.compile(r' \d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\.')
-# ReSpec's hidden icon sprites, such as its dfn panel's copy icon: a newer ReSpec adds them where an older
-# one did not, so a version rendered weeks before the head differs from it there with no edit to the spec.
-ICON_SPRITE = re.compile(r'<svg class="respec-[\w-]+" aria-hidden="true">.*?</svg>', re.S)
-
-
-def undated(page):
-    """A render with what the day it was made on put in it taken out, its references' dates (see
-    LOOKED_UP_DATE) and ReSpec's icon sprites (ICON_SPRITE), as the diff and the versions a review round
-    keeps see it; the renders kept stay as ReSpec made them."""
-    page = ICON_SPRITE.sub('', page)
-    return re.sub(r'<dl class="bibliography">.*?</dl>', lambda m: LOOKED_UP_DATE.sub('', m.group(0)), page, flags=re.S)
 
 
 # A version a review round kept from a build before reads as this code renders it now (see docdiff's

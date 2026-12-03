@@ -1,6 +1,6 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, awaitedWords, button, goesWords, copyOf, loaded, marked, placed } from './editor.js';
-import { RenderedView } from './rendered.js';
+import { RenderedView, renderedSpecs } from './rendered.js';
 
 const session = location.pathname.split('/').at(-2);
 const api = `../../api/${session}`;
@@ -645,9 +645,9 @@ async function show(key, place) {
   const isEndingsOnly = isText && left.text !== right.text && left.text.replace(/\r\n?/g, '\n') === right.text.replace(/\r\n?/g, '\n');
   const isShown = isText && !isEndingsOnly;
   state.isText = isShown;
-  // A Markdown file shown as text can be read rendered too; a line gone to there (a link's, an answer's
+  // A Markdown file, or a spec's, shown as text can be read rendered too; a line gone to there (a link's, an answer's
   // change) is found in the rendered doc.
-  state.isRenderable = isShown && isMarkdown(file);
+  state.isRenderable = isShown && isRenderableFile(file);
   const isRenderedShown = state.isRenderable && state.isRendered;
   // One shown rendered again (after an accept, say) keeps the doc in view till the new one is drawn.
   if (!isRenderedShown) {
@@ -721,18 +721,33 @@ async function show(key, place) {
   }
 }
 
-// Whether a file can show rendered, its text being shown: Markdown, not a link.
-function isMarkdown(file) {
-  return !file.isLink && /\.md$/i.test(file.path);
+// Whether a file can show rendered, its text being shown: Markdown, or a file of a ReSpec spec, not a link.
+function isRenderableFile(file) {
+  return !file.isLink && (/\.md$/i.test(file.path) || file.isSpec);
 }
 
 // Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
-// editor's place; the editor keeps the file, and what is done to its changes is done there. Where the
-// server cannot render (no pandoc, say), the files show their source, and the page says why.
+// editor's place; the editor keeps the file, and what is done to its changes is done there. A file of a
+// ReSpec spec shows the whole spec, which the page renders first where the server has no render of a
+// side, and opens at its own first change, or at a change named ({change}, its key). Where the server
+// cannot render (no pandoc, say), or ReSpec does not, the files show their source, and the page says why.
 async function drawRendered(key, view, place) {
   let diff;
   try {
-    diff = await asked(`/rendered/${key}?left=${view.left}&right=${view.right}`);
+    const asking = `/rendered/${key}?left=${view.left}&right=${view.right}`;
+    diff = await asked(asking);
+    if (diff.pending) {
+      toast('Rendering the spec with ReSpec…');
+      // One at a time: a spec's render runs to megabytes.
+      for (const render of await renderedSpecs(diff.pending, api)) {
+        await asked('/renders', { renders: [render] });
+      }
+      diff = await asked(asking);
+      if (diff.pending) {
+        throw new Error('its renders were not kept');
+      }
+      byId('toast').hidden = true;
+    }
   } catch (error) {
     keepRendered(false);
     toast(`Not shown rendered: ${error.message}`);
@@ -741,7 +756,7 @@ async function drawRendered(key, view, place) {
   if (state.rendered?.key !== key) {
     state.renderedReply = null;
   }
-  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered, blocks: diff.blocks };
+  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks };
   state.renderedDrawn = '';
   showRendered(true);
   const isLine = typeof place === 'number';
@@ -758,6 +773,14 @@ async function drawRendered(key, view, place) {
       toast('Its lines read the same rendered: v shows them in the source.');
     }
     drawRenderedBar();
+  } else if (place?.change || place === undefined && state.files.find(file => file.key === key)?.isSpec) {
+    // A spec's change named, else the file's own first one: its other files' come before it, say.
+    const lines = state.rendered.lines;
+    const found = renderedView.changes.findIndex(change => (place?.change ? change.key === place.change
+      : lines?.[change.key] && !lines[change.key].elsewhere));
+    if (found >= 0) {
+      renderedView.goTo(found);
+    }
   }
 }
 
@@ -790,7 +813,7 @@ function renderedIn(outlined) {
 function openOutlined(outlined) {
   state.outlined = outlined;
   const file = state.files.find(candidate => candidate.key === outlined.key);
-  if (!state.isRendered || !file || !isMarkdown(file)) {
+  if (!state.isRendered || !file || !isRenderableFile(file)) {
     return open({ key: outlined.key, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   }
   return queued(async () => {
@@ -850,6 +873,16 @@ function drawRenderedButtons(view, bar, changes, current, change) {
     revise.dataset.key = 'r';
     revise.title = `Revise this text with ${state.agent}: what to change in it, or what to ask (r)`;
     revise.disabled = !blockLines(renderedView.block);
+  } else if (change?.placed?.elsewhere) {
+    // A change of the spec's other file is accepted and revised there.
+    const other = state.files.find(file => file.path === change.placed.elsewhere);
+    const name = shortened(other || { path: change.placed.elsewhere }, workRoot());
+    if (other) {
+      bar.append(span('note', `In ${name}`));
+      button(bar, 'Open', () => queued(() => show(other.key, { change: change.key }))).title = `Show ${name} rendered at this change, to accept or revise it there`;
+    } else {
+      bar.append(span('note', `In ${name}, which the review has unchanged: an edit of another file renders there`));
+    }
   } else if (change) {
     for (const [action, label, key] of view.changeActions) {
       const made = button(bar, label, () => actRendered(key));
@@ -880,6 +913,11 @@ function drawRenderedButtons(view, bar, changes, current, change) {
         .title = 'What changed in the source and reads the same rendered: a paragraph wrapped anew, a comment, a link\'s target or reference';
     }
     button(bar, 'Show source', toggleRendered, 'quiet').title = 'Show the source, where these changes are (v)';
+  } else if (state.rendered.unrenderedCount) {
+    // A spec's: whether taking them leaves it rendering as it does would take another render.
+    const count = state.rendered.unrenderedCount;
+    bar.append(span('spring', ''), span('note', `${count} source change${count === 1 ? '' : 's'} that do${count === 1 ? 'es' : ''} not render`));
+    button(bar, 'Show source', toggleRendered, 'quiet').title = 'Show the source, where these changes are accepted (v)';
   }
 }
 
@@ -890,6 +928,9 @@ function actRendered(key, isGoingOn = false) {
   const change = renderedChange();
   if (!action || !change) {
     return;
+  }
+  if (change.placed?.elsewhere) {
+    return toast('This change is in another file of the spec: Open shows it there.');
   }
   if (!change.placed?.spans.length) {
     return toast('This change could not be placed in the source: v shows the source.');
@@ -1008,7 +1049,7 @@ function renderedTarget() {
     return onRight(blockLines(renderedView.block));
   }
   const placed = renderedChange()?.placed;
-  if (!placed) {
+  if (!placed || placed.elsewhere) {
     return null;
   }
   if (placed.right) {
@@ -1383,7 +1424,7 @@ async function showThread(thread) {
   // Its file comes into sight even when it is the one open, in a folder folded since.
   unfold(file.path);
   const line = thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined;
-  if (!state.isRendered || !isMarkdown(file)) {
+  if (!state.isRendered || !isRenderableFile(file)) {
     return show(thread.key, line);
   }
   // In the rendered doc: in place, where it shows the file in this view already.

@@ -157,6 +157,19 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   browser keeping it, until `v` again. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
+- An `.html` file of a ReSpec spec (under an `index.html` that holds a `respecConfig`) has **Rendered**
+  too, and shows the whole spec, at the file's first change. The page renders the view's two texts of
+  the spec's sources with ReSpec, as docdiff does, each in a hidden frame on `localhost`, another origin
+  than the page's, where the spec's scripts read nothing but the review's sources; the server keeps the
+  renders by their sources. ReSpec comes from w3.org: a first render needs the network and a few
+  seconds, the next a fraction of one. Before ReSpec runs, each start tag of the sources is marked
+  with its element's lines (`base/respec.py`), which places the spec's blocks in the source as
+  `sourcepos` places Markdown's, and the marks come out before the diff. A change of another file of
+  the spec says which ("In section/terms.html"), with **Open**, which shows that file rendered at the
+  change, to accept or revise it there. A definition list is one block, its changes going together.
+  Source changes that do not render are counted, with **Show source**, not **Accept them**: whether
+  taking them leaves the spec rendering as it does would take another render. ReSpec's own blocks (its
+  header, the references) have no lines, nor does a spec or an include in Markdown.
 - The diff compares lines, not how they end. A change of the line endings alone says so ("Only the
   line endings changed: LF → CRLF"), accepted or rejected whole; one beside other changes is named
   in the file bar. A line ending the page's editor and the server split differently (a lone CR)
@@ -587,6 +600,7 @@ reviews' addresses and its state.
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py` and the rest to `prose/docdiff.py`, each run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
 | `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next, and run in a session makes it the owner of a docdiff review that has none |
 | `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. docdiff builds its pages with it, and the review page's Rendered view shows a `.md` file with it |
+| `respec.py` | what a ReSpec spec's render needs on both pages: `RENDER`, the script its frame runs after the spec, `undated()`, and the marks that place the review page's rendered blocks in the source |
 | `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, docdiff puts it in each page it builds, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 
 ## Setup

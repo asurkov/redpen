@@ -35,9 +35,9 @@ change, whoever made it. The page names the session's agent, Claude or Codex, ov
 that has it (the path from the repository's top, or absolute; `:<line>` and a range's `-<line>` may be
 left out); a file of the tree with no change opens as it is. To show the user a change you speak of,
 `navigate` the Browser pane's tab to such a link: the page opens it without loading again, and takes
-the link off its address, so the same link opens it again later. Where the page shows Markdown
-rendered (**Rendered**, `v`), a link to a line of a Markdown file opens at the rendered change or block
-that holds the line; `v` there shows the source.
+the link off its address, so the same link opens it again later. Where the page shows Markdown or a
+ReSpec spec rendered (**Rendered**, `v`), a link to a line of such a file opens at the rendered change or
+block that holds the line; `v` there shows the source.
 
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:
