@@ -135,6 +135,18 @@ li.blk {
   border-radius: 2px;
 }
 
+/* The blocks the overview block opened is in: a bar in the margin, as docdiff marks what is new. */
+.outlined {
+  box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--changed);
+}
+
+li.outlined,
+td.outlined,
+th.outlined {
+  padding-left: 6px;
+  box-shadow: inset 3px 0 var(--changed);
+}
+
 /* The change n and p stepped to, or a click picked. */
 .current {
   outline: 2px solid var(--accent);

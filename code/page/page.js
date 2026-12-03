@@ -85,6 +85,9 @@ const state = {
   // drawn of.
   renderedReply: null,
   renderedDrawn: '',
+  // The overview's place opened last, a block or a change it leaves out ({key, side, start, end}): the
+  // rendered doc marks its blocks while the drawer is open.
+  outlined: null,
   // The files whose diff the editor gave up on, by key, view and signature; and those whose diff was
   // asked for all the same, by key.
   givenUpFiles: new Set(),
@@ -644,7 +647,7 @@ async function show(key, place) {
   state.isText = isShown;
   // A Markdown file shown as text can be read rendered too. Going to a line of it (a thread's, an
   // overview block's) shows its source, where lines are.
-  state.isRenderable = isShown && !file.isLink && /\.md$/i.test(file.path);
+  state.isRenderable = isShown && isMarkdown(file);
   if (typeof place === 'number' && state.isRendered) {
     keepRendered(false);
   }
@@ -711,13 +714,19 @@ async function show(key, place) {
       canSplice: DiffView.splits(left.text) && DiffView.splits(right.text),
       sides: { left: view.left, right: view.right },
       threads: state.threads.filter(thread => thread.key === key),
-      place,
+      // An overview's place ({outlined}) is its line in the source, where it has one there.
+      place: place?.outlined ? (place.outlined.side === 'disk' && place.outlined.start) || undefined : place,
       isDiffHidden: state.view === 'all' && !state.isAllDiffShown,
     });
   }
   if (isRenderedShown) {
     await drawRendered(key, view, place);
   }
+}
+
+// Whether a file can show rendered, its text being shown: Markdown, not a link.
+function isMarkdown(file) {
+  return !file.isLink && /\.md$/i.test(file.path);
 }
 
 // Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
@@ -738,7 +747,56 @@ async function drawRendered(key, view, place) {
   state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered };
   state.renderedDrawn = '';
   showRendered(true);
-  await renderedView.show(diff.html, place);
+  await renderedView.show(diff.html, place?.outlined ? undefined : place);
+  if (place?.outlined) {
+    const found = renderedIn(place.outlined);
+    if (found.length) {
+      renderedView.goTo(found[0]);
+    } else if (place.outlined.start != null) {
+      toast('Its lines read the same rendered: v shows them in the source.');
+    }
+    drawRenderedBar();
+  }
+}
+
+// The rendered changes in an overview's place ({side, start, end}): those whose lines meet its lines,
+// in the text of the view that has its side; by their places among the changes. The file as it was
+// (orig) is the left text in Pending too while nothing of it is accepted.
+function renderedIn(outlined) {
+  const view = views[state.view];
+  const file = state.files.find(candidate => candidate.key === state.key);
+  const isLeft = outlined.side === view.left || outlined.side === 'orig' && view.left === 'base' && !file?.accepted;
+  const lines = outlined.side === view.right ? 'right' : isLeft ? 'left' : null;
+  if (!lines || outlined.start == null || !state.rendered?.lines) {
+    return [];
+  }
+  const [start, end] = [outlined.start, outlined.end ?? outlined.start];
+  // A change of removed blocks alone has no new lines: where they were taken away, between two lines of
+  // the place, or right where a place of lines taken away says (after its start's line before).
+  const [after, before] = outlined.isRemoval ? [start - 1, start - 1] : [start, end - 1];
+  return renderedView.changes.flatMap((change, index) => {
+    const placed = state.rendered.lines[change.key];
+    const at = placed?.[lines];
+    const meets = at ? at[0] <= end && start <= at[1]
+      : lines === 'right' && placed?.spans.some(span => after <= span.rightStart && span.rightStart <= before);
+    return meets ? [index] : [];
+  });
+}
+
+// Opens an overview's place, a block or a change it leaves out, in its file: where Markdown shows
+// rendered, at the first rendered change in its lines, its blocks marked; else at its line in the source.
+function openOutlined(outlined) {
+  state.outlined = outlined;
+  const file = state.files.find(candidate => candidate.key === outlined.key);
+  if (!state.isRendered || !file || !isMarkdown(file)) {
+    return open({ key: outlined.key, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
+  }
+  return queued(async () => {
+    state.view = diskView(file);
+    drawViews();
+    unfold(file.path);
+    await show(file.key, { outlined });
+  });
 }
 
 function showRendered(isOn) {
@@ -773,6 +831,8 @@ function drawRenderedBar() {
   }
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
+  const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
+  renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
 }
 
@@ -2040,7 +2100,7 @@ function renderOverview() {
     for (const change of uncovered) {
       const row = list.appendChild(document.createElement('li'));
       button(row, change.isRemoval ? `${nameOf(change.path)}: lines taken away after ${change.start - 1}` : blockPlace(change),
-        () => open({ key: change.key, line: change.start || undefined }), 'where').title = change.path;
+        () => openOutlined({ ...change, side: 'disk' }), 'where').title = change.path;
     }
     parts.push(section);
   }
@@ -2217,7 +2277,7 @@ function openBlock(place) {
     row.classList.remove('current');
   }
   byId('outline').querySelectorAll('.item:not(.uncovered) li')[place]?.classList.add('current');
-  return open({ key: block.key, line: block.side === 'disk' && block.start ? block.start : undefined });
+  return openOutlined(block);
 }
 
 // Steps to the overview's next or previous block, round the ends.
@@ -2459,16 +2519,20 @@ async function main() {
     await asked('/unscope', {});
     await refreshAll();
   }));
+  // The rendered doc marks the overview's place opened last while the drawer is open.
+  const markOutlined = () => state.isRenderedShown && drawRenderedBar();
   byId('overviewButton').addEventListener('click', () => queued(async () => {
     byId('overview').hidden = !byId('overview').hidden;
     byId('overviewButton').classList.toggle('chosen', !byId('overview').hidden);
     if (!byId('overview').hidden) {
       await drawOverview();
     }
+    markOutlined();
   }));
   byId('overviewClose').addEventListener('click', () => {
     byId('overview').hidden = true;
     byId('overviewButton').classList.remove('chosen');
+    markOutlined();
   });
   byId('describeButton').addEventListener('click', describe);
   byId('previousBlock').addEventListener('click', () => stepBlock('previous'));

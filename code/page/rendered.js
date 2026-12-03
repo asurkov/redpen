@@ -88,6 +88,20 @@ export class RenderedView {
     }
   }
 
+  // Marks, in the margin, the doc's blocks that the changes at indices are in: an overview block's.
+  markOutlined(indices) {
+    this.frame.contentDocument?.querySelectorAll('.outlined').forEach(node => node.classList.remove('outlined'));
+    for (const index of indices) {
+      for (const mark of this.changes[index]?.marks || []) {
+        // A table's row by its first cell: one bar to a row.
+        const cell = mark.closest('td, th');
+        const block = cell ? cell.parentElement.firstElementChild
+          : mark.closest('.blk, li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt') || mark;
+        block.classList.add('outlined');
+      }
+    }
+  }
+
   // A click on a change picks it. A link in the doc to a place in it scrolls there; one to the web
   // opens apart from the page; any other (a file beside it, say) goes nowhere, as the frame shows no
   // other doc.

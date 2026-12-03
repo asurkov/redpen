@@ -142,8 +142,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
   rendered change: it is offered once that one is accepted). **Accept file**, **Reject file** and the
   file's **Revise** act as ever. Where the blocks cannot be placed in the source, the bar says so and
-  the actions wait for the source. The choice holds for every Markdown file, the browser keeping it,
-  until `v` again; going to a line (a thread, an overview block, a link) shows the source.
+  the actions wait for the source. An overview block, or a change it leaves out, opens there at the
+  first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
+  in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
+  rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
+  browser keeping it, until `v` again; going to a line (a thread, a link) shows the source.
 - The diff compares lines, not how they end. A change of the line endings alone says so ("Only the
   line endings changed: LF → CRLF"), accepted or rejected whole; one beside other changes is named
   in the file bar. A line ending the page's editor and the server split differently (a lone CR)
