@@ -31,15 +31,15 @@ def git(top, *args):
     return subprocess.run(['git', '-C', str(top), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def pr_run(head=HEAD):
-    """A repository with docs/a.md at a base and a head commit (head its text), and the run of a review of
-    it as a PR."""
+def pr_run(head=HEAD, base=BASE):
+    """A repository with docs/a.md at a base and a head commit (base and head their texts), and the run of a
+    review of it as a PR."""
     top = pathlib.Path(tempfile.mkdtemp(dir=home, prefix='repo-'))
     git(top, 'init', '-q')
     git(top, 'config', 'user.email', 'test@example.com')
     git(top, 'config', 'user.name', 'test')
     (top / 'docs').mkdir()
-    (top / 'docs/a.md').write_text(BASE)
+    (top / 'docs/a.md').write_text(base)
     git(top, 'add', '-A')
     git(top, 'commit', '-qm', 'base')
     base = git(top, 'rev-parse', 'HEAD')
@@ -125,28 +125,75 @@ class Renders(unittest.TestCase):
 
 
 class Since(unittest.TestCase):
+    """What is new since the last review, where main moved on after it and was merged into the PR."""
+
     def test_a_base_merged_into_the_head_after_the_last_review_brings_none_of_its_changes_into_since(self):
         # Reviewed at the PR's first commit; then main moves on, is merged into the PR, and the PR adds a word.
-        run = pr_run(BASE.replace('gamma', 'gamma omicron'))
-        top, reviewed = pathlib.Path(run['repo']), run['head']
-        git(top, 'checkout', '-q', run['base'])
-        (top / 'docs/a.md').write_text(BASE.replace('lambda', 'lambda sigma'))
-        git(top, 'commit', '-qam', 'main')
-        main = git(top, 'rev-parse', 'HEAD')
-        git(top, 'checkout', '-q', reviewed)
-        git(top, 'merge', '-q', '--no-edit', main)
-        (top / 'docs/a.md').write_text((top / 'docs/a.md').read_text().replace('theta', 'theta upsilon'))
-        git(top, 'commit', '-qam', 'head')
-        name = f'since-{top.name}'
-        subprocess.run([sys.executable, '-I', str(pathlib.Path(docdiff.__file__)), '--repo', str(top), '--base', main,
-                        '--head', git(top, 'rev-parse', 'HEAD'), '--reviewed-at', reviewed, '--name', name],
-                       check=True, capture_output=True)
-        page = (docdiff.HOME / name / 'index.html').read_text()
-        since = json.loads(re.search(r'<script type="application/json" class="html">(.*?)</script>', view(page, 'since'), re.S).group(1))
-        changed = ' '.join(t for _, t in re.findall(r'<(ins|del)\b[^>]*>(.*?)</\1>', since, re.S))
+        top, reviewed, main, _ = moved_on(BASE.replace('gamma', 'gamma omicron'), BASE.replace('lambda', 'lambda sigma'))
+        changed = since_changed(top, main, pushed(top, 'theta', 'theta upsilon'), reviewed)
         self.assertIn('upsilon', changed)
         self.assertNotIn('sigma', changed)
         self.assertNotIn('omicron', changed)
+
+    def test_a_last_review_that_conflicts_with_the_moved_base_counts_from_itself_as_before(self):
+        # Main rewords the line the reviewed commit did; the merge keeps both words.
+        top, reviewed, main, _ = moved_on(BASE.replace('gamma', 'gamma omicron'), BASE.replace('gamma', 'gamma sigma'),
+                                          BASE.replace('gamma', 'gamma omicron sigma'))
+        self.assertIsNone(docdiff.replayed(top, main, reviewed))
+        changed = since_changed(top, main, pushed(top, 'theta', 'theta upsilon'), reviewed)
+        self.assertIn('upsilon', changed)
+        self.assertIn('sigma', changed)
+
+    def test_a_round_on_a_moved_base_takes_none_of_its_changes_for_new(self):
+        # Reviewed at a commit that rewrote a paragraph, not accepted yet; main drops the paragraph after it and
+        # is merged in. Nothing of the PR's is new at the merge, so when the PR is pushed to again, the version
+        # last reviewed moves up to the merge.
+        base = '# Notes\n\nAlpha beta\n\nGamma delta\n\nEpsilon zeta\n\nEta theta\n'
+        top, reviewed, main, merged = moved_on(base.replace('Gamma delta', 'Kappa lambda'),
+                                               base.replace('Epsilon zeta\n\n', ''), base=base)
+        doc, out = 'docs/a.md', docdiff.HOME / f'round-{top.name}'
+        docdiff.reviewed_at(top, main, merged, out, [], reviewed)
+        old, new = docdiff.htmls(top, main, merged, doc, doc, out)[:2]
+        docdiff.save_copy(top, main, out, doc, old)
+        docdiff.see(top, merged, out, doc, new)
+        head = pushed(top, 'Eta theta', 'Eta theta iota')
+        old, new = docdiff.htmls(top, main, head, doc, doc, out)[:2]
+        docdiff.accepted_html(top, main, head, out, doc, doc, old, new)
+        self.assertEqual(docdiff.round_of(out, doc)['last']['id'], merged)
+
+
+def moved_on(pr, on_main, merged=None, base=BASE):
+    """A PR's repository: docs/a.md at base, then the PR's commit (pr its text), the version reviewed; then a
+    commit of main's on base (on_main) merged into the PR, the merge reading merged where the two conflict.
+    The repository, and the commits reviewed, of main and the merge."""
+    run = pr_run(pr, base)
+    top, reviewed = pathlib.Path(run['repo']), run['head']
+    git(top, 'checkout', '-q', run['base'])
+    (top / 'docs/a.md').write_text(on_main)
+    git(top, 'commit', '-qam', 'main')
+    main = git(top, 'rev-parse', 'HEAD')
+    git(top, 'checkout', '-q', reviewed)
+    if subprocess.run(['git', '-C', str(top), 'merge', '-q', '--no-edit', main], capture_output=True).returncode:
+        (top / 'docs/a.md').write_text(merged)
+        git(top, 'commit', '-qam', 'merge')
+    return top, reviewed, main, git(top, 'rev-parse', 'HEAD')
+
+
+def pushed(top, old, new):
+    """The PR's next commit, docs/a.md with old replaced by new."""
+    (top / 'docs/a.md').write_text((top / 'docs/a.md').read_text().replace(old, new))
+    git(top, 'commit', '-qam', 'push')
+    return git(top, 'rev-parse', 'HEAD')
+
+
+def since_changed(top, base, head, reviewed):
+    """The words the Since view marks as changed in the review of base..head last reviewed at reviewed."""
+    name = f'since-{top.name}'
+    subprocess.run([sys.executable, '-I', str(pathlib.Path(docdiff.__file__)), '--repo', str(top), '--base', base,
+                    '--head', head, '--reviewed-at', reviewed, '--name', name], check=True, capture_output=True)
+    page = (docdiff.HOME / name / 'index.html').read_text()
+    since = json.loads(re.search(r'<script type="application/json" class="html">(.*?)</script>', view(page, 'since'), re.S).group(1))
+    return ' '.join(t for _, t in re.findall(r'<(ins|del)\b[^>]*>(.*?)</\1>', since, re.S))
 
 
 class Suggestions(unittest.TestCase):
