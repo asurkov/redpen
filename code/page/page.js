@@ -1734,14 +1734,17 @@ function drawList() {
     const mark = made.appendChild(span(`mark${file.pending ? '' : ' done'}`, !file.pending ? '✓' : file.accepted ? '◐' : ''));
     mark.title = !file.pending ? 'Nothing pending' : file.accepted ? 'Accepted in part' : '';
     // A file moved within its folder: its old name, then its new one; moved to another folder: its
-    // name, and where it was in the tooltip.
+    // name, then ← its old folder (its old path, when its name changed too or it was at the top), and
+    // its whole old path in the tooltip.
     const isRenamed = file.movedFrom && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
     // A file deleted is struck through, one made is in the added lines' colour.
     made.append(span(`name${file.isGone ? ' gone' : file.isNew ? ' new' : ''}`, isRenamed ? `${nameOf(file.movedFrom)} → ${nameOf(file.path)}` : nameOf(file.path)));
     if (file.movedFrom) {
       made.title = `${made.title}\nMoved from ${file.movedFrom}`;
       if (!isRenamed) {
-        made.append(span('from', `from ${movedFromShown(file)}`));
+        const from = movedFromShown(file);
+        const folder = from.slice(0, from.lastIndexOf('/') + 1);
+        made.append(span('from', `← ${folder && nameOf(file.movedFrom) === nameOf(file.path) ? folder : from}`));
       }
     }
     made.append(span('spring', ''));
