@@ -71,8 +71,8 @@ the record is carried over to the new base commit then too (carried()), under th
 against HEAD keeps its base through commits made on top, and is carried over to HEAD once an amend or
 a rebase rewrote the branch (is_rewritten()).
 """
-import argparse, base64, datetime, difflib, functools, hashlib, importlib.util, json, os, pathlib, re, subprocess, sys
-import tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, os, pathlib, re, subprocess
+import sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 home = pathlib.Path.home()
 store = home / '.redpen/code'
@@ -2681,7 +2681,9 @@ def rendered(path, left, right):
     right}, each [first, last] from 1 or None, and spans, the parts of the source's changes it takes,
     as the page's actions name them (spliced()): what accepting it accepts. unrendered: the source's
     changes no rendered change takes (a paragraph wrapped anew, a comment, a link's reference), whole.
-    Both are None where the blocks cannot be placed in the source."""
+    blocks: each block of the right text, for the page to stand a thread on its lines at: [first, last,
+    its words, whether it shows unchanged in the doc], or None where pandoc places it nowhere. All three
+    are None where the blocks cannot be placed in the source."""
     if not path.lower().endswith(rendered_endings):
         raise Refusal(400, 'Only a Markdown file is shown rendered.')
     if left is None or right is None:
@@ -2694,16 +2696,17 @@ def rendered(path, left, right):
     try:
         raws = [diff.render(text.encode()) if text else '' for text in (left, right)]
         page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), image) for raw in raws), 'r')
-        return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces)}
+        return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces, page)}
     except FileNotFoundError:
         raise Refusal(500, 'pandoc is not installed: brew install pandoc')
     except SystemExit as e:
         raise Refusal(500, str(e))
 
 
-def placed_in_source(diff, texts, raws, pieces):
+def placed_in_source(diff, texts, raws, pieces, page):
     """Where the rendered changes of block_diff()'s pieces lie in the two source texts (raws, their
-    renders), and the source's changes none of them takes: rendered()'s lines and unrendered."""
+    renders; page, the diff shown), the source's changes none of them takes, and where the right text's
+    blocks lie: rendered()'s lines, unrendered and blocks."""
     blocks = [block_lines(diff, text, raw) for text, raw in zip(texts, raws)]
     # Each piece is of an old block, a new block or both, in both texts' order.
     sides, counted = [], [0, 0]
@@ -2712,7 +2715,7 @@ def placed_in_source(diff, texts, raws, pieces):
         sides.append([counted[n] if had[n] else None for n in (0, 1)])
         counted = [counted[n] + had[n] for n in (0, 1)]
     if None in blocks or counted != [len(blocks[0]), len(blocks[1])]:
-        return {'lines': None, 'unrendered': None}
+        return {'lines': None, 'unrendered': None, 'blocks': None}
     ops = changes_between(*(text.split('\n') for text in texts))
     found, taken = {}, set()
     for places, (_, _, parts) in zip(sides, pieces):
@@ -2733,7 +2736,21 @@ def placed_in_source(diff, texts, raws, pieces):
     # can be in a change of the source a rendered change takes, and its other half is not, till that one is.
     if unrendered and diff.block_diff(raws[0], diff.render(spliced(texts[0].encode(), texts[1].encode(), unrendered, False)), 'u')[1]:
         unrendered = []
-    return {'lines': lines, 'unrendered': unrendered}
+    # A block shows unchanged where no change of it is marked in the doc: a link's target alone changed
+    # is none.
+    marked, still = set(re.findall(r'data-k="(\w+)"', page)), [False] * len(blocks[1])
+    for places, (_, _, parts) in zip(sides, pieces):
+        if places[1] is not None:
+            still[places[1]] = not any(key in marked for key, _, _ in parts)
+    shown = [[*place, block_words(diff, block), still[n]] if place else None
+             for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]
+    return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
+
+
+def block_words(diff, block):
+    """A block's words as the page reads them in the doc (words() in page/rendered.js): its text as a
+    browser has it, comments and tags left out, entities read."""
+    return ' '.join(re.findall(r'\w+', html.unescape(re.sub(r'<[^>]*>', '', diff.COMMENT.sub('', block)))))
 
 
 def block_lines(diff, text, page):

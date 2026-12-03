@@ -947,6 +947,16 @@ class Rendered(unittest.TestCase):
         diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
         self.assertEqual([placed['right'] for placed in diff['lines'].values()], [[5, 5]])
 
+    def test_each_block_of_the_new_text_has_its_lines_words_and_whether_it_shows_unchanged(self):
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha, see [this](http://x).\n\n- one\n- two\n\nGamma &amp; delta.\n'})
+        git(self.top, 'commit', '-qam', 'notes')
+        # A link's target alone changed shows no change in the doc.
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha, see [this](http://y).\n\n- one\n- two more\n\nGamma &amp; delta.\n'})
+        rv = reviewed(self.top)
+        diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
+        self.assertEqual(diff['blocks'], [[1, 1, 'Notes', True], [3, 3, 'Alpha see this', True], [5, 5, 'one', True],
+                                          [6, 6, 'two more', False], [8, 8, 'Gamma delta', True]])
+
     def test_its_relative_images_are_the_work_tree_s_and_no_other_file_is_read(self):
         (self.top / 'docs/pic.png').write_bytes(b'\x89PNG\r\n\x1a\n' + bytes(16))
         (self.top / 'docs/notes.txt').write_text('not an image')

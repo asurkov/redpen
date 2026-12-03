@@ -77,8 +77,8 @@ const state = {
   isRenderable: false,
   isRenderedShown: false,
   // The open file rendered, as the server placed it in the source: its key, where each rendered change's
-  // lines are and what accepting it takes ({key: {left, right, spans}}), and the source's changes that do
-  // not render; null where none is shown.
+  // lines are and what accepting it takes ({key: {left, right, spans}}), the source's changes that do
+  // not render, and where the right text's blocks are (see threadSpots()); null where none is shown.
   rendered: null,
   // The comment or reply being written under the rendered doc: its target (the lines of a change, or
   // the file) or the thread it replies in, and the text so far; and what the threads under it were
@@ -714,8 +714,8 @@ async function show(key, place) {
       canSplice: DiffView.splits(left.text) && DiffView.splits(right.text),
       sides: { left: view.left, right: view.right },
       threads: state.threads.filter(thread => thread.key === key),
-      // An overview's place ({outlined}) is its line in the source, where it has one there.
-      place: place?.outlined ? (place.outlined.side === 'disk' && place.outlined.start) || undefined : place,
+      // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any.
+      place: place && typeof place === 'object' ? place.line : place,
       isDiffHidden: state.view === 'all' && !state.isAllDiffShown,
     });
   }
@@ -744,11 +744,13 @@ async function drawRendered(key, view, place) {
   if (state.rendered?.key !== key) {
     state.renderedReply = null;
   }
-  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered };
+  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered, blocks: diff.blocks };
   state.renderedDrawn = '';
   showRendered(true);
-  await renderedView.show(diff.html, place?.outlined ? undefined : place);
-  if (place?.outlined) {
+  await renderedView.show(diff.html, place && typeof place === 'object' ? undefined : place);
+  if (place?.thread) {
+    focusThread(place.thread);
+  } else if (place?.outlined) {
     const found = renderedIn(place.outlined);
     if (found.length) {
       renderedView.goTo(found[0]);
@@ -795,7 +797,7 @@ function openOutlined(outlined) {
     state.view = diskView(file);
     drawViews();
     unfold(file.path);
-    await show(file.key, { outlined });
+    await show(file.key, { outlined, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   });
 }
 
@@ -831,6 +833,12 @@ function drawRenderedBar() {
   }
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
+  const spots = threadSpots();
+  renderedView.markThreadedBlocks([...spots.keys()]);
+  // A block whose threads were all resolved is current no more.
+  if (renderedView.block && !spots.has(renderedView.block)) {
+    renderedView.pick(-1);
+  }
   const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
   renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
@@ -899,6 +907,49 @@ function renderedThreads(change) {
     : thread.isFile));
 }
 
+// Where the threads on lines that show unchanged stand in the doc: at the block of the right text their
+// lines are in, found in the frame by its words, the nth of those shown unchanged that read alike (the
+// server gives each block's lines and words); {block: threads}. Of a thread on a change, its change's.
+function threadSpots() {
+  const view = views[state.view];
+  const blocks = state.rendered?.blocks;
+  const spots = new Map();
+  if (!blocks) {
+    return spots;
+  }
+  const onChanges = new Set(renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })));
+  for (const thread of state.threads) {
+    if (thread.key !== state.key || thread.isFile || thread.side !== view.right || onChanges.has(thread)) {
+      continue;
+    }
+    const at = blocks.findIndex(block => block?.[3] && block[0] <= thread.end && thread.start <= block[1]);
+    if (at < 0) {
+      continue;
+    }
+    const nth = blocks.slice(0, at).filter(block => block?.[3] && block[2] === blocks[at][2]).length;
+    const block = renderedView.reading(blocks[at][2], nth);
+    if (block) {
+      spots.set(block, [...(spots.get(block) || []), thread]);
+    }
+  }
+  return spots;
+}
+
+// Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are
+// in; one on the whole file shows with none current.
+function focusThread(thread) {
+  if (thread.isFile) {
+    return renderedView.pick(-1);
+  }
+  const index = renderedView.changes.findIndex(change => renderedThreads({ ...change, placed: state.rendered?.lines?.[change.key] })
+    .some(other => other.id === thread.id));
+  if (index >= 0) {
+    return renderedView.goTo(index);
+  }
+  const block = [...threadSpots()].find(([, threads]) => threads.some(other => other.id === thread.id))?.[0];
+  return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');
+}
+
 // What a comment on the current rendered change is on: the lines of the source it comes from, in the
 // text shown on the right, or for removed blocks alone, in the left one, at the line they followed.
 function renderedTarget() {
@@ -928,9 +979,9 @@ function openRenderedBox(target = renderedTarget()) {
 // being written there. A poll that found nothing new leaves them alone, and what is typed with them.
 function drawRenderedThreads(isForced = false) {
   const change = renderedChange();
-  const threads = renderedThreads(change);
+  const threads = renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
   const writing = state.renderedReply;
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent]);
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }
@@ -1246,6 +1297,7 @@ async function showThread(thread) {
   if (!file) {
     return toast('The page no longer lists the file of that thread.');
   }
+  const shownView = state.view;
   const isShown = side => side === views[state.view].right && file[state.view];
   if (!isShown(thread.side) && !isShown(thread.anchorSide)) {
     // A thread on removed lines stands in the text they were removed from.
@@ -1256,7 +1308,15 @@ async function showThread(thread) {
   const right = views[state.view].right;
   // Its file comes into sight even when it is the one open, in a folder folded since.
   unfold(file.path);
-  await show(thread.key, thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined);
+  const line = thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined;
+  if (!state.isRendered || !isMarkdown(file)) {
+    return show(thread.key, line);
+  }
+  // In the rendered doc: in place, where it shows the file in this view already.
+  if (state.isRenderedShown && state.key === thread.key && state.view === shownView) {
+    return focusThread(thread);
+  }
+  await show(thread.key, { thread, line });
 }
 
 // Opens the folders the file at path is in that were folded by hand.

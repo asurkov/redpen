@@ -136,7 +136,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   and the bar says so ("with 1 more"); a removed block takes its old lines alone. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
-  is the current one, and in the source at its lines; a change with a thread is outlined. What changed
+  is the current one, and in the source at its lines; a change with a thread is outlined. A thread on
+  lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
+  found in the doc by its words (the nth of the unchanged blocks that read alike); a click on it shows
+  its threads under the doc. `t` and `Shift+t` step through the threads there, on changes and blocks
+  alike. What changed
   in the source and renders the same (a paragraph wrapped anew, a list renumbered, a comment, a link's
   target) is "N source changes that do not render", with **Accept them**, offered while taking them
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
@@ -146,7 +150,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
   in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
   rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
-  browser keeping it, until `v` again; going to a line (a thread, a link) shows the source.
+  browser keeping it, until `v` again; going to a line (a link into the page, the change an answer
+  links to) shows the source.
 - The diff compares lines, not how they end. A change of the line endings alone says so ("Only the
   line endings changed: LF → CRLF"), accepted or rejected whole; one beside other changes is named
   in the file bar. A line ending the page's editor and the server split differently (a lone CR)

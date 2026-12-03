@@ -4,7 +4,8 @@
 // the source it comes from: the page's bar over the frame has its buttons.
 export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
-  // frame takes once clicked in; picked(), when another change becomes the current one.
+  // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
+  // the current one.
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
@@ -12,6 +13,12 @@ export class RenderedView {
     // doc's order.
     this.changes = [];
     this.current = -1;
+    // The doc's blocks shown unchanged that have a thread, and the one of them current, if any: a
+    // change and such a block are never current both.
+    this.threadedBlocks = [];
+    this.block = null;
+    // The doc's blocks shown unchanged, each with its words (see reading()), once read.
+    this.stillBlocks = null;
   }
 
   // Shows the server's diff, a page's HTML: at the first change, at the last one ('last'), or where it
@@ -37,6 +44,9 @@ export class RenderedView {
     }
     this.changes = [...groups.values()].map(marks => ({ key: marks[0].dataset.k, marks }));
     this.current = -1;
+    this.threadedBlocks = [];
+    this.block = null;
+    this.stillBlocks = null;
     if (was) {
       this.frame.contentWindow.scrollTo(0, was.top);
       const kept = this.changes.findIndex(change => change.key === was.key);
@@ -76,9 +86,43 @@ export class RenderedView {
 
   pick(index) {
     this.changes[this.current]?.marks.forEach(mark => mark.classList.remove('current'));
+    this.block?.classList.remove('current');
+    this.block = null;
     this.current = index;
     this.changes[index]?.marks.forEach(mark => mark.classList.add('current'));
     this.handlers.picked();
+  }
+
+  // Makes a block shown unchanged the current one, for its threads, and brings it into view unless it
+  // is in view already.
+  pickBlock(block) {
+    this.pick(-1);
+    this.block = block;
+    block.classList.add('current');
+    const box = block.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight) {
+      block.scrollIntoView({ block: 'center' });
+    }
+    this.handlers.picked();
+  }
+
+  // The nth of the doc's blocks shown unchanged whose words are these: as the diff lays them out, its
+  // top-level blocks, a list's items each one; none in a change.
+  reading(text, nth) {
+    if (!this.stillBlocks) {
+      const items = [...this.frame.contentDocument.querySelector('main').children]
+        .flatMap(child => (/^(UL|OL)$/.test(child.tagName) ? [...child.children] : [child]));
+      this.stillBlocks = items.filter(item => !item.matches('[data-g]') && !item.querySelector('[data-g]'))
+        .map(block => ({ block, text: words(block) }));
+    }
+    return this.stillBlocks.filter(still => still.text === text)[nth]?.block || null;
+  }
+
+  // Marks the blocks shown unchanged that have a thread.
+  markThreadedBlocks(blocks) {
+    this.threadedBlocks.forEach(block => block.classList.remove('threaded'));
+    this.threadedBlocks = blocks;
+    blocks.forEach(block => block.classList.add('threaded'));
   }
 
   // Marks the changes that have a thread, by their keys.
@@ -102,13 +146,16 @@ export class RenderedView {
     }
   }
 
-  // A click on a change picks it. A link in the doc to a place in it scrolls there; one to the web
-  // opens apart from the page; any other (a file beside it, say) goes nowhere, as the frame shows no
-  // other doc.
+  // A click on a change picks it, and one on a block shown unchanged with a thread picks that. A link in
+  // the doc to a place in it scrolls there; one to the web opens apart from the page; any other (a file
+  // beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
     const mark = event.target.closest('[data-g]');
+    const block = this.threadedBlocks.find(threaded => threaded.contains(event.target));
     if (mark) {
       this.pick(this.changes.findIndex(change => change.marks.includes(mark)));
+    } else if (block && block !== this.block) {
+      this.pickBlock(block);
     }
     const link = event.target.closest('a[href]');
     if (!link) {
@@ -122,4 +169,10 @@ export class RenderedView {
       window.open(href, '_blank', 'noopener');
     }
   }
+}
+
+// An element's words as the server reads them from its HTML (block_words() in review.py): letters,
+// digits and _, in runs.
+function words(element) {
+  return (element.textContent.match(/[\p{L}\p{N}_]+/gu) || []).join(' ');
 }
