@@ -1413,6 +1413,20 @@ def review_get(h, out, lock):
     send(h, 200, data, mime)
 
 
+def revisited(out, req):
+    """A revisit the page sends, kept in revisit.jsonl through redpen's channel (../base/channel.py), and
+    what the page is told: whether a command waits for it (watched), and else when it reaches the review's
+    owner, the session that ran it (delivery: 'now', 'turn' or 'message', as the channel says), marked for
+    its mod; with no owner (docdiff run outside a session), the page copies it for the user to paste."""
+    channel, log = shared('channel'), out / 'revisit.jsonl'
+    owner = json.loads((out / '.run.json').read_text()).get('owner')
+    owner = owner if channel.session_record(owner) else None
+    _, watcher = channel.asked(log, req, unwatched=None if owner else 'clipboard')
+    if owner and not watcher:
+        channel.mark_unwatched(owner)
+    return {'watched': bool(watcher), 'delivery': channel.delivery(log, owner) if owner and not watcher else None}
+
+
 def review_post(h, out, lock):
     """The page's POSTs in a review: /accept and /unaccept move a change into or out of the accepted copy
     and rebuild the page; /reviewed-at makes a version the one last reviewed (see last_picker()) and rebuilds
@@ -1449,9 +1463,7 @@ def review_post(h, out, lock):
             rebuild(out)
             reply = {}
         elif h.path == '/revisit':
-            # Through redpen's channel (../base/channel.py), which knows who hands it to Claude.
-            _, watcher = shared('channel').asked(out / 'revisit.jsonl', req, unwatched='clipboard')
-            reply = {'watched': bool(watcher)}
+            reply = revisited(out, req)
         elif h.path == '/commit':
             try:
                 data, code = commit_accepted(out, req).encode(), 200
@@ -1588,8 +1600,11 @@ def main():
         HOME.mkdir(parents=True, exist_ok=True)
         link.symlink_to(out.resolve())
     # The server rebuilds from this after an accept; plugins read their arguments from it.
+    # The session that ran it last, its owner: the page's revisits reach it as the code page's comments reach
+    # theirs, by its prompt hook and its mod (see ../base/channel.py), where no command waits for them.
+    owner = os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID') or before.get('owner')
     run = {**{k: v for k, v in vars(a).items() if k != 'reviewed_at'}, 'project': project, 'link': part,
-           'name': name, 'repo': str(repo), 'out': str(out.resolve())}
+           'name': name, 'repo': str(repo), 'out': str(out.resolve()), 'owner': owner}
     (out / '.run.json').write_text(json.dumps(run))
     if a.reviewed_at:
         reviewed_at(repo, a.base, a.head, out, a.paths, a.reviewed_at)
