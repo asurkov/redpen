@@ -633,7 +633,7 @@ rework and accepts it, as Accept does (↶ Undo brings yours back), so the comme
 posted; with more than one waiting it copies none ("accept one first"). For a ```` ```suggestion ```` on
 a range, Copy's tooltip and its "copied" say to select those lines on GitHub (drag over the line numbers,
 or shift-click): the + on one line makes a one-line comment, whose suggestion would replace that line
-alone. **Delete** only ever
+alone, and the place's link only outlines the lines there, its + on the first one alone. **Delete** only ever
 removes something of yours; a draft of Claude's has **Dismiss**. The editor's box is as tall as the
 comment, up to near half the window. Then threads from elsewhere, then
 questions, the resolved ones last. A card that holds several shows
