@@ -1643,7 +1643,14 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
     # The filter: which changes n and p step through, and the status counts; ● new narrows it to the new ones.
     filters = [('all', 'All'), ('todo', 'To review'), ('done', words['Accepted'])]
     filt = ''.join(f'<button data-f="{f}" aria-pressed="false">{label}</button>' for f, label in filters)
+    # The page runs its own script alone. A doc's raw HTML stays in its render (an <img onerror>, a <script>,
+    # a javascript: link), and would run as this page, whose origin the server takes POSTs from, docdiff's
+    # and the code review's; the policy allows only the script whose hash it names, here or put in later.
+    # Nor does a doc's <form> post when clicked: the server reads any POST's body as JSON, and the page has none.
+    script = SCRIPT + ''.join(getattr(m, 'SCRIPT', '') for m in PLUGINS)
+    allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'">
 <title>{html.escape(title)}</title><style>{STYLE}{"".join(getattr(m, 'STYLE', '') for m in PLUGINS)}</style></head><body class="show-diff" data-view="diff" data-repo="{html.escape(str(repo))}" data-build="{build_id}">
 <div class="what"><b>{shown}</b>{sides}</div>
 {timeline(its, last, gone) if named else ""}<div class="files">{files}</div>
@@ -1658,7 +1665,7 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
 <div id="pop" hidden><button id="pa">✓</button><button id="pr" title="{words['revisit_key']}">✎</button><button id="psn" hidden></button></div>
 <div id="since" class="ui" hidden></div>
 <script type="application/json" id="words">{json.dumps(words, ensure_ascii=False)}</script>
-<script>{SCRIPT}{"".join(getattr(m, 'SCRIPT', '') for m in PLUGINS)}</script></body></html>''', len(sections), counts, per
+<script>{script}</script></body></html>''', len(sections), counts, per
 
 
 def compared(run):

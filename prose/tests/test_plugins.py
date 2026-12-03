@@ -242,6 +242,23 @@ class Marks(unittest.TestCase):
         self.assertNotIn('class="rvb', block(new, 'Let knob'))
 
 
+@unittest.skipUnless(CHROME, 'no Chrome to draw the page with')
+class Scripts(unittest.TestCase):
+    page = Marks.page
+
+    def test_a_docs_raw_html_runs_no_script_on_the_page(self):
+        # A PR's doc whose raw HTML has a handler: run as the page, it could post to the server.
+        run = pr_run(HEAD + '\nA picture: <img src="x" onerror="document.body.dataset.ran=1">\n')
+        dom = self.page(run, [], [])
+        self.assertIn('onerror=', view(dom, 'diff'))
+        body = re.search(r'<body[^>]*>', dom).group(0)
+        self.assertNotIn('data-ran', body)
+        # The page's own script runs: review.py's settles the page.
+        self.assertIn('rv-settled', body)
+        # A doc's form posts nowhere when clicked (headless Chrome clicks nothing, so the policy's word for it).
+        self.assertRegex(dom, r'<meta http-equiv="Content-Security-Policy" content="[^"]*form-action \'none\'')
+
+
 def view(dom, v):
     """One view of the page's doc, its markup."""
     i = dom.index(f'<div class="v v-{v}"')
