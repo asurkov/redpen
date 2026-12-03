@@ -689,6 +689,15 @@ class CommentDelivery(unittest.TestCase):
         self.assertEqual(self.counted(), 0)
         self.assertEqual({entry['state'] for thread in self.rv.threads() for entry in thread['entries']}, {'taken'})
 
+    def test_a_comment_keeps_which_copy_of_its_quote_it_is_on(self):
+        made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': 2, 'text': 'Why?'})
+        self.assertEqual(made['nth'], 2)
+        self.assertEqual([thread['nth'] for thread in self.rv.threads()], [2])
+        # What is no count of copies is not kept.
+        for nth in (-1, True, '2'):
+            made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': nth, 'text': 'And?'})
+            self.assertNotIn('nth', made)
+
     def test_a_comment_the_waiting_command_takes_is_not_marked(self):
         review.shared('channel').beat(self.rv.sent)
         self.comment('Why?')

@@ -1236,6 +1236,10 @@ class Review:
             'quote': str(body.get('quote') or '')[:4000],
             'text': text.strip()[:4000],
         }
+        # Which copy of its quote's first line in its text the comment is on, so the page finds its lines
+        # again among copies of that text once the text has moved.
+        if isinstance(body.get('nth'), int) and not isinstance(body['nth'], bool) and body['nth'] >= 0:
+            comment['nth'] = body['nth']
         # A comment on removed lines: the line of the text shown that they stood after, and that text.
         if isinstance(body.get('anchor'), int) and body.get('anchorSide') in sides:
             comment.update(anchor=body['anchor'], anchorSide=body['anchorSide'])
@@ -1354,7 +1358,7 @@ class Review:
         for comment in said:
             first = comment.get('thread') if comment.get('thread') in threads else comment.get('id')
             firsts[comment.get('id')] = first
-            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
             thread = threads.setdefault(first, {**where, 'id': first, 'entries': []})
             thread['entries'].append({'id': comment.get('id'), 'by': 'user', 'time': comment.get('time'),
                                       'text': comment.get('text'), 'state': comment['state']})

@@ -175,7 +175,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   comment box both are the box's own.
 - A comment (select text → Revise, Revise under a change, or Revise in the file bar for the
   whole file, whose thread stands above its first line) stays under its lines as a thread,
-  which says whether it is sent and whether Claude has it, and shows Claude's answer under it. The
+  which says whether it is sent and whether Claude has it, and shows Claude's answer under it. Where
+  the text moved since, the thread goes with it: to the copy of its quote's first line it was made on
+  (a comment keeps which, `nth`), so a thread on one of two identical paragraphs stays on its own once
+  lines are added above them; where that copy is gone, to its own lines if they still read the quote,
+  else the nearest that do, in the source and the Rendered view alike. The
   page names the session's agent, Claude or Codex (session.json's `agent`; a git review, that of the
   session its comments reach), in these words and over its answers; buttons are verbs alone. The
   page's own words around a comment (its box's heading and the note on where it goes), and a change's

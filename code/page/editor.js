@@ -71,6 +71,42 @@ export function spansWithin(change, start, end) {
   };
 }
 
+// A quote's first line that is not blank, trimmed: what a thread's lines are found by again.
+const firstQuoted = quote => (quote || '').split('\n').find(line => line.trim())?.trim();
+
+// Which of a text's lines that read a quote's first line the line start is, counted from 0: a comment
+// keeps it (nth), so that where the text moved its thread is found again among copies of that text.
+// lineAt(n) is the text's line n, from 1; undefined for a quote with no such line.
+export function occurrenceOf(quote, start, lineAt) {
+  const quoted = firstQuoted(quote);
+  if (!quoted) {
+    return undefined;
+  }
+  let nth = 0;
+  for (let line = 1; line < start; line++) {
+    nth += lineAt(line).includes(quoted);
+  }
+  return nth;
+}
+
+// A thread's lines in its text as it reads now, of count lines ({start, end}): where it was made, if the
+// copy of its quote it was made on (nth) still stands there; else that copy, wherever it went; else its
+// own lines while they read the quote; else the nearest that does, the one above where two are as near;
+// else its own lines.
+export function placed(thread, lineAt, count) {
+  const quoted = firstQuoted(thread.quote);
+  const reads = [];
+  for (let line = 1; quoted && line <= count; line++) {
+    if (lineAt(line).includes(quoted)) {
+      reads.push(line);
+    }
+  }
+  const nearest = reads.reduce((best, line) => (Math.abs(line - thread.start) < Math.abs(best - thread.start) ? line : best), reads[0]);
+  const line = !reads.length ? thread.start
+    : reads[thread.nth] ?? (reads.includes(thread.start) ? thread.start : nearest);
+  return { start: line, end: thread.end + line - thread.start };
+}
+
 export class DiffView {
   // handlers: act(action, spans) for a change's button, or with a list of spans for the selected
   // lines, comment({side, start, end, quote, text}),
@@ -463,15 +499,8 @@ export class DiffView {
     if (!(thread.start >= 1)) {
       return null;
     }
-    const quoted = (thread.quote || '').split('\n').find(line => line.trim())?.trim();
-    const has = line => line >= 1 && line <= count && model.getLineContent(line).includes(quoted);
-    let moved = 0;
-    if (quoted && !has(thread.start)) {
-      for (let far = 1; far < count && !moved; far++) {
-        moved = has(thread.start - far) ? -far : has(thread.start + far) ? far : 0;
-      }
-    }
-    return { start: within(thread.start + moved), end: within(thread.end + moved) };
+    const { start, end } = placed(thread, line => model.getLineContent(line), count);
+    return { start: within(start), end: within(end) };
   }
 
   // A thread's zone: what was said, the oldest first, then Reply and Resolve.
@@ -716,11 +745,14 @@ export class DiffView {
     foot.append(goesWords(this.agent, this.delivery), spring());
     const send = () => {
       if (input.value.trim()) {
+        // Removed lines are counted in the text they were removed from.
+        const model = target.isRemoved ? this.editor.getOriginalEditor().getModel() : this.shown.getModel();
         this.handlers.comment({
           side: target.side,
           start: target.start,
           end: target.end,
           quote: target.quote,
+          nth: occurrenceOf(target.quote, target.start, line => model.getLineContent(line)),
           text: input.value,
           // Removed lines are not in the text shown: the comment stands at the line they followed.
           ...(target.isRemoved ? { anchor: target.anchor, anchorSide: this.sides.right } : {}),
