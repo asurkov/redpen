@@ -39,7 +39,14 @@ copy, before it counts as done.
 - Other sessions edit this tree at the same time, so `git status` mixes their uncommitted work with
   yours. Before calling a change yours, run `git log -3` and diff against that HEAD. Stage only your files,
   or your hunks (`git apply --cached` of your patch) where a file holds another session's edits too;
-  never revert, stash or check out theirs.
+  never revert, stash or check out theirs. Pick hunks from a diff with context (plain `git diff`): with
+  `-U0` and `git apply --unidiff-zero`, an added block lands on the wrong line once a hunk before it is
+  left out.
+- Commit from the shared index only behind a check in the same command, so that a commit another session
+  made meanwhile is not undone by yours:
+  `[ "$(git rev-parse HEAD)" = <the HEAD you checked> ] && [ "$(git diff --cached --name-only)" = "<your paths>" ] && git commit -m …`.
+  Never commit through a temporary index (`GIT_INDEX_FILE`): the shared index keeps the files as they
+  were, and the next plain commit from it reverts yours.
 - A change done and verified is committed to `main` and pushed without asking; the reply names its hash
   and subject. Amend, rebase, reset, revert, force-push, branch and tag still ask first.
 - The subject is the message: `<part>: ` (`code`, `prose`, `base`, `codex`), then what now behaves
