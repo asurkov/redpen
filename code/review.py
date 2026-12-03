@@ -1242,6 +1242,11 @@ class Review:
         # again among copies of that text once the text has moved.
         if isinstance(body.get('nth'), int) and not isinstance(body['nth'], bool) and body['nth'] >= 0:
             comment['nth'] = body['nth']
+        # And the text's nearest lines that are not blank above and below its lines, which tell that copy
+        # from one added since.
+        for name in ('before', 'after'):
+            if isinstance(body.get(name), str):
+                comment[name] = body[name][:400]
         # A comment on removed lines: the line of the text shown that they stood after, and that text.
         if isinstance(body.get('anchor'), int) and body.get('anchorSide') in sides:
             comment.update(anchor=body['anchor'], anchorSide=body['anchorSide'])
@@ -1360,7 +1365,7 @@ class Review:
         for comment in said:
             first = comment.get('thread') if comment.get('thread') in threads else comment.get('id')
             firsts[comment.get('id')] = first
-            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after', 'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
             thread = threads.setdefault(first, {**where, 'id': first, 'entries': []})
             thread['entries'].append({'id': comment.get('id'), 'by': 'user', 'time': comment.get('time'),
                                       'text': comment.get('text'), 'state': comment['state']})

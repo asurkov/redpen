@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, goesWords, loaded, marked, occurrenceOf, placed } from './editor.js';
+import { DiffView, awaitedWords, button, goesWords, copyOf, loaded, marked, placed } from './editor.js';
 import { RenderedView } from './rendered.js';
 
 const session = location.pathname.split('/').at(-2);
@@ -994,12 +994,12 @@ function threadLines(thread) {
 function renderedTarget() {
   const view = views[state.view];
   const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
-  // Which copy of its quote it is on (occurrenceOf() in editor.js), as a comment made in the source says.
-  const nth = (name, lines) => {
+  // Which copy of its quote it is on (copyOf() in editor.js), as a comment made in the source says.
+  const copy = (name, lines) => {
     const text = (state.opened.texts[name].text || '').split('\n');
-    return occurrenceOf(quote(name, lines), lines[0], line => text[line - 1] ?? '');
+    return copyOf(quote(name, lines), lines[0], lines[1], line => text[line - 1] ?? '', text.length);
   };
-  const onRight = lines => lines && { side: view.right, start: lines[0], end: lines[1], quote: quote(view.right, lines), nth: nth(view.right, lines) };
+  const onRight = lines => lines && { side: view.right, start: lines[0], end: lines[1], quote: quote(view.right, lines), ...copy(view.right, lines) };
   const selected = renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
     return onRight([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
@@ -1016,7 +1016,7 @@ function renderedTarget() {
   }
   const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
   return { side: view.left, start: placed.left[0], end: placed.left[1], quote: quote(view.left, placed.left),
-    nth: nth(view.left, placed.left), anchor, anchorSide: view.right };
+    ...copy(view.left, placed.left), anchor, anchorSide: view.right };
 }
 
 // A block of the doc's lines in the right text: of one shown unchanged, as the server placed it

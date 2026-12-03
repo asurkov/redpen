@@ -693,6 +693,11 @@ class CommentDelivery(unittest.TestCase):
         made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': 2, 'text': 'Why?'})
         self.assertEqual(made['nth'], 2)
         self.assertEqual([thread['nth'] for thread in self.rv.threads()], [2])
+        # And the lines around it, which tell that copy from one added since.
+        made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': 0,
+                                'before': '', 'after': 'Omega.', 'text': 'Here?'})
+        self.assertEqual((made['before'], made['after']), ('', 'Omega.'))
+        self.assertIn(('', 'Omega.'), [(thread.get('before'), thread.get('after')) for thread in self.rv.threads()])
         # What is no count of copies is not kept.
         for nth in (-1, True, '2'):
             made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': nth, 'text': 'And?'})
