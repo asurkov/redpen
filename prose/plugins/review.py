@@ -46,6 +46,8 @@ lock = threading.Lock()
 rendered = {}
 # Suggestions as their docs read with them (see suggestion()), by what they are of.
 suggestions = {}
+# A .jsonl file's records, and the time, as redpen's channel reads and writes its logs.
+records, now = docdiff.shared('channel').records, docdiff.now
 
 STYLE = '''
 .rvb{display:inline-block;margin-left:3px;padding:0 5px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--muted);font:400 11px/15px -apple-system,BlinkMacSystemFont,sans-serif;vertical-align:2px;cursor:pointer;user-select:none;-webkit-user-select:none}
@@ -1364,19 +1366,6 @@ def save(out, doc):
     f.with_suffix('.tmp').replace(f)
 
 
-def records(path):
-    """A .jsonl file's records; a line that does not parse is skipped."""
-    out = []
-    for line in path.read_text().splitlines() if path.exists() else []:
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(r, dict):
-            out.append(r)
-    return out
-
-
 def drafts(text):
     """An answer's drafted comments: its blockquotes, as Markdown without the quote marks."""
     out, inside = [], False
@@ -1401,7 +1390,3 @@ def markdown(text):
         rendered[text] = (re.sub(r'\shref="\s*javascript:[^"]*"', '', r.stdout, flags=re.I) if not r.returncode
                           else f'<pre>{html.escape(text)}</pre>')
     return rendered[text]
-
-
-def now():
-    return time.strftime('%Y-%m-%dT%H:%M:%S')

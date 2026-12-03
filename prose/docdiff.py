@@ -72,6 +72,8 @@ def shared(name):
 rendered_diff = shared('rendered_diff')
 TOKEN, render, split_blocks, text = rendered_diff.TOKEN, rendered_diff.render, rendered_diff.split_blocks, rendered_diff.text
 block_diff, apply, wrap_lists, box_of = rendered_diff.block_diff, rendered_diff.apply, rendered_diff.wrap_lists, rendered_diff.box_of
+# The time as redpen's channel writes it in its logs, and an answer as the server sends one.
+now, send = shared('channel').stamp, shared('server').send
 
 
 def git(repo, *args, check=True):
@@ -953,10 +955,6 @@ def save_copy(repo, base, out, name, text):
 
 def commit(repo, rev):
     return git(repo, 'rev-parse', f'{rev}^{{commit}}').stdout.decode().strip()
-
-
-def now():
-    return time.strftime('%Y-%m-%dT%H:%M:%S')
 
 
 def load_plugins():
@@ -1850,14 +1848,6 @@ def review_post(h, out, lock):
             if h.path not in {p for m in PLUGINS for p in getattr(m, 'IN_PLACE', ())}:
                 rebuild(out)
     send(h, 200, json.dumps(reply).encode(), 'application/json')
-
-
-def send(h, code, data, mime):
-    h.send_response(code)
-    h.send_header('Content-Type', mime)
-    h.send_header('Content-Length', str(len(data)))
-    h.end_headers()
-    h.wfile.write(data)
 
 
 def listed_reviews():
