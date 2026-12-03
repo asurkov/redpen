@@ -258,6 +258,14 @@ class Scripts(unittest.TestCase):
         # A doc's form posts nowhere when clicked (headless Chrome clicks nothing, so the policy's word for it).
         self.assertRegex(dom, r'<meta http-equiv="Content-Security-Policy" content="[^"]*form-action \'none\'')
 
+    def test_a_docs_base_leaves_the_pages_requests_on_its_server(self):
+        # Under the doc's <base>, the page would ask a closed port for its review, and draw no comment's mark.
+        run = pr_run(HEAD + '\n<base href="http://127.0.0.1:9/">\n')
+        dom = self.page(run, [], [{**comment('Iota kappa lambda mu.', body='Why?'), 'time': '2026-11-23T11:00:00',
+                                   'view': 'new', 'key': None, 'section': 'Notes'}])
+        self.assertIn('<base href="http://127.0.0.1:9/">', dom)
+        self.assertIn('class="rvb', block(view(dom, 'new'), 'Iota'))
+
 
 def view(dom, v):
     """One view of the page's doc, its markup."""

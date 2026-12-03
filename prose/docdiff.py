@@ -1257,10 +1257,11 @@ def build(repo, base, head, files, build_id, out, keep=(), run=None, new_label=N
     # a javascript: link), and would run as this page, whose origin the server takes POSTs from, docdiff's
     # and the code review's; the policy allows only the script whose hash it names, here or put in later.
     # Nor does a doc's <form> post when clicked: the server reads any POST's body as JSON, and the page has none.
+    # Nor does a doc's <base> send the page's requests, all relative, to another host.
     script = SCRIPT + ''.join(getattr(m, 'SCRIPT', '') for m in PLUGINS)
     allowed = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{allowed}'; form-action 'none'; base-uri 'none'">
 <title>{html.escape(title)}</title><style>{STYLE}{"".join(getattr(m, 'STYLE', '') for m in PLUGINS)}</style></head><body class="show-diff" data-view="diff" data-repo="{html.escape(str(repo))}" data-build="{build_id}">
 <div class="what"><b>{shown}</b>{sides}</div>
 {timeline(its, last, gone) if named else ""}<div class="files">{files}</div>
