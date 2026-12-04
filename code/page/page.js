@@ -1,10 +1,15 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, goesWords, copyOf, loaded, marked, placed } from './editor.js';
-import { RenderedView, renderedSpecs } from './rendered.js';
+import { DiffView, awaitedWords, button, goesWords, loaded, marked } from './editor.js';
+import { placed } from './places.js';
+import { byId, span } from './ui.js';
+import { keepChoice, keptChoices, pickView } from './views/index.js';
+import { createCodeView } from './views/code.js';
+import { createRenderedView } from './views/rendered.js';
+import { imagesView } from './views/images.js';
+import { createNoteView } from './views/note.js';
 
 const session = location.pathname.split('/').at(-2);
 const api = `../../api/${session}`;
-const byId = id => document.getElementById(id);
 
 // Each view shows the changes between two of a file's three texts, and what can be done to them:
 // [action, label, key] for a change, the key where the page's key does it to the current change.
@@ -76,11 +81,14 @@ const state = {
   isAllDiffShown: false,
   // Whether the review is a git review, its changes anyone's.
   isGit: false,
-  // Whether a Markdown file shows rendered (the choice, kept for every review's page, and apart for those
-  // scoped to docs); whether the review is scoped so; whether the open file can, and does.
-  isRendered: false,
+  // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
+  // as kept for every review's page and apart for those scoped to docs; whether the review is scoped so;
+  // the views the switch offers for the open file, and the one it shows in (views/); whether the rendered
+  // view shows (its own, views/rendered.js).
+  chosen: new Set(),
   isDocs: false,
-  isRenderable: false,
+  offered: [],
+  shown: null,
   isRenderedShown: false,
   // The open file rendered, as the server placed it in the source: its key, where each rendered change's
   // lines are and what accepting it takes ({key: {left, right, spans}}), the source's changes that do
@@ -144,11 +152,11 @@ const state = {
 const keptUnchangedShown = 'redpenUnchangedShown';
 // And whether Pending lists the reviewed files.
 const keptReviewedHidden = 'redpenReviewedHidden';
-// And whether a Markdown file shows rendered; in a review scoped to docs (review.py --docs), on until
-// turned off there.
-const keptRendered = 'redpenRendered';
-const keptRenderedDocs = 'redpenRenderedDocs';
+// The views a file shows in (views/), each the page's plug-in: the code view, the rendered one over it, the
+// images, the note; and the code view's own, the diff editor, and the rendered view.
+let fileViews;
 let diffView;
+let codeView;
 let renderedView;
 // One request after another: a poll never reads between an action and its redraw.
 let chain = Promise.resolve();
@@ -298,8 +306,8 @@ function loadAgain() {
     return false;
   }
   try {
-    // A file shown rendered opens rendered again, at its first change: a line would show its source.
-    const line = state.isRenderedShown ? null : diffView.topLine();
+    // Where the view shown is: a file shown rendered opens rendered again, at its first change (none).
+    const line = (state.shown?.topLine ? state.shown : codeView).topLine();
     sessionStorage.setItem(resumed, JSON.stringify({ at: location.pathname, view: state.view, key: state.key, line }));
   } catch {
     // Without the storage the page opens as it does the first time.
@@ -372,7 +380,7 @@ async function refresh() {
   // the open file shown so.
   if (Boolean(listing.docs) !== state.isDocs) {
     state.isDocs = Boolean(listing.docs);
-    state.isRendered = keptRenderedChoice();
+    state.chosen = keptChoices(fileViews, state.isDocs);
     if (state.key) {
       await show(state.key);
     }
@@ -447,9 +455,7 @@ async function refresh() {
       await show(open.key, 'kept');
     } else {
       diffView.mark(state.threads.filter(thread => thread.key === state.key));
-      if (state.isRenderedShown) {
-        drawRenderedBar();
-      }
+      state.shown?.redraw?.();
     }
     return;
   }
@@ -593,9 +599,9 @@ async function openPlain(path, place) {
   byId('fileCounts').replaceChildren(span('state', 'unchanged'));
   byId('fileActions').replaceChildren();
   byId('work').classList.toggle('bare', !state.isText);
-  drawImages(null);
-  state.isRenderable = false;
-  showRendered(false);
+  // Its text in the code view alone, which offers no other.
+  hideViewsBut(state.isText ? codeView : null);
+  state.offered = [];
   byId('note').textContent = state.isText ? '' : 'Not a text the page can show: too large, or not UTF-8.';
   if (state.isText) {
     diffView.show({
@@ -651,11 +657,10 @@ async function show(key, place) {
   drawList();
   byId('fileBar').hidden = !file;
   byId('work').classList.toggle('bare', !file);
-  byId('note').textContent = file ? '' : view.none;
-  drawImages(null);
-  state.isRenderable = false;
   if (!file) {
-    showRendered(false);
+    hideViewsBut(null);
+    state.offered = [];
+    byId('note').textContent = view.none;
     return;
   }
   const root = workRoot();
@@ -668,17 +673,16 @@ async function show(key, place) {
   const isEndingsOnly = isText && left.text !== right.text && left.text.replace(/\r\n?/g, '\n') === right.text.replace(/\r\n?/g, '\n');
   const isShown = isText && !isEndingsOnly;
   state.isText = isShown;
-  // A Markdown file, or a spec's, shown as text can be read rendered too; a line gone to there (a link's, an answer's
-  // change) is found in the rendered doc.
-  state.isRenderable = isShown && isRenderableFile(file);
-  const isRenderedShown = state.isRenderable && state.isRendered;
-  // One shown rendered again (after an accept, say) keeps the doc in view till the new one is drawn.
-  if (!isRenderedShown) {
-    showRendered(false);
-  }
   // An image, or none on one side: the two side by side.
   const areImages = !isTooChanged && !isText && [left, right].some(side => side.image) && [left, right].every(side => side.image || !side.exists);
-  drawImages(areImages ? [[view.left, left], [view.right, right]] : null);
+  // The view the file shows in (views/): a text in the code view, or in one the switch offers over it where
+  // chosen (rendered, a Markdown file or a spec's: a line gone to there, a link's, an answer's change, is
+  // found in the rendered doc); an image side by side; else the note. One shown again (rendered, after an
+  // accept, say) keeps what it drew in view till it draws anew.
+  const ctx = { key, file, sides: view, left, right, isShown, areImages, isTooChanged, changedLines, hasGivenUp, isEndingsOnly, endings };
+  const { shown, offered } = pickView(fileViews, ctx, state.chosen);
+  state.offered = offered;
+  hideViewsBut(shown);
   byId('filePath').replaceChildren(...pathParts(shortened(file, root), file));
   byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
@@ -687,17 +691,17 @@ async function show(key, place) {
     : [];
   byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, state.view), ...editedElsewhere(file, state.view), ...counts(file[state.view]));
   byId('fileActions').replaceChildren();
-  if (state.isRenderable) {
-    const rendered = iconed(button(byId('fileActions'), 'Rendered', toggleRendered, `quiet iconOnly${isRenderedShown ? ' chosen' : ''}`), 'rendered');
-    rendered.setAttribute('aria-pressed', isRenderedShown);
-    rendered.title = 'Rendered: show the file rendered, its changes marked as docdiff marks a doc\'s; off, its source, where its changes are accepted and revised (v)';
+  // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes.
+  for (const offer of offered) {
+    const made = iconed(button(byId('fileActions'), offer.label, () => toggleView(offer), `quiet iconOnly${shown === offer ? ' chosen' : ''}`), offer.icon);
+    made.setAttribute('aria-pressed', shown === offer);
+    made.title = offer.title;
   }
-  if (isShown && state.view === 'all' && !isRenderedShown) {
-    const diff = button(byId('fileActions'), 'Diff', toggleAllDiff, `quiet${state.isAllDiffShown ? ' chosen' : ''}`);
-    diff.title = 'Show the removed lines and the changes in colour; off, the file as it is, its changes marked in the margin (d)';
+  for (const mode of shown?.modes?.(ctx) || []) {
+    button(byId('fileActions'), mode.label, mode.toggle, `quiet${mode.isOn ? ' chosen' : ''}`).title = mode.title;
   }
   if (isShown) {
-    const revise = () => (state.isRenderedShown ? openRenderedBox(diffView.fileTarget()) : diffView.openBox(diffView.fileTarget()));
+    const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), 'Revise', revise).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
   }
   for (const [action, label, kind] of view.fileActions) {
@@ -712,178 +716,29 @@ async function show(key, place) {
     }
   }
   byId('work').classList.toggle('bare', !isShown);
-  if (isTooChanged) {
-    const lines = `${changedLines.toLocaleString('en')} lines changed`;
-    byId('note').replaceChildren(`${hasGivenUp ? `The editor gave up comparing the texts (${lines})` : `${lines}: too many to compare line by line without stalling the page`}. The file as a whole can still be accepted or rejected. `);
-    button(byId('note'), 'Show the diff anyway', () => queued(() => {
-      state.forcedDiffs.add(key);
-      return show(key);
-    }), 'quiet').title = 'It may stall the page for seconds, and show the file as one change';
-  } else if (isEndingsOnly) {
-    byId('note').textContent = `Only the line endings changed: ${endings[0] || 'none'} → ${endings[1] || 'none'}. The file as a whole can be accepted or rejected.`;
-  } else {
-    byId('note').textContent = isShown || areImages ? '' : 'Not a text the page can show: too large, or not UTF-8. The file as a whole can still be accepted or rejected.';
-  }
-  if (isShown) {
-    diffView.show({
-      path: file.path,
-      left: left.text,
-      right: right.text,
-      // A link is accepted or rejected whole; a moved file's changes one by one too, its move whole.
-      changeActions: file.isLink ? [] : view.changeActions,
-      canSplice: DiffView.splits(left.text) && DiffView.splits(right.text),
-      sides: { left: view.left, right: view.right },
-      threads: state.threads.filter(thread => thread.key === key),
-      // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any.
-      place: place && typeof place === 'object' ? place.line : place,
-      isDiffHidden: state.view === 'all' && !state.isAllDiffShown,
-    });
-  }
-  if (isRenderedShown) {
-    await drawRendered(key, view, place);
-  }
+  // A view drawn over another has that one take the file first.
+  fileViews.find(other => other.name === shown?.over)?.show(ctx, place);
+  await shown?.show(ctx, place);
 }
 
-// Whether a file can show rendered, its text being shown: Markdown, or a file of a ReSpec spec, not a link.
-function isRenderableFile(file) {
-  return !file.isLink && (/\.md$/i.test(file.path) || file.isSpec);
-}
-
-// The renders of specs under way, by the sides they are of (the server's pending ids): a file of the
-// spec shown again meanwhile, or another of its files, waits for the same one.
-const specRenders = new Map();
-// How long a spec's render holds the page's actions up: one ReSpec has loaded for already is drawn at
-// once, as a Markdown file is; a longer one goes on while the page shows the source.
-const heldRenderTime = 1500;
-const renderingWords = 'Rendering the spec with ReSpec…';
-
-// Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
-// editor's place; the editor keeps the file, and what is done to its changes is done there. A file of a
-// ReSpec spec shows the whole spec, which the page renders first where the server has no render of a
-// side, and opens at its own first change, or at a change named ({change}, its key); a render that
-// takes longer than heldRenderTime goes on while the source shows, and the doc is drawn once it ends,
-// where the file still shows so. Where the server cannot render (no pandoc, say), or ReSpec does not,
-// the files show their source, and the page says why.
-async function drawRendered(key, view, place) {
-  let diff;
-  try {
-    const asking = `/rendered/${key}?left=${view.left}&right=${view.right}`;
-    diff = await asked(asking);
-    if (diff.pending) {
-      const rendering = renderedSpec(diff.pending);
-      // This only times the wait: a render that fails after it is the handler's below.
-      const isRendered = rendering.then(() => true);
-      isRendered.catch(() => {});
-      const isDone = await Promise.race([isRendered, new Promise(resolve => setTimeout(resolve, heldRenderTime, false))]);
-      if (!isDone) {
-        // Said only now, so that a render as quick as most keeps the toast there was, an accept's Undo; up
-        // till the render ends, as a first one takes seconds.
-        toast(renderingWords);
-        clearTimeout(toastTimer);
-        // The doc shown before (the file's, before an accept) is no longer what the source says.
-        showRendered(false);
-        const shownView = state.view;
-        const isStillShown = () => state.key === key && state.view === shownView && state.isRendered;
-        rendering.then(() => queued(() => (isStillShown() ? show(key, place) : undefined)), error => queued(() => {
-          if (isStillShown()) {
-            keepRendered(false);
-            toast(`Not shown rendered: ${error.message}`);
-            return show(key, place);
-          }
-        }));
-        return;
-      }
-      diff = await asked(asking);
-      if (diff.pending) {
-        throw new Error('its renders were not kept');
-      }
-    }
-  } catch (error) {
-    keepRendered(false);
-    toast(`Not shown rendered: ${error.message}`);
-    return show(key, place);
-  }
-  if (state.rendered?.key !== key) {
-    state.renderedReply = null;
-  }
-  state.rendered = { key, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks };
-  state.renderedDrawn = '';
-  showRendered(true);
-  const isLine = typeof place === 'number';
-  await renderedView.show(diff.html, isLine || place && typeof place === 'object' ? undefined : place);
-  if (isLine) {
-    focusLine(place);
-  } else if (place?.thread) {
-    focusThread(place.thread);
-  } else if (place?.outlined) {
-    const found = renderedIn(place.outlined);
-    if (found.length) {
-      renderedView.goTo(found[0]);
-    } else if (place.outlined.start != null) {
-      toast('Its lines read the same rendered: v shows them in the source.');
-    }
-    drawRenderedBar();
-  } else if (place?.change || place === undefined && state.files.find(file => file.key === key)?.isSpec) {
-    // A spec's change named, else the file's own first one: its other files' come before it, say.
-    const lines = state.rendered.lines;
-    const found = renderedView.changes.findIndex(change => (place?.change ? change.key === place.change
-      : lines?.[change.key] && !lines[change.key].elsewhere));
-    if (found >= 0) {
-      renderedView.goTo(found);
+// Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they
+// draw anew.
+function hideViewsBut(shown) {
+  for (const view of fileViews) {
+    if (view !== shown && view.name !== shown?.over) {
+      view.hide();
     }
   }
+  state.shown = shown;
 }
 
-// Renders the sides of a spec the server has no render of (pending, see renderedSpecs() in rendered.js)
-// and posts them, one at a time as a render runs to megabytes; once for every file of the spec shown
-// meanwhile. Resolves once the server has them; then takes away the toast that said it renders.
-function renderedSpec(pending) {
-  const id = pending.map(side => side.id).join(' ');
-  if (!specRenders.has(id)) {
-    specRenders.set(id, (async () => {
-      for (const render of await renderedSpecs(pending, api)) {
-        await asked('/renders', { renders: [render] });
-      }
-    })().finally(() => {
-      specRenders.delete(id);
-      if (byId('toast').textContent === renderingWords) {
-        byId('toast').hidden = true;
-      }
-    }));
-  }
-  return specRenders.get(id);
-}
-
-// The rendered changes in an overview's place ({side, start, end}): those whose lines meet its lines,
-// in the text of the view that has its side; by their places among the changes. The file as it was
-// (orig) is the left text in Pending too while nothing of it is accepted.
-function renderedIn(outlined) {
-  const view = views[state.view];
-  const file = state.files.find(candidate => candidate.key === state.key);
-  const isLeft = outlined.side === view.left || outlined.side === 'orig' && view.left === 'base' && !file?.accepted;
-  const lines = outlined.side === view.right ? 'right' : isLeft ? 'left' : null;
-  if (!lines || outlined.start == null || !state.rendered?.lines) {
-    return [];
-  }
-  const [start, end] = [outlined.start, outlined.end ?? outlined.start];
-  // A change of removed blocks alone has no new lines: where they were taken away, between two lines of
-  // the place, or right where a place of lines taken away says (after its start's line before).
-  const [after, before] = outlined.isRemoval ? [start - 1, start - 1] : [start, end - 1];
-  return renderedView.changes.flatMap((change, index) => {
-    const placed = state.rendered.lines[change.key];
-    const at = placed?.[lines];
-    const meets = at ? at[0] <= end && start <= at[1]
-      : lines === 'right' && placed?.spans.some(span => after <= span.rightStart && span.rightStart <= before);
-    return meets ? [index] : [];
-  });
-}
-
-// Opens an overview's place, a block or a change it leaves out, in its file: where Markdown shows
-// rendered, at the first rendered change in its lines, its blocks marked; else at its line in the source.
+// Opens an overview's place, a block or a change it leaves out, in its file: in a view drawn over the
+// source where the file shows so (rendered, at the first rendered change in its lines, its blocks marked);
+// else at its line in the source.
 function openOutlined(outlined) {
   state.outlined = outlined;
   const file = state.files.find(candidate => candidate.key === outlined.key);
-  if (!state.isRendered || !file || !isRenderableFile(file)) {
+  if (!file || !chosenOver(file)) {
     return open({ key: outlined.key, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   }
   return queued(async () => {
@@ -894,196 +749,7 @@ function openOutlined(outlined) {
   });
 }
 
-function showRendered(isOn) {
-  state.isRenderedShown = isOn;
-  byId('rendered').hidden = !isOn;
-  byId('work').classList.toggle('rendered', isOn);
-}
-
-// The current rendered change, and where the server placed it in the source ({left, right, spans});
-// none where none is current.
-function renderedChange() {
-  const change = renderedView.changes[renderedView.current];
-  return change ? { ...change, placed: state.rendered?.lines?.[change.key] } : null;
-}
-
-// The rendered view's bar, over the doc: the current change and what can be done to it, as a change's
-// bar in the source has it (its actions take the lines of the source it comes from); and the source's
-// changes that do not render, with what can be done to them all.
-function drawRenderedBar() {
-  if (!state.rendered) {
-    return;
-  }
-  const view = views[state.view];
-  const bar = byId('renderedBar');
-  const { changes, current } = renderedView;
-  const change = renderedChange();
-  // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
-  const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.rendered, current, block, changes.length, state.agent]);
-  if (drawing !== bar.dataset.drawn) {
-    bar.dataset.drawn = drawing;
-    drawRenderedButtons(view, bar, changes, current, change);
-  }
-  const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
-  renderedView.markThreaded(new Set(threaded.map(other => other.key)));
-  renderedView.markThreadedBlocks([...threadSpots().keys()]);
-  const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
-  renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
-  drawRenderedThreads();
-}
-
-function drawRenderedButtons(view, bar, changes, current, change) {
-  bar.replaceChildren(span('where', renderedView.block ? 'Text shown unchanged' : !changes.length ? 'No change shows rendered'
-    : change ? `Change ${current + 1} of ${changes.length}` : `${changes.length} change${changes.length === 1 ? '' : 's'}`));
-  if (!state.rendered.lines) {
-    bar.append(span('note', 'Its blocks could not be placed in the source: v shows the source, to accept and revise there'));
-  } else if (renderedView.block) {
-    const revise = button(bar, 'Revise', () => openRenderedBox());
-    revise.dataset.key = 'r';
-    revise.title = `Revise this text with ${state.agent}: what to change in it, or what to ask (r)`;
-    revise.disabled = !blockLines(renderedView.block);
-  } else if (change?.placed?.elsewhere) {
-    // A change of the spec's other file is accepted and revised there.
-    const other = state.files.find(file => file.path === change.placed.elsewhere);
-    const name = shortened(other || { path: change.placed.elsewhere }, workRoot());
-    if (other) {
-      bar.append(span('note', `In ${name}`));
-      button(bar, 'Open', () => queued(() => show(other.key, { change: change.key }))).title = `Show ${name} rendered at this change, to accept or revise it there`;
-    } else {
-      bar.append(span('note', `In ${name}, which the review has unchanged: an edit of another file renders there`));
-    }
-  } else if (change) {
-    for (const [action, label, key] of view.changeActions) {
-      const made = button(bar, label, () => actRendered(key));
-      made.dataset.key = key;
-      made.title = `${label} the lines of the source this change comes from (${key})`;
-      const goingOn = button(bar, '↓', () => actRendered(key, true), 'goOn');
-      goingOn.dataset.key = '␣';
-      goingOn.title = `${label}, then on to the next change (Space)`;
-      made.disabled = goingOn.disabled = !change.placed?.spans.length;
-    }
-    const revise = button(bar, 'Revise', () => openRenderedBox());
-    revise.dataset.key = 'r';
-    revise.title = `Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`;
-    revise.disabled = !change.placed;
-    // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
-    const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
-    const along = view.changeActions.length && change.placed ? changes.filter(other => other.key !== change.key
-      && state.rendered.lines[other.key]?.spans.some(a => change.placed.spans.some(b => meets(a, b)))).length : 0;
-    if (along) {
-      bar.append(span('note', `with ${along} more: the same lines of the source`));
-    }
-  }
-  const unrendered = state.rendered.unrendered || [];
-  if (unrendered.length) {
-    bar.append(span('spring', ''), span('note', `${unrendered.length} source change${unrendered.length === 1 ? '' : 's'} that do${unrendered.length === 1 ? 'es' : ''} not render`));
-    for (const [action, label] of view.changeActions) {
-      button(bar, `${label} ${unrendered.length === 1 ? 'it' : 'them'}`, () => act(action, Object.assign([...unrendered], { what: 'what does not render' })), 'quiet')
-        .title = 'What changed in the source and reads the same rendered: a paragraph wrapped anew, a comment, a link\'s target or reference';
-    }
-    button(bar, 'Show source', toggleRendered, 'quiet').title = 'Show the source, where these changes are (v)';
-  } else if (state.rendered.unrenderedCount) {
-    // A spec's: whether taking them leaves it rendering as it does would take another render.
-    const count = state.rendered.unrenderedCount;
-    bar.append(span('spring', ''), span('note', `${count} source change${count === 1 ? '' : 's'} that do${count === 1 ? 'es' : ''} not render`));
-    button(bar, 'Show source', toggleRendered, 'quiet').title = 'Show the source, where these changes are accepted (v)';
-  }
-}
-
-// Carries out the view's action that has the key on the current rendered change: on the lines of the
-// source it comes from; isGoingOn, then on to the next change.
-function actRendered(key, isGoingOn = false) {
-  const [action] = views[state.view].changeActions.find(([, , actionKey]) => actionKey === key) || [];
-  const change = renderedChange();
-  if (!action || !change) {
-    return;
-  }
-  if (change.placed?.elsewhere) {
-    return toast('This change is in another file of the spec: Open shows it there.');
-  }
-  if (!change.placed?.spans.length) {
-    return toast('This change could not be placed in the source: v shows the source.');
-  }
-  return act(action, Object.assign([...change.placed.spans], { what: 'a change' }), isGoingOn);
-}
-
-// The threads of a rendered change ({key, placed}): those on its lines in either text the view
-// compares; of none, the threads on the whole file.
-function renderedThreads(change) {
-  const view = views[state.view];
-  const meets = (lines, thread) => Boolean(lines) && threadLines(thread)[0] <= lines[1] && lines[0] <= threadLines(thread)[1];
-  return state.threads.filter(thread => thread.key === state.key && (change
-    ? !thread.isFile && (thread.side === view.right && meets(change.placed?.right, thread)
-      || thread.side === view.left && meets(change.placed?.left, thread))
-    : thread.isFile));
-}
-
-// Where the threads on lines that show unchanged stand in the doc: at the block of the right text their
-// lines are in, found in the frame by its words, the nth of those shown unchanged that read alike (the
-// server gives each block's lines and words); {block: threads}. Of a thread on a change, its change's.
-function threadSpots() {
-  const view = views[state.view];
-  const blocks = state.rendered?.blocks;
-  const spots = new Map();
-  if (!blocks) {
-    return spots;
-  }
-  const onChanges = new Set(renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })));
-  for (const thread of state.threads) {
-    if (thread.key !== state.key || thread.isFile || thread.side !== view.right || onChanges.has(thread)) {
-      continue;
-    }
-    const [start, end] = threadLines(thread);
-    const at = blocks.findIndex(block => block?.[3] && block[0] <= end && start <= block[1]);
-    if (at < 0) {
-      continue;
-    }
-    const block = stillBlock(at);
-    if (block) {
-      spots.set(block, [...(spots.get(block) || []), thread]);
-    }
-  }
-  return spots;
-}
-
-// The element of the server's block at (state.rendered.blocks), one shown unchanged: found in the doc by
-// its words, the nth of those shown unchanged that read alike.
-function stillBlock(at) {
-  const blocks = state.rendered.blocks;
-  const nth = blocks.slice(0, at).filter(block => block?.[3] && block[2] === blocks[at][2]).length;
-  return renderedView.reading(blocks[at][2], nth);
-}
-
-// Brings a line of the right text into view in the rendered doc: the change or the block shown unchanged
-// whose lines hold it, else the first of them below it (a blank line's), else the last.
-function focusLine(line) {
-  const spots = [
-    ...renderedView.changes.map((change, index) => ({ lines: state.rendered?.lines?.[change.key]?.right, go: () => renderedView.goTo(index) })),
-    ...(state.rendered?.blocks || []).map((block, at) => block?.[3] && { lines: block, at }).filter(Boolean)
-      .map(({ lines, at }) => ({ lines, go: () => stillBlock(at) && renderedView.pickBlock(stillBlock(at)) })),
-  ].filter(spot => spot.lines).sort((a, b) => a.lines[0] - b.lines[0]);
-  const spot = spots.find(candidate => candidate.lines[0] <= line && line <= candidate.lines[1])
-    || spots.find(candidate => candidate.lines[0] >= line) || spots.at(-1);
-  return spot ? spot.go() : toast(`Line ${line} is not found in the rendered doc: v shows it in the source.`);
-}
-
-// Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are
-// in; one on the whole file shows with none current.
-function focusThread(thread) {
-  if (thread.isFile) {
-    return renderedView.pick(-1);
-  }
-  const index = renderedView.changes.findIndex(change => renderedThreads({ ...change, placed: state.rendered?.lines?.[change.key] })
-    .some(other => other.id === thread.id));
-  if (index >= 0) {
-    return renderedView.goTo(index);
-  }
-  const block = [...threadSpots()].find(([, threads]) => threads.some(other => other.id === thread.id))?.[0];
-  return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');
-}
-
-// A thread's lines in its text as that text reads now, as the editor finds them (placed() in editor.js):
+// A thread's lines in its text as that text reads now, as the views find them (placed() in places.js):
 // where the text moved, the copy of its quote it was made on. Read once per file shown.
 let threadsPlaced = { opened: null };
 function threadLines(thread) {
@@ -1098,145 +764,25 @@ function threadLines(thread) {
   return threadsPlaced.lines.get(thread.id);
 }
 
-// What a comment from the rendered doc is on, as lines of the source, quoted: the text selected there (the
-// lines of the blocks it is in), else the current block shown unchanged, else the current change (the lines
-// it comes from in the text shown on the right, or for removed blocks alone, in the left one, at the line
-// they followed).
-function renderedTarget() {
-  const view = views[state.view];
-  const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
-  // Which copy of its quote it is on (copyOf() in editor.js), as a comment made in the source says.
-  const copy = (name, lines) => {
-    const text = (state.opened.texts[name].text || '').split('\n');
-    return copyOf(quote(name, lines), lines[0], lines[1], line => text[line - 1] ?? '', text.length);
-  };
-  const onRight = lines => lines && { side: view.right, start: lines[0], end: lines[1], quote: quote(view.right, lines), ...copy(view.right, lines) };
-  const selected = renderedView.selectedItems().map(itemLines).filter(Boolean);
-  if (selected.length) {
-    return onRight([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
-  }
-  if (renderedView.block) {
-    return onRight(blockLines(renderedView.block));
-  }
-  const placed = renderedChange()?.placed;
-  if (!placed || placed.elsewhere) {
-    return null;
-  }
-  if (placed.right) {
-    return onRight(placed.right);
-  }
-  const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
-  return { side: view.left, start: placed.left[0], end: placed.left[1], quote: quote(view.left, placed.left),
-    ...copy(view.left, placed.left), anchor, anchorSide: view.right };
+// The view the file bar's switch offers that the user chose and the file is of the kind for (the rendered
+// view for Markdown and specs): the file shows in it where its text shows. None for the source.
+function chosenOver(file) {
+  return fileViews.find(view => view.isChoice && state.chosen.has(view.name) && view.isFor(file)) || null;
 }
 
-// A block of the doc's lines in the right text: of one shown unchanged, as the server placed it
-// (state.rendered.blocks), the nth of those that read alike, as threadSpots() finds a block for a thread;
-// of one a change is in, that change's new lines. None where they are not known.
-function itemLines(item) {
-  const mark = item.matches('[data-g]') ? item : item.querySelector('[data-g]');
-  if (!mark) {
-    return blockLines(item);
-  }
-  const change = renderedView.changes.find(candidate => candidate.marks.includes(mark));
-  return state.rendered?.lines?.[change?.key]?.right || null;
-}
-
-function blockLines(block) {
-  const stills = renderedView.stills();
-  const text = stills.find(still => still.block === block)?.text;
-  const nth = stills.filter(still => still.text === text).findIndex(still => still.block === block);
-  const found = text == null ? null : (state.rendered?.blocks || []).filter(placed => placed?.[3] && placed[2] === text)[nth];
-  return found ? [found[0], found[1]] : null;
-}
-
-// Opens the box under the rendered doc to revise what renderedTarget() names, or target (the whole file).
-function openRenderedBox(target = renderedTarget()) {
-  if (!target) {
-    return toast('Click a block or a change, or select text, then press r; or press v to revise the source.');
-  }
-  state.renderedReply = { target, text: '', isOpening: true };
-  drawRenderedThreads(true);
-}
-
-// Under the rendered doc: the current change's threads, or with none current the file's, and the box
-// being written there. A poll that found nothing new leaves them alone, and what is typed with them.
-function drawRenderedThreads(isForced = false) {
-  const change = renderedChange();
-  const threads = renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
-  const writing = state.renderedReply;
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread]);
-  if (!isForced && drawing === state.renderedDrawn) {
-    return;
-  }
-  state.renderedDrawn = drawing;
-  const cancel = () => {
-    state.renderedReply = null;
-    drawRenderedThreads(true);
-  };
-  const boxes = threads.map(thread => threadBox(thread, writing?.thread === thread.id ? writing : null, {
-    send: text => {
-      const { side, start, end, quote, anchor, anchorSide } = thread;
-      return commentRendered({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
-    },
-    cancel,
-    reply: () => {
-      state.renderedReply = { thread: thread.id, text: '', isOpening: true };
-      drawRenderedThreads(true);
-    },
-  }));
-  if (writing?.target) {
-    boxes.push(threadBox(null, writing, {
-      // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.
-      placeholder: writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
-        : renderedChange() ? 'What to change, or what to ask before you accept' : `What to change in this text, or what to ask ${state.agent}`,
-      send: text => commentRendered({ ...writing.target, text }),
-      cancel,
-    }));
-  }
-  byId('renderedThreads').replaceChildren(...boxes);
-  byId('renderedThreads').hidden = !boxes.length;
-}
-
-function commentRendered(body) {
-  return queued(async () => {
-    try {
-      await asked('/comment', { key: state.key, ...body });
-      state.renderedReply = null;
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-    drawRenderedBar();
-  });
-}
-
-// Shows the open Markdown file rendered or as its source, and keeps the choice for the next one.
-function toggleRendered() {
+// Shows the open file in the view (one the switch offers) or, chosen already, back in the source; keeps
+// the choice for the next file of its kind.
+function toggleView(view) {
   return queued(() => {
-    keepRendered(!state.isRendered);
-    return show(state.key, state.isRendered ? undefined : 'kept');
+    const isOn = !state.chosen.has(view.name);
+    keepView(view, isOn);
+    return show(state.key, isOn ? undefined : 'kept');
   });
 }
 
-function keepRendered(isOn) {
-  state.isRendered = isOn;
-  try {
-    localStorage.setItem(state.isDocs ? keptRenderedDocs : keptRendered, isOn ? 'yes' : '');
-  } catch {
-    // A browser that keeps nothing: the choice lasts until the page is loaded again.
-  }
-}
-
-// Whether a Markdown file shows rendered, as kept: in a review scoped to docs, unless turned off there.
-function keptRenderedChoice() {
-  try {
-    const kept = localStorage.getItem(state.isDocs ? keptRenderedDocs : keptRendered);
-    return state.isDocs ? kept !== '' : kept === 'yes';
-  } catch {
-    // A browser that keeps nothing: docs show rendered, other Markdown its source.
-    return state.isDocs;
-  }
+function keepView(view, isOn) {
+  state.chosen[isOn ? 'add' : 'delete'](view.name);
+  keepChoice(view, isOn, state.isDocs);
 }
 
 // The editor gave up comparing the open file's texts: the file is shown counted instead, unless its
@@ -1292,21 +838,9 @@ function act(action, change, isGoingOn = false) {
       isGoingOn = false;
     }
     await refreshAll();
-    if (isGoingOn && state.key === key && state.isRenderedShown) {
-      // Drawn anew where it was: the change that took this one's place is the current one.
-      if (renderedView.current >= 0) {
-        renderedView.goTo(renderedView.current);
-      } else {
-        await stepNow('next');
-      }
-    } else if (isGoingOn && state.key === key && state.isText) {
-      // The editor has the file anew: once it has put the view in place (never waited for long).
-      await Promise.race([diffView.settled(), new Promise(resolve => setTimeout(resolve, 3000))]);
-      if (diffView.current >= 0) {
-        diffView.goTo(diffView.current);
-      } else {
-        await stepNow('next');
-      }
+    // On from where the change was, as the view shown has the file anew: the change that took its place.
+    if (isGoingOn && state.key === key) {
+      await state.shown?.afterAct?.();
     }
   });
 }
@@ -1431,7 +965,7 @@ async function stepNow(direction) {
       : files.findLast(file => treeOrder(file, here) < 0) || files.at(-1);
     return show(next.key, direction === 'next' ? undefined : 'last');
   }
-  if (!state.key || !files.length || (state.isText && (state.isRenderedShown ? renderedView : diffView).go(direction))) {
+  if (!state.key || !files.length || (state.isText && state.shown?.go(direction))) {
     return;
   }
   const index = files.findIndex(file => file.key === state.key);
@@ -1505,12 +1039,14 @@ async function showThread(thread) {
   // Its file comes into sight even when it is the one open, in a folder folded since.
   unfold(file.path);
   const line = thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined;
-  if (!state.isRendered || !isRenderableFile(file)) {
+  const over = chosenOver(file);
+  if (!over) {
     return show(thread.key, line);
   }
-  // In the rendered doc: in place, where it shows the file in this view already.
-  if (state.isRenderedShown && state.key === thread.key && state.view === shownView) {
-    return focusThread(thread);
+  // In the view drawn over the source (the rendered doc): in place, where it shows the file in this view
+  // already.
+  if (state.shown === over && state.key === thread.key && state.view === shownView) {
+    return over.focusThread(thread);
   }
   await show(thread.key, { thread, line });
 }
@@ -1582,32 +1118,16 @@ function takeKey(event) {
     // and Space still accepts.
     return;
   } else if (key === 'v') {
-    if (state.isRenderable) {
-      toggleRendered();
+    // The file bar's switch: the view it offers, or back to the source.
+    if (state.offered.length) {
+      toggleView(state.offered[0]);
     }
-  } else if (state.isRenderedShown && (key === 'a' || key === ' ')) {
-    // On the lines of the source the current rendered change comes from.
-    if (!event.repeat) {
-      actRendered('a', key === ' ');
-    }
-  } else if (state.isRenderedShown && key === 'r') {
-    openRenderedBox();
-  } else if (state.isRenderedShown && key === 'd') {
-    // All's diff is the source's.
-  } else if (key === 'a' || key === ' ') {
-    // One press, one change: a key held down does not go on accepting. Space then goes on to the next.
-    if (state.isText && !event.repeat) {
-      diffView.actByKey('a', key === ' ');
-    }
-  } else if (key === 'd') {
-    if (state.view === 'all' && state.key && state.isText) {
-      toggleAllDiff();
-    }
-  } else if (key === 'r') {
-    if (state.plain) {
-      toast('Comments go on the changed files.');
-    } else if (!state.isText || !diffView.startComment()) {
-      toast('Select text, or step to a change, then press r.');
+  } else if (key === 'a' || key === ' ' || key === 'r' || key === 'd') {
+    // The view shown takes its keys: a and Space its current change's action, r a comment, d its mode.
+    if (state.shown?.takeKey) {
+      state.shown.takeKey(key, event);
+    } else if (key === 'r') {
+      toast(state.plain ? 'Comments go on the changed files.' : 'Select text, or step to a change, then press r.');
     }
   } else {
     return;
@@ -1657,36 +1177,6 @@ function modeChange(file, view) {
 }
 
 // What each of a file's three texts is called beside its picture.
-const sideNames = { orig: 'Before', base: 'Accepted', disk: 'Now' };
-
-// Shows an image's two versions side by side, [[text's name, {image, size}], …], each on a
-// checkerboard with its size; or, with none, hides them.
-function drawImages(sides) {
-  const panel = byId('images');
-  panel.hidden = !sides;
-  panel.replaceChildren(...(sides || []).map(([name, side]) => {
-    const pane = document.createElement('figure');
-    pane.className = 'imagePane';
-    const caption = pane.appendChild(document.createElement('figcaption'));
-    caption.append(span('side', sideNames[name]));
-    const frame = pane.appendChild(document.createElement('div'));
-    frame.className = 'imageFrame';
-    if (!side.image) {
-      frame.append(span('none', 'No file'));
-      return pane;
-    }
-    const image = frame.appendChild(document.createElement('img'));
-    image.alt = sideNames[name];
-    image.addEventListener('load', () => caption.append(span('size', `${image.naturalWidth} × ${image.naturalHeight} · ${bytesShown(side.size)}`)));
-    image.src = side.image;
-    return pane;
-  }));
-}
-
-function bytesShown(size) {
-  return size < 1024 ? `${size} B` : size < 1 << 20 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1 << 20)).toFixed(1)} MB`;
-}
-
 // Where a file moved to another folder was, as the list and the file bar say it: its old folder, or
 // its old path where its name changed too or it was at the top; from the tree's top, or, for a file
 // outside the work's tree, from the folder it is in now (../util.js).
@@ -1747,12 +1237,6 @@ function counts(count) {
   return [span('plus', `+${count.added}`), ' ', span('minus', `−${count.removed}`)];
 }
 
-function span(kind, text) {
-  const made = document.createElement('span');
-  made.className = kind;
-  made.textContent = text;
-  return made;
-}
 
 function drawViews() {
   for (const tab of document.querySelectorAll('#views button')) {
@@ -2915,8 +2399,20 @@ async function main() {
   await loaded();
   diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, open, gaveUp });
   diffView.openable = () => state.files.map(file => file.key);
-  renderedView = new RenderedView(byId('renderedDoc'), { takeKey, picked: drawRenderedBar });
-  state.isRendered = keptRenderedChoice();
+  // What the views call back: the page's state, its sides (views), its API, and what it does for them.
+  const shell = {
+    state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView,
+    holdToast: () => clearTimeout(toastTimer),
+    forceDiff: key => queued(() => {
+      state.forcedDiffs.add(key);
+      return show(key);
+    }),
+  };
+  codeView = createCodeView(diffView, shell);
+  renderedView = createRenderedView(shell);
+  fileViews = [codeView, renderedView, imagesView, createNoteView(shell)];
+  state.chosen = keptChoices(fileViews, state.isDocs);
   byId('threadsButton').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
@@ -2969,7 +2465,7 @@ async function main() {
     await refreshAll();
   }));
   // The rendered doc marks the overview's place opened last while the drawer is open.
-  const markOutlined = () => state.isRenderedShown && drawRenderedBar();
+  const markOutlined = () => state.shown?.redraw?.();
   byId('overviewButton').addEventListener('click', () => queued(async () => {
     byId('overview').hidden = !byId('overview').hidden;
     byId('overviewButton').classList.toggle('chosen', !byId('overview').hidden);

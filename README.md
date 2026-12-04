@@ -39,7 +39,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 |---|---|
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
-| `page/` | the review page |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys); `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc and its own bar and threads), the images, the note; `places.js` where a thread stands in its text, for every view |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
 | `mod/` | redpen in Claude Code itself: a row above the prompt with Open review, and the edited files in a pane (`/edits`), a plugin read from this folder |

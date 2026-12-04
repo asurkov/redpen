@@ -1,5 +1,6 @@
 // The diff editor: one file's two texts inline, a bar of buttons under each change, the comment
 // button and box, and under a commented line its thread: the comments and Claude's answers.
+import { copyOf, placed } from './places.js';
 
 const languageByEnding = {
   cc: 'cpp',
@@ -88,62 +89,6 @@ export function spansWithin(change, start, end) {
     rightStart: first - 1,
     rightEnd: last,
   };
-}
-
-// A quote's first line that is not blank, trimmed: what a thread's lines are found by again.
-const firstQuoted = quote => (quote || '').split('\n').find(line => line.trim())?.trim();
-
-// Which copy of a quote's first line in its text a comment is on, so that its thread is found again there
-// once the text moved: which of the lines that read it the line start is, counted from 0 (nth), and the
-// text's nearest lines that are not blank above start and below end, trimmed (before, after), which tell
-// that copy from one added since. lineAt(n) is the text's line n, from 1, of count; {} for a quote with no
-// such line.
-export function copyOf(quote, start, end, lineAt, count) {
-  const quoted = firstQuoted(quote);
-  if (!quoted) {
-    return {};
-  }
-  let nth = 0;
-  for (let line = 1; line < start; line++) {
-    nth += lineAt(line).includes(quoted);
-  }
-  return { nth, before: nearestRead(start - 1, -1, lineAt, count), after: nearestRead(end + 1, 1, lineAt, count) };
-}
-
-// The first line not blank from line on, going by step (-1 up, 1 down), trimmed; '' past the text's ends.
-function nearestRead(line, step, lineAt, count) {
-  for (; line >= 1 && line <= count; line += step) {
-    const text = lineAt(line).trim();
-    if (text) {
-      return text;
-    }
-  }
-  return '';
-}
-
-// A thread's lines in its text as it reads now, of count lines ({start, end}): at the copy of its quote it
-// was made on. Of the copies, those whose lines around still read as they did then (before, after: see
-// copyOf()) are the likeliest, the more of them the likelier; among those, the one it was made on (nth),
-// its own lines, else the nearest, the one above where two are as near. With no copy, its own lines.
-export function placed(thread, lineAt, count) {
-  const quoted = firstQuoted(thread.quote);
-  const reads = [];
-  for (let line = 1; quoted && line <= count; line++) {
-    if (lineAt(line).includes(quoted)) {
-      reads.push(line);
-    }
-  }
-  const span = thread.end - thread.start;
-  const around = line => (thread.before != null && nearestRead(line - 1, -1, lineAt, count) === thread.before)
-    + (thread.after != null && nearestRead(line + span + 1, 1, lineAt, count) === thread.after);
-  const best = Math.max(...reads.map(around));
-  const likeliest = reads.filter(line => around(line) === best);
-  const nearest = likeliest.reduce((near, line) => (Math.abs(line - thread.start) < Math.abs(near - thread.start) ? line : near), likeliest[0]);
-  const line = !reads.length ? thread.start
-    : likeliest.length === 1 ? likeliest[0]
-      : likeliest.includes(reads[thread.nth]) ? reads[thread.nth]
-        : likeliest.includes(thread.start) ? thread.start : nearest;
-  return { start: line, end: thread.end + line - thread.start };
 }
 
 export class DiffView {

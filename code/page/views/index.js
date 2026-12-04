@@ -1,0 +1,45 @@
+// The views a file shows in, as plug-ins of the page (see each in this folder). A view says how it applies
+// to the file as shown (rank, 0 where it does not); the page shows the one that ranks highest, or one the
+// file bar's switch offers (isChoice) where the user chose it and it applies. A view drawn over another
+// (over: the rendered one over the code view) leaves that one the file.
+//
+// What the page asks of a view: rank(ctx), show(ctx, place), hide(); go(direction), current,
+// goTo(index) for n and p and after an action (afterAct); takeKey(key, event) for a, Space, r and d;
+// reviseFile() for the file bar's Revise; focusThread(thread), in place, where it can; redraw(), as a
+// poll finds new threads; topLine(), where the page loaded again goes back to; modes(ctx), its own
+// toggles in the file bar. A view's changes reach the page as source spans, its comments as lines of a
+// side with their quote: it calls the page's act() and comment endpoints with them (shell).
+//
+// A choice is kept per view and per kind of review: one scoped to docs (review.py --docs) keeps its own,
+// on until turned off there where the view says so (isDefaultIn).
+
+export function pickView(views, ctx, chosen) {
+  const applying = views.filter(view => view.rank(ctx) > 0);
+  const offered = applying.filter(view => view.isChoice);
+  const shown = offered.find(view => chosen.has(view.name))
+    || applying.filter(view => !view.isChoice).sort((a, b) => b.rank(ctx) - a.rank(ctx))[0] || null;
+  return { shown, offered };
+}
+
+// The views chosen, by name, as kept for this kind of review (isDocs: scoped to docs).
+export function keptChoices(views, isDocs) {
+  return new Set(views.filter(view => view.isChoice && keptChoice(view, isDocs)).map(view => view.name));
+}
+
+export function keepChoice(view, isOn, isDocs) {
+  try {
+    localStorage.setItem(view.kept[isDocs ? 'docs' : 'review'], isOn ? 'yes' : '');
+  } catch {
+    // A browser that keeps nothing: the choice lasts until the page is loaded again.
+  }
+}
+
+function keptChoice(view, isDocs) {
+  const isDefault = Boolean(view.isDefaultIn?.[isDocs ? 'docs' : 'review']);
+  try {
+    const kept = localStorage.getItem(view.kept[isDocs ? 'docs' : 'review']);
+    return kept === null ? isDefault : kept === 'yes';
+  } catch {
+    return isDefault;
+  }
+}

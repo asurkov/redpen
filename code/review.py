@@ -3534,8 +3534,7 @@ def send_json(h, value, status=200):
 def page_code():
     """What the review page's own code is now, by its files' signatures, the colours it shares with the
     other pages too (shared_tokens)."""
-    return ' '.join([*(signature(here / 'page' / name)
-                       for name in ('page.html', 'page.js', 'editor.js', 'rendered.js', 'page.css', 'rendered.css')),
+    return ' '.join([*(signature(place) for place in sorted((here / 'page').rglob('*')) if place.suffix in ('.html', '.js', '.css')),
                      signature(shared_tokens)])
 
 
