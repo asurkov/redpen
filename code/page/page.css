@@ -104,6 +104,20 @@ button.iconOnly .label {
   white-space: nowrap;
 }
 
+/* The tip of a button that shows its icon alone, its word out of sight (showTip()), over the popovers. */
+#tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 280px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
 #title {
   flex: 1;
   min-width: 0;

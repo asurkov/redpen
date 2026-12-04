@@ -283,10 +283,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
   `t` and `Shift+t` step to the next and the previous thread, through every file's.
-- Where the room is short the buttons show icons for their words, the tooltip saying what each is:
-  the header's Files, Unchanged, Reviewed, Overview and History once its row has no room for the
-  words and a title of 180px (then on two rows if it still has not), and a folder's Revise in a list
-  320px wide or less. Accept and Reject keep their words.
+- Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
+  Reviewed, Overview and History once its row has no room for the words and a title of 180px (then on
+  two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept and Reject
+  keep their words. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
+  Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
+  desktop app's Browser pane shows no tooltip of the browser's.
 - The header says how many files are reviewed (nothing of them pending) of those the review has; in
   the list such a file has ✓, and one accepted in part ◐. In Pending a reviewed file stays where it
   was, dimmed, with ✓ and its lines added and removed faded; `n` and `p` pass it, and a click opens

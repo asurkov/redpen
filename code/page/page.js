@@ -2596,6 +2596,55 @@ function iconed(made, name) {
   return made;
 }
 
+// A button that shows its icon alone, its word out of sight (iconed(): always, as Commit's Redraft and Edit,
+// or where the room is short), says what it does in a tip of the page's own, under it, once the pointer
+// rests on it: the desktop app's Browser pane shows no tooltip of the browser's. While the tip shows, the
+// button's title is kept aside (data-title), so a browser that has tooltips shows one, not two.
+const tip = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'tip', hidden: true }));
+let tipOwner = null;
+let tipTimer = 0;
+
+document.addEventListener('pointerover', event => {
+  const owner = event.target.closest?.('button');
+  if (owner === tipOwner) {
+    return;
+  }
+  hideTip();
+  const label = owner?.querySelector(':scope > .label');
+  if (!owner?.title || !label || label.getBoundingClientRect().width > 1) {
+    return;
+  }
+  tipOwner = owner;
+  owner.dataset.title = owner.title;
+  owner.removeAttribute('title');
+  tipTimer = setTimeout(() => showTip(owner), 400);
+});
+document.addEventListener('pointerout', event => tipOwner && !tipOwner.contains(event.relatedTarget) && hideTip());
+document.addEventListener('pointerdown', hideTip, true);
+
+function showTip(owner) {
+  if (!owner.isConnected) {
+    return hideTip();
+  }
+  tip.textContent = owner.dataset.title;
+  tip.hidden = false;
+  const anchor = owner.getBoundingClientRect();
+  const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8));
+  const below = anchor.bottom + 6;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${below + tip.offsetHeight > innerHeight - 8 ? anchor.top - tip.offsetHeight - 6 : below}px`;
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tip.hidden = true;
+  if (tipOwner?.dataset.title !== undefined) {
+    tipOwner.title = tipOwner.dataset.title;
+    delete tipOwner.dataset.title;
+  }
+  tipOwner = null;
+}
+
 // The header with its buttons' words while its row has room for them and a title of --titleRoom, with
 // their icons while it has not (and, short of room still, on two rows): the room the words take is
 // measured as they go, so they come back only when it is there.
