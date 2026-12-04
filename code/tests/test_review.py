@@ -1032,6 +1032,10 @@ class Revisions(unittest.TestCase):
     def reviewed(self, head):
         return review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, head, 'me/docs#7', ''))
 
+    def test_the_index_has_it_active_from_when_it_was_made(self):
+        row = next(row for row in review.listed_reviews()['rows'] if row['href'] == f's/{self.rv.session}/')
+        self.assertLess(time.time() - row['when'], 60)
+
     def accept(self, name):
         key = listed(self.rv)[name]['key']
         self.rv.apply(key, 'accept', None, scratch.expected(self.rv, key, 'accept'))
@@ -1213,6 +1217,10 @@ class GoogleDocs(unittest.TestCase):
 
     def reviewed(self, publish=None):
         return review.Review(review.KINDS['gdocs'].gdocs_review(str(self.top), publish, None, ''))
+
+    def test_the_index_has_it_active_from_when_it_was_made(self):
+        row = next(row for row in review.listed_reviews()['rows'] if row['href'] == f's/{self.rv.session}/')
+        self.assertLess(time.time() - row['when'], 60)
 
     def test_each_doc_is_its_google_docs_text_against_its_markdown(self):
         files = listed(self.rv)

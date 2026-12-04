@@ -2971,8 +2971,9 @@ def listed_reviews():
     rows = []
     for s in sessions():
         folder = store / s['session']
-        marks = [folder / 'session.json', folder / 'git.json', folder / 'review/journal.json',
-                 folder / 'review/comments.json', folder / 'review/sent.jsonl']
+        # Its kind's own file (a PR's and Google Docs' reviews written again on each run), then the page's.
+        marks = [folder / 'session.json', folder / 'git.json', folder / 'revisions.json', folder / 'gdocs.json',
+                 folder / 'review/journal.json', folder / 'review/comments.json', folder / 'review/sent.jsonl']
         rows.append({'name': s['title'], 'href': f's/{s["session"]}/',
                      'counts': [f'{s["files"]} file{"" if s["files"] == 1 else "s"}'],
                      'when': max((f.stat().st_mtime for f in marks if f.exists()), default=0)})
