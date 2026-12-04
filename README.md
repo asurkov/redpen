@@ -191,7 +191,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff
   could start an added paragraph with the closing `</p>` of the one before, it starts it after; one
   added beside a paragraph wrapped anew, in one change of the source with it, takes none of that one's
-  old lines. A
+  old lines. A change takes its own lines where the source's diff pairs them otherwise: an item edited
+  under one added takes its own old line's place, not the added one's beside it, and a paragraph edited
+  under a list added goes back (Unaccept) where it reads, after the list; blocks added or removed
+  alone go in where they stand among their neighbours, a blank line between. So the accepted text,
+  which Publish sends and Commit takes, reads right after any one Accept. A
   change on lines of the source that did not change (a paragraph split by a blank line, or two joined) takes the change
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
