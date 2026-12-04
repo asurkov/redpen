@@ -418,7 +418,8 @@ async function refresh() {
   // review of two revisions has none of them.
   state.canReject = listing.canReject !== false;
   state.hasTree = listing.hasTree !== false;
-  byId('commitButton').hidden = listing.canCommit === false || !listing.files.some(file => !file.isOther && file.all);
+  // Not while every change it could take is committed already (from a terminal, say).
+  byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
   byId('pushButton').hidden = !listing.toPush;
   byId('pushButton').textContent = `Push ${listing.toPush} to GitHub`;
@@ -740,7 +741,7 @@ async function show(key, place) {
   const endingsChange = endings.every(Boolean) && endings[0] !== endings[1] && !isEndingsOnly
     ? [Object.assign(span('state mode', `${endings[0]} → ${endings[1]}`), { title: 'The line endings changed too: the diff compares lines, not how they end' })]
     : [];
-  byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, state.view), ...editedElsewhere(file, state.view), ...counts(file[state.view]));
+  byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, state.view), ...editedElsewhere(file, state.view), ...committed(file), ...counts(file[state.view]));
   byId('fileActions').replaceChildren();
   // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes.
   for (const offer of offered) {
@@ -1221,6 +1222,17 @@ function editedElsewhere(file, view) {
   return [made];
 }
 
+// A session's file whose text is HEAD's: its change is committed, from the page or elsewhere, and
+// Commit has nothing of it to take. A git review's files are committed or its own.
+function committed(file) {
+  if (!file.isCommitted || state.isGit) {
+    return [];
+  }
+  const made = span('state', 'committed');
+  made.title = 'Committed: it reads as at HEAD, so Commit has nothing of it to take';
+  return [made];
+}
+
 // The file made executable in the view, or no longer: +x or −x; else nothing.
 function modeChange(file, view) {
   const [before, after] = [file.mode?.[views[view].left], file.mode?.[views[view].right]];
@@ -1344,7 +1356,7 @@ const drawn = { list: '', waiting: '', chosen: null };
 function drawList() {
   const drawing = JSON.stringify([state.view, state.key, state.plain, state.isFlat,
     state.areUnchangedShown, state.areReviewedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
-    shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, !file.pending, !file.accepted]),
+    shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
       ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path]);
   if (drawing === drawn.list) {
@@ -1394,9 +1406,12 @@ function drawList() {
       made.appendChild(span('state', 'link')).title = 'A symbolic link: its change is where it points, accepted or rejected whole';
     }
     made.append(...modeChange(file, isFaded ? 'all' : state.view), ...editedElsewhere(file, state.view));
-    if (file.isGone || file.isNew) {
-      made.append(span('state', file.isGone ? 'gone' : 'new'));
+    // Committed says more than made or deleted, which the name's style still shows, and leaves the name room.
+    const tagged = committed(file);
+    if (!tagged.length && (file.isGone || file.isNew)) {
+      tagged.push(span('state', file.isGone ? 'gone' : 'new'));
     }
+    made.append(...tagged);
     if (file.agents?.length) {
       made.appendChild(span('state', `by ${file.agents.join(', ')}`)).title = `Edited by the session's subagent${file.agents.length > 1 ? 's' : ''}: ${file.agents.join(', ')}`;
     }

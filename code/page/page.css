@@ -315,6 +315,11 @@ body.listHidden #splitter {
   font-size: 11px;
 }
 
+/* In the file bar, a tag stands apart from the counts after it. */
+#fileCounts .state {
+  margin-right: 6px;
+}
+
 /* A file made executable, or no longer: a change of its own, so in a change's colour. */
 .state.mode {
   flex: none;

@@ -746,7 +746,7 @@ class Review:
         return {'orig': old['orig'], 'base': new['base'] if new['base'].exists() else old['base'], 'disk': new['disk']}
 
     def listing(self):
-        files = []
+        files, heads, tops = [], {}, {}
         rows = self.rows()
         moves = self.moves(rows)
         by_key = {row[0]: row for row in rows}
@@ -798,6 +798,11 @@ class Review:
                 files[-1]['accepted'] = files[-1]['accepted'] or (unchanged if is_kept else None)
                 files[-1]['all'] = files[-1]['all'] or unchanged
             files[-1]['isEditedElsewhere'] = self.source.is_edited_elsewhere(key, file, places['disk'], signatures['disk'])
+            # Its text as it reads is HEAD's: its change is committed (from a terminal, say), and Commit has
+            # nothing of it to take; a file moved it takes all the same. Of a review that commits alone.
+            tops[key] = self.source.can_commit and repository_top(existing_folder(file['path']))
+            files[-1]['isCommitted'] = bool(tops[key] and not moved_from and self.head_hash(file, heads)
+                                            == self.disk_hash(file, places['disk'], signatures['disk']))
             # What was accepted in it was lost to a rebase, and something of it is to look at.
             is_uncarried = file.get('uncarried') or moved_from and moved_from[1].get('uncarried')
             files[-1]['isUncarried'] = bool(is_uncarried) and files[-1]['pending'] is not None
@@ -839,6 +844,10 @@ class Review:
                 'scope': len(files) if is_scoped else None,
                 # Scoped to its docs: the page shows them rendered.
                 'docs': is_docs,
+                # Whether Commit has a file to take, now or once it is reviewed (commit_files()): a change in a
+                # git work tree, not the agents' own, not committed as it reads.
+                'hasToCommit': any(listed['all'] and not listed['isOther'] and tops[listed['key']] and not listed['isCommitted']
+                                   for listed in files),
                 # What its kind adds: whether it is a git review, whose changes are anyone's (isGit), and its
                 # last move to another base commit ({from, to, time, isAhead}, rebased).
                 **self.source.listing_extra(),
@@ -1512,9 +1521,10 @@ class Review:
         {top: [(listed, why, hash)]}, each a file with a change, not the agents' own, whose text is not HEAD's
         (a moved one always); why it is left out of a commit now, if it is (still_to_review, or edited
         elsewhere), else None; the hash of its text as it reads."""
-        trees, heads = {}, {}
+        trees = {}
         for listed in self.listing()['files']:
-            if listed['isOther'] or not listed['all']:
+            # Committed as it reads: nothing to commit, nor to say of it.
+            if listed['isOther'] or not listed['all'] or listed['isCommitted']:
                 continue
             top = repository_top(existing_folder(listed['path']))
             if not top:
@@ -1523,9 +1533,6 @@ class Review:
             file = self.file(listed['key'])
             place = self.places(listed['key'], file)['disk']
             hashed = self.disk_hash(file, place, signature(place))
-            # Committed as it reads: nothing to commit, nor to say of it.
-            if not listed['movedFrom'] and self.head_hash(file, heads) == hashed:
-                continue
             why = (still_to_review if listed['pending'] else
                    edited_elsewhere if listed.get('isEditedElsewhere') else None)
             entries.append((listed, why, hashed))

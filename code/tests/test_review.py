@@ -185,6 +185,30 @@ class Commits(unittest.TestCase):
         rv.flip(entry['id'])
         self.assertEqual(rv.opened(listed(rv)['a.py']['key'])['texts']['base']['sha'], review.sha(b'a1\n'))
 
+    def test_files_a_commit_took_show_committed_and_leave_commit_nothing_to_offer(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        # A file of the session's in no work tree, a note say: no commit takes it.
+        notes = review.home / f'notes-{who}'
+        notes.mkdir()
+        self.edit(notes, who, 'n.md', 'n\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        by_name = lambda: {os.path.basename(file['path']): file for file in rv.listing()['files']}
+        self.assertTrue(rv.listing()['hasToCommit'])
+        # Committed from a terminal: the next look takes the commit as accepted, and its files read as HEAD has them.
+        git(top, 'commit', '-qam', 'a2 b2')
+        rv.checkpoint()
+        self.assertEqual([by_name()[name]['isCommitted'] for name in ('a.py', 'b.py', 'n.md')], [True, True, False])
+        self.assertEqual([by_name()[name]['accepted'] is not None for name in ('a.py', 'b.py')], [True, True])
+        self.assertFalse(rv.listing()['hasToCommit'])
+        self.assertEqual(rv.commit_plan()['trees'], [])
+        # An edit after the commit is the session's to commit again.
+        self.edit(top, who, 'a.py', 'a3\n')
+        self.assertFalse(by_name()['a.py']['isCommitted'])
+        self.assertTrue(rv.listing()['hasToCommit'])
+
     def test_files_committed_before_head_was_kept_are_settled_once(self):
         top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')

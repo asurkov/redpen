@@ -120,7 +120,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   look right after a git command of the session's that moves HEAD, and the page looks as it reads its
   list. A session's record is one, across all its commits. A file committed as it is before the review
   kept HEAD (its text HEAD's, its baseline not) counts as accepted too, once, at the first look
-  (`review/settled` marks it done).
+  (`review/settled` marks it done). A session's file whose text is HEAD's says **committed** in the list
+  and the file bar, in place of new or gone, and **Commit** shows only while a file of a work tree has a
+  change not committed as it reads (`hasToCommit`): a session committed from a terminal offers nothing.
 - A file a subagent of the session edited (the Agent tool) says so in the list: "by Explore", its type.
   The record holds the session's own edits and its subagents', never another session's.
 - A file deleted is "gone", its name struck through in the removed lines' colour, in the list and
