@@ -83,6 +83,9 @@ const state = {
   isAllDiffShown: false,
   // Whether the review is a git review, its changes anyone's.
   isGit: false,
+  // What its kind offers: Reject, something to reject into; the full tree, a work tree to list.
+  canReject: true,
+  hasTree: true,
   // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
   // as kept for every review's page and apart for those scoped to docs; whether the review is scoped so;
   // the views the switch offers for the open file, and the one it shows in (views/); whether the rendered
@@ -411,7 +414,11 @@ async function refresh() {
   state.agent = listing.agent || 'Claude';
   // Commit, with changes of the work: a session's own, or a git review's, whoever made them.
   state.isGit = Boolean(listing.isGit);
-  byId('commitButton').hidden = !listing.files.some(file => !file.isOther && file.all);
+  // What the review's kind offers: Reject (something to reject into), Commit, a work tree to list in full; a
+  // review of two revisions has none of them.
+  state.canReject = listing.canReject !== false;
+  state.hasTree = listing.hasTree !== false;
+  byId('commitButton').hidden = listing.canCommit === false || !listing.files.some(file => !file.isOther && file.all);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
@@ -589,7 +596,7 @@ function keptFlatChoice() {
 // The Flat toggle pressed while the list is flat; Unchanged, the full tree's, not offered then.
 function drawFlatButton() {
   byId('flatButton').classList.toggle('chosen', state.isFlat);
-  byId('unchangedButton').hidden = !state.top || state.isFlat;
+  byId('unchangedButton').hidden = !state.top || state.isFlat || !state.hasTree;
 }
 
 function showReviewed(isOn) {
@@ -744,7 +751,7 @@ async function show(key, place) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), 'Revise', revise).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
   }
-  for (const [action, label, kind] of view.fileActions) {
+  for (const [action, label, kind] of fileActionsOf(view)) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
     if (file.movedFrom) {
       made.title = { accept: 'Keep the move', reject: `Put the file back at ${file.movedFrom}`, unaccept: 'Make the move pending again' }[action];
@@ -770,6 +777,11 @@ function hideViewsBut(shown) {
     }
   }
   state.shown = shown;
+}
+
+// The view's whole-file actions the review's kind offers: Reject only where there is something to reject into.
+function fileActionsOf(view) {
+  return view.fileActions.filter(([action]) => action !== 'reject' || state.canReject);
 }
 
 // Opens an overview's place, a block or a change it leaves out, in its file: in a view drawn over the
@@ -1470,8 +1482,8 @@ function drawList() {
           openFolderBox(folder.path);
         }, 'quiet'), 'comment').title = `Revise this folder with ${state.agent}`;
       }
-      if (acted.length && views[state.view].fileActions.length) {
-        for (const [action] of views[state.view].fileActions) {
+      if (acted.length && fileActionsOf(views[state.view]).length) {
+        for (const [action] of fileActionsOf(views[state.view])) {
           const made = button(tools, labels[action], event => {
             // The fold is not the button's.
             event.preventDefault();

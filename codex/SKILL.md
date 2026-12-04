@@ -102,6 +102,18 @@ all of, whoever made them, with a message the redpen plugin drafts by a fork of 
 never commit for them there. A review against `HEAD` follows it: after a commit what it took leaves the
 review, under the same URL, and what was accepted of the rest stays accepted.
 
+### A review of two revisions (a PR)
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --git REPO --base REV --head REV [--pr PR] [--scope PATH...] [--docs]
+```
+
+Every file that differs between two commits, no work tree's: a GitHub PR's, with `--pr` (its URL,
+`owner/repo#N`, or `N` for the origin remote's), fetched into a clone as docdiff's skill says (the clone
+needs no files checked out: the review keeps the head's texts). Accept marks a change reviewed; there
+is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
+what was accepted stays. Its comments reach the session that ran the command last, as a git review's.
+
 ## In Cursor
 
 ```bash

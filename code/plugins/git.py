@@ -53,6 +53,9 @@ class Source:
     whose_changes = 'the changes they accepted, whoever made them,'
     nothing_to_commit = 'Nothing accepted is to commit there now.'
     before_words = ' at the base commit'
+    # Reject writes into the work tree; Commit commits it.
+    can_reject = True
+    can_commit = True
 
     def __init__(self, review, info):
         self.review = review
@@ -72,6 +75,10 @@ class Source:
 
     def disk_place(self, key, file):
         return pathlib.Path(file['path'])
+
+    def other_text(self, path, name):
+        """A file the review has no change in, as every text of it reads: as it is on disk."""
+        return redpen.read_bytes(pathlib.Path(path))
 
     def is_other(self, path):
         """A file of the work tree is the work's, wherever it is."""
@@ -94,7 +101,7 @@ class Source:
     def listing_extra(self):
         """What the page's listing says of it: a git review, and the last move to another base commit,
         {from, to, time, isAhead}."""
-        return {'isGit': True, 'rebased': self.review.git.get('rebased')}
+        return {'isGit': True, 'canReject': True, 'canCommit': True, 'hasTree': True, 'rebased': self.review.git.get('rebased')}
 
     def changes_named(self):
         return f"the changes in {self.review.git['repo']} against {self.review.git['spec']}"

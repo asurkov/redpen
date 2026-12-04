@@ -543,6 +543,11 @@ class Review:
     def checkpoint(self):
         return self.source.checkpoint()
 
+    def check_action(self, action):
+        """Refuses a Reject where there is nothing to reject into: a review of two revisions'."""
+        if action == 'reject' and not self.source.can_reject:
+            raise Refusal(400, 'Nothing to reject into: the newer text is a commit. Accept marks a change reviewed.')
+
     def take_others_changes(self):
         return self.source.take_others_changes()
 
@@ -872,7 +877,7 @@ class Review:
         if (self.record / 'files' / f'{k}.json').exists():
             file = self.file(k)
             return self.read(file, name, self.places(k, file)[name])
-        return read_bytes(pathlib.Path(path))
+        return self.source.other_text(path, name)
 
     def spec_sources(self, index, name):
         """Names the sources of the spec at index as one of the review's texts has them, for its render to
@@ -927,6 +932,7 @@ class Review:
         file = self.file(key)
         if action not in actions:
             raise Refusal(400, 'No such action.')
+        self.check_action(action)
         left_name, right_name = actions[action][:2]
         moved = self.move_of(key)
         if moved and change is None:
@@ -1002,6 +1008,7 @@ class Review:
         page listed it. Returns that entry as the page shows it, its id the one Undo takes."""
         if action not in actions:
             raise Refusal(400, 'No such action.')
+        self.check_action(action)
         if not isinstance(keys, list) or not keys or not isinstance(signatures, dict) or not (isinstance(folder, str) or is_generated or is_all):
             raise Refusal(400, 'No files named.')
         listed = {listed['key']: listed for listed in self.listing()['files']}
@@ -1521,7 +1528,9 @@ class Review:
         draft, once it waits no more for one, else None.
         Of a git review, the work tree's files whose changes are all accepted, whoever made them, in its scope;
         their message is drafted by the mod of the session that ran the review (its owner), as it drafts its
-        own's."""
+        own's. A review with nothing to commit (two revisions') has an empty plan."""
+        if not self.source.can_commit:
+            return {'asked': None, 'drafter': None, 'trees': [], 'isDrafting': False, 'failedDraft': None}
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
         trees = []
         for top, entries in self.commit_files().items():
@@ -3300,6 +3309,9 @@ def main():
                              "to these files and folders, and print its page; none: the whole again")
     parser.add_argument('--git', nargs='?', const='.', metavar='REPO')
     parser.add_argument('--base', metavar='REV', help="default: the branch's upstream, else HEAD")
+    parser.add_argument('--head', metavar='REV',
+                        help='with --git: the review of base..head, two revisions, no work tree (plugins/revisions.py)')
+    parser.add_argument('--pr', metavar='PR', help='with --head: the GitHub PR they are, its URL, owner/repo#N, or N'),
     parser.add_argument('--docs', action='store_true',
                         help='with --git: scope the review to its Markdown files and ReSpec specs, shown rendered')
     args = parser.parse_args()
@@ -3336,7 +3348,8 @@ def main():
     session = args.session or next((s['session'] for s in sessions()), '')
     if args.git:
         try:
-            session = git_review(args.git, args.base, args.session)
+            session = (KINDS['revisions'].revisions_review(args.git, args.base or 'HEAD', args.head, args.pr, args.session)
+                       if args.head else git_review(args.git, args.base, args.session))
         except Refusal as e:
             sys.exit(str(e))
         if args.scope is not None or args.docs:

@@ -41,6 +41,9 @@ class Source:
     whose_changes = 'the changes of yours they accepted,'
     nothing_to_commit = "Nothing of the session's is to commit there now."
     before_words = ' before your edits'
+    # Reject writes into the work tree; Commit commits it.
+    can_reject = True
+    can_commit = True
 
     def __init__(self, review):
         self.review = review
@@ -58,6 +61,10 @@ class Source:
     def disk_place(self, key, file):
         return pathlib.Path(file['path'])
 
+    def other_text(self, path, name):
+        """A file the review has no change in, as every text of it reads: as it is on disk."""
+        return redpen.read_bytes(pathlib.Path(path))
+
     def is_other(self, path):
         """Claude Code's own files and temporary ones are not the work's."""
         return redpen.is_other(path)
@@ -69,7 +76,7 @@ class Source:
             redpen.write_atomic(review.record / 'after' / key, redpen.sha(review.read(file, 'disk', place)).encode())
 
     def listing_extra(self):
-        return {'isGit': False, 'rebased': None}
+        return {'isGit': False, 'canReject': True, 'canCommit': True, 'hasTree': True, 'rebased': None}
 
     def changes_named(self):
         return 'your changes'

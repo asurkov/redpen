@@ -396,6 +396,24 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
 - Comments reach the session that ran the command last: at once while its `review.py --wait` runs
   (the one command waits on the git reviews too), else by the mod's prompt there, or with the user's
   next message there.
+
+### A review of two revisions (a PR)
+
+`review.py --git REPO --base REV --head REV [--pr PR]` reviews every file that differs between two
+commits, a GitHub PR's say, with no work tree's (`code/plugins/revisions.py`): the repository may be a
+clone with no files checked out, as docdiff's clones of PRs are, and is never written. The head's texts
+are kept in the record (`head/<key>`), where the page reads a file's newer text, and a file the review
+has no change in (a spec's include, an image a doc shows) is read from the revision of the text shown.
+
+- Accept marks a change reviewed: the review's baseline, as ever, with Unaccept, History and Undo.
+  There is nothing to reject into nor to commit: the page offers neither Reject nor Commit, nor the
+  full tree's unchanged files.
+- With `--pr`, the review is the PR's, named by it and the clone (`pr-<owner>_<repo>-<N>-<hash>`):
+  run again with the PR's new head, the head's texts are read anew and what was accepted stays, so a
+  change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
+  the new base's text where it fits. Without `--pr` the review is of those two revisions.
+- Its comments reach the session that ran the command last, as a git review's.
+
 The page's editor is Monaco, in `code/vendor/monaco/`; `code/vendor/fetch_monaco.py` fetches it where it
 is missing.
 

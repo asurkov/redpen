@@ -1061,6 +1061,67 @@ class GitFollowsHead(unittest.TestCase):
         self.assertEqual(set(self.polled()['files'][n]['path'].rsplit('/', 1)[1] for n in range(2)), {'b.md', 'c.md'})
 
 
+class Revisions(unittest.TestCase):
+    """A review of two revisions, a PR's: the head's texts kept in the record, Accept marking a change
+    reviewed, nothing to reject into nor to commit, and what was accepted kept as the PR gets commits."""
+
+    def setUp(self):
+        self.top = repo({'a.md': 'a1\nshared\n', 'b.md': 'b1\n', 'gone.md': 'g\n'})
+        self.base = git(self.top, 'rev-parse', 'HEAD').strip()
+        self.head = self.committed({'a.md': 'A1\nshared\n', 'b.md': 'B1\n', 'new.md': 'n\n', 'gone.md': None})
+        self.rv = self.reviewed(self.head)
+
+    def committed(self, files, on=None):
+        """A commit of the files on the PR's branch (on its last commit), the work tree left at the base."""
+        git(self.top, 'checkout', '-q', on or self.base, '-B', 'pr')
+        write(self.top, files)
+        git(self.top, 'add', '-A')
+        git(self.top, 'commit', '-qm', 'pr')
+        head = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', self.base)
+        return head
+
+    def reviewed(self, head):
+        return review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, head, 'me/docs#7', ''))
+
+    def accept(self, name):
+        key = listed(self.rv)[name]['key']
+        self.rv.apply(key, 'accept', None, scratch.expected(self.rv, key, 'accept'))
+
+    def test_its_files_are_the_heads_accept_marks_them_reviewed_and_nothing_is_rejected_or_committed(self):
+        files = listed(self.rv)
+        self.assertEqual(set(files), {'a.md', 'b.md', 'new.md', 'gone.md'})
+        self.assertEqual((files['new.md']['isNew'], files['gone.md']['isGone']), (True, True))
+        self.assertEqual(self.rv.opened(files['a.md']['key'])['texts']['disk']['text'], 'A1\nshared\n')
+        listing = self.rv.listing()
+        self.assertEqual((listing['title'], listing['canReject'], listing['canCommit'], listing['hasTree']), ('me/docs#7', False, False, False))
+        self.accept('a.md')
+        self.assertIsNone(listed(self.rv)['a.md']['pending'])
+        key = files['b.md']['key']
+        with self.assertRaises(review.Refusal):
+            self.rv.apply(key, 'reject', None, scratch.expected(self.rv, key, 'reject'))
+        self.assertEqual(self.rv.commit_plan()['trees'], [])
+        # The work tree, at the base, is never read nor written.
+        self.assertEqual((self.top / 'a.md').read_text(), 'a1\nshared\n')
+
+    def test_a_new_head_of_the_pr_keeps_what_was_accepted(self):
+        self.accept('a.md')
+        head = self.committed({'b.md': 'B2\n', 'new.md': None}, on=self.head)
+        rv = self.reviewed(head)
+        self.assertEqual(rv.session, self.rv.session)
+        files = listed(rv)
+        # a.md is as accepted; b.md shows its new text; new.md, gone from the head, left the review.
+        self.assertEqual(set(files), {'a.md', 'b.md', 'gone.md'})
+        self.assertIsNone(files['a.md']['pending'])
+        self.assertEqual(rv.opened(files['b.md']['key'])['texts']['disk']['text'], 'B2\n')
+
+    def test_a_file_the_review_has_no_change_in_reads_as_each_revision_has_it(self):
+        head = self.committed({'a.md': 'A1\nshared\n', 'img.txt': 'head\n'})
+        rv = self.reviewed(head)
+        self.assertEqual(rv.side_text(str(self.top / 'img.txt'), 'disk'), b'head\n')
+        self.assertIsNone(rv.side_text(str(self.top / 'img.txt'), 'orig'))
+
+
 class Scope(unittest.TestCase):
     """A session's review scoped to a patch of its work (--scope): its files alone, a change the recorder did
     not see taken in, and Commit of the patch alone."""
