@@ -1115,6 +1115,45 @@ class Revisions(unittest.TestCase):
         self.assertIsNone(files['a.md']['pending'])
         self.assertEqual(rv.opened(files['b.md']['key'])['texts']['disk']['text'], 'B2\n')
 
+    def github_data(self):
+        """The PR's comments as GitHub's API lists them, each diff hunk ending at the line it is on: a thread on
+        a.md's head (a comment and a reply), one on gone.md's base, one of a pending review, and one resolved."""
+        line = lambda id, path, side, line, body, hunk, reply=None, review=1: {
+            'id': id, 'path': path, 'side': side, 'line': line, 'original_line': line, 'body': body, 'diff_hunk': hunk,
+            'in_reply_to_id': reply, 'pull_request_review_id': review, 'user': {'login': 'ana'}, 'html_url': f'https://github.com/me/docs/pull/7#r{id}',
+            'created_at': f'2026-12-01T10:0{id % 10}:00Z'}
+        return {'review': [line(11, 'a.md', 'RIGHT', 1, 'Why upper case?', '@@ -1,2 +1,2 @@\n-a1\n+A1'),
+                           line(12, 'a.md', 'RIGHT', 1, 'Agreed.', '@@ -1,2 +1,2 @@\n-a1\n+A1', reply=11),
+                           line(13, 'gone.md', 'LEFT', 1, 'Keep this one.', '@@ -1 +0,0 @@\n-g'),
+                           line(14, 'b.md', 'RIGHT', 1, 'Not posted yet.', '@@ -1 +1 @@\n-b1\n+B1', review=2),
+                           line(15, 'b.md', 'RIGHT', 1, 'Settled.', '@@ -1 +1 @@\n-b1\n+B1')],
+                'issue': [], 'reviews': [{'id': 2, 'state': 'PENDING'}]}
+
+    def test_the_prs_comments_on_github_are_threads_of_their_own_read_only(self):
+        write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
+                                                          'threads': [{'id': 'T15', 'root': 15, 'resolved': True, 'by': 'ana'}]})})
+        threads = {thread['id']: thread for thread in self.rv.listing()['threads']}
+        self.assertEqual(set(threads), {'gh-11', 'gh-13'})
+        on_a, on_gone = threads['gh-11'], threads['gh-13']
+        self.assertEqual((on_a['side'], on_a['start'], on_a['end'], on_a['quote'], on_a['origin']), ('disk', 1, 1, 'A1', 'GitHub'))
+        self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in on_a['entries']],
+                         [('github', 'ana', 'Why upper case?'), ('github', 'ana', 'Agreed.')])
+        self.assertEqual((on_gone['side'], on_gone['quote'], on_gone['key']), ('orig', 'g', listed(self.rv)['gone.md']['key']))
+        # Read only: no reply goes into it.
+        with self.assertRaises(review.Refusal):
+            self.rv.comment({'key': on_a['key'], 'side': 'disk', 'start': 1, 'end': 1, 'text': 'Me too.', 'thread': 'gh-11'})
+
+    def test_the_page_loading_asks_github_for_them_behind_it(self):
+        github = review.shared('github')
+        with mock.patch.object(github, 'fetch', return_value={'data': self.github_data(), 'checked': time.time()}) as fetched:
+            self.rv.source.on_page_load(None)
+            for _ in range(100):
+                if self.rv.session not in review.KINDS['revisions'].fetching:
+                    break
+                time.sleep(0.02)
+        self.assertEqual(fetched.call_args.args[:2], ('me/docs', 7))
+        self.assertIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+
     def test_a_file_the_review_has_no_change_in_reads_as_each_revision_has_it(self):
         head = self.committed({'a.md': 'A1\nshared\n', 'img.txt': 'head\n'})
         rv = self.reviewed(head)

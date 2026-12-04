@@ -825,7 +825,8 @@ class Review:
         return {'session': self.session, 'title': info.get('title') or 'Claude session', 'agent': self.agent(), 'files': files,
                 'goneFolders': sorted(gone_folders),
                 'comments': [comment for comment in self.comments() if not comment.get('describe')],
-                'threads': self.threads(),
+                # Its own threads, then those from elsewhere its kind reads (a PR's on GitHub), read only.
+                'threads': self.threads() + self.source.remote_threads(),
                 # The overview kept, by its file's signature, where an ask for one is, and when the session's
                 # edits last changed the work, which may make it old.
                 'outline': {'signature': signature(self.folder / 'outline.json'), 'asked': self.asked_state(),

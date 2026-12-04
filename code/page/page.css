@@ -1543,3 +1543,9 @@ button.commitFile.out:hover:not(:disabled) {
     display: none;
   }
 }
+
+/* A thread from elsewhere (a PR's on GitHub), read only: its way there, at the foot's right. */
+.thread .remote {
+  font-size: 11px;
+  color: var(--dim);
+}

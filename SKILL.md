@@ -156,7 +156,9 @@ Every file that differs between two commits, no work tree's: a GitHub PR's, with
 `owner/repo#N`, or `N` for the origin remote's), fetched into a clone as docdiff's skill says (the clone
 needs no files checked out: the review keeps the head's texts). Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
-what was accepted stays. Its comments reach the session that ran the command last, as a git review's.
+what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
+only, each with **Open on GitHub ↗**. Its comments reach the session that ran the command last, as a
+git review's.
 
 ## In Cursor
 

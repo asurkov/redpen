@@ -94,6 +94,10 @@ class Source:
         return (f"The review shows {len(kept)} file{'s' if len(kept) != 1 else ''} of the session's." if kept else
                 "The review shows the session's whole work.")
 
+    def remote_threads(self):
+        """Threads from elsewhere, read only: none."""
+        return []
+
     def on_page_load(self, lock):
         pass
 

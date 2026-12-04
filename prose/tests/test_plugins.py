@@ -275,7 +275,9 @@ class Suggestions(unittest.TestCase):
 class Pushes(unittest.TestCase):
     def setUp(self):
         self.sent = []
-        self.call = github.call
+        # GitHub's client, where the plugin's calls go (../base/github.py).
+        self.client = docdiff.shared('github')
+        self.call = self.client.call
         os.environ['GITHUB_TOKEN'] = 'test'
 
         # GitHub: no pending review yet; the POST starts one, review 7, with the comments it sends.
@@ -287,10 +289,10 @@ class Pushes(unittest.TestCase):
             if url.endswith('/reviews/7/comments') and posted:
                 return [{'id': 70 + i, 'path': c['path'], 'body': c['body']} for i, c in enumerate(posted['comments'])], None
             return [], None
-        github.call = call
+        self.client.call = call
 
     def tearDown(self):
-        github.call = self.call
+        self.client.call = self.call
         os.environ.pop('GITHUB_TOKEN', None)
 
     def test_a_comment_over_lines_goes_as_a_range_and_one_on_a_line_as_that_line(self):

@@ -166,6 +166,10 @@ class Source:
         which = 'the docs in the paths named' if docs and kept else 'its docs' if docs else 'those in the paths named'
         return f"The review shows {shown} file{'s' if shown != 1 else ''}: {which}."
 
+    def remote_threads(self):
+        """Threads from elsewhere, read only: none."""
+        return []
+
     def on_page_load(self, lock):
         """Its files are found anew as its page loads: the page shows those it has at once, and the others
         as they are found."""

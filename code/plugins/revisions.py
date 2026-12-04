@@ -12,7 +12,7 @@ PR was rebased), what was accepted is put into the new base's text where it fits
 carried over (rebased_text() in plugins/git.py).
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import json, os, pathlib, re
+import json, os, pathlib, re, threading, time
 
 KIND = 'revisions'
 ORDER = 20
@@ -242,8 +242,78 @@ class Source:
         which = 'the docs in the paths named' if docs and kept else 'its docs' if docs else 'those in the paths named'
         return f"The review shows {shown} file{'s' if shown != 1 else ''}: {which}."
 
+    def remote_threads(self):
+        """The PR's review threads on GitHub, read only, as the page shows threads: each on the lines of the
+        head (a comment on GitHub's right side) or the base (its left) it is on, found again by the lines it
+        quotes where the text moved; its comments, the oldest first, each its author's. Not the pending
+        review's (GitHub shows them to its author alone), nor a resolved thread. From the record's
+        review/github.json, which on_page_load() brings up to date."""
+        cache = redpen.read_json(self.review.folder / 'github.json', {}) or {}
+        data = cache.get('data') or {}
+        pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
+        resolved = {t.get('root') for t in cache.get('threads') or [] if t.get('resolved')}
+        roots = {}
+        for c in sorted((c for c in data.get('review') or [] if c.get('pull_request_review_id') not in pending),
+                        key=lambda c: c.get('created_at') or ''):
+            roots.setdefault(c.get('in_reply_to_id') or c.get('id'), []).append(c)
+        out = []
+        for root_id, said in roots.items():
+            root = next((c for c in said if c.get('id') == root_id), said[0])
+            if root_id in resolved or not root.get('path'):
+                continue
+            out.append({**self.commented_lines(root), 'id': f'gh-{root_id}', 'origin': 'GitHub', 'url': root.get('html_url'),
+                        'entries': [{'id': f"gh-{c.get('id')}", 'by': 'github', 'author': (c.get('user') or {}).get('login') or '?',
+                                     'time': c.get('created_at'), 'text': c.get('body') or '', 'url': c.get('html_url')} for c in said]})
+        return out
+
+    def commented_lines(self, comment):
+        """Where a GitHub line comment is in the review's texts: its file, its side (the head's text, disk,
+        for GitHub's right side; the base's, orig, for its left), its lines, and the lines it quotes, the
+        last of its diff hunk on that side; an outdated one (no line in GitHub's head now) by its old lines,
+        and with none, on the whole file."""
+        path = str(pathlib.Path(self.of['repo']) / comment['path'])
+        side = 'orig' if comment.get('side') == 'LEFT' else 'disk'
+        end = comment.get('line') or comment.get('original_line')
+        start = comment.get('start_line') or comment.get('original_start_line') or end
+        hunk = [line for line in (comment.get('diff_hunk') or '').split('\n')[1:]
+                if line[:1] in (('-', ' ') if side == 'orig' else ('+', ' '))]
+        count = (end - start + 1) if end and start else 1
+        quote = '\n'.join(line[1:] for line in hunk[-count:]) if hunk else ''
+        return {'key': redpen.key(path), 'path': path, 'side': side, 'start': start, 'end': end, 'quote': quote,
+                'isFile': not end, 'isOutdated': comment.get('line') is None}
+
     def on_page_load(self, lock):
-        pass
+        """A PR's comments on GitHub are asked for again as its page loads, once they are older than
+        github.FRESH, behind the page: it shows those it has at once."""
+        if not self.of.get('pr'):
+            return
+        place = self.review.folder / 'github.json'
+        cache = redpen.read_json(place, {}) or {}
+        if time.time() - (cache.get('checked') or 0) <= redpen.shared('github').FRESH:
+            return
+        with fetching_lock:
+            if self.review.session in fetching:
+                return
+            fetching.add(self.review.session)
+
+        def run():
+            try:
+                github = redpen.shared('github')
+                slug, number = self.of['pr'].split('#')
+                got = github.fetch(slug, int(number), redpen.read_json(place, {}) or {})
+                redpen.write_atomic(place, json.dumps(got, ensure_ascii=False).encode())
+            except (OSError, ValueError):
+                pass
+            finally:
+                with fetching_lock:
+                    fetching.discard(self.review.session)
+
+        threading.Thread(target=run, daemon=True).start()
 
     def on_poll(self, lock):
         pass
+
+
+# The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.
+fetching = set()
+fetching_lock = threading.Lock()

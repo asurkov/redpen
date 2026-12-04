@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, goesWords, loaded, marked } from './editor.js';
+import { DiffView, awaitedWords, button, goesWords, loaded, marked, remoteWay } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, span } from './ui.js';
@@ -2071,7 +2071,7 @@ function threadBox(thread, writing, on) {
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
-    head.appendChild(document.createElement('b')).textContent = entry.by === 'claude' ? state.agent : 'You';
+    head.appendChild(document.createElement('b')).textContent = entry.by === 'claude' ? state.agent : entry.by === 'github' ? `@${entry.author}` : 'You';
     head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), span('spring', ''));
     if (entry.state === 'draft') {
       button(head, '✕', () => uncomment(entry.id), 'quiet').title = 'Delete the comment';
@@ -2113,6 +2113,9 @@ function threadBox(thread, writing, on) {
       requestAnimationFrame(() => input.focus());
     }
     writing.input = input;
+  } else if (thread.origin) {
+    // A thread from elsewhere (a PR's on GitHub), read only: a way to it there.
+    foot.append(span('spring', ''), remoteWay(thread));
   } else {
     foot.append(span('spring', ''));
     if (thread.entries.some(entry => entry.state !== 'draft')) {
@@ -2326,7 +2329,8 @@ function drawWaiting() {
     const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
       : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
     row.append(span('where', where));
-    row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
+    row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : last.by === 'github' ? `@${last.author} on GitHub`
+      : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
     text.className = 'text';
     if (thread.entries.length === 1 && last.state === 'draft') {

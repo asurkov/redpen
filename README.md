@@ -412,6 +412,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   run again with the PR's new head, the head's texts are read anew and what was accepted stays, so a
   change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
   the new base's text where it fits. Without `--pr` the review is of those two revisions.
+- With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
+  lines of the head (GitHub's right side) or the base (its left) it is on, found again by the lines it
+  quotes where the text moved (an outdated one says so), with its comments, each its author's, and
+  **Open on GitHub ↗**; a pending review's comments, and a thread resolved there, are left out. The page
+  loading asks GitHub for them again once they are older than five minutes, behind the page
+  (`base/github.py`, shared with docdiff; a token only from `GITHUB_TOKEN`, never kept; without one,
+  resolved threads are not known).
 - Its comments reach the session that ran the command last, as a git review's.
 
 The page's editor is Monaco, in `code/vendor/monaco/`; `code/vendor/fetch_monaco.py` fetches it where it

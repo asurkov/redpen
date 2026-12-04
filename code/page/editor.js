@@ -505,7 +505,7 @@ export class DiffView {
       const head = row.appendChild(document.createElement('div'));
       head.className = 'head';
       const who = head.appendChild(document.createElement('b'));
-      who.textContent = entry.by === 'claude' ? this.agent : 'You';
+      who.textContent = entry.by === 'claude' ? this.agent : entry.by === 'github' ? `@${entry.author}` : 'You';
       head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
       if (entry.state === 'draft') {
         button(head, '✕', () => this.handlers.uncomment(entry.id), 'quiet').title = 'Delete the comment';
@@ -561,6 +561,9 @@ export class DiffView {
       foot.append(goesWords(this.agent, this.delivery), spring());
       button(foot, 'Cancel', () => this.replyIn(null), 'quiet');
       button(foot, 'Add reply', send, 'main');
+    } else if (thread.origin) {
+      // A thread from elsewhere (a PR's on GitHub), read only: a way to it there.
+      foot.append(remoteWay(thread));
     } else if (thread.entries.some(entry => entry.state !== 'draft')) {
       button(foot, 'Reply', () => this.replyIn(thread.id), 'quiet');
       button(foot, 'Resolve', () => this.handlers.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
@@ -826,6 +829,22 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 
 // What was said, drawn from the little Markdown it may hold: fenced code, lists, `code`, **bold**
 // and links to the web. Everything else stays as typed.
+// A way from a thread from elsewhere to where it is (a PR's on GitHub): its link, opened in a new tab, and
+// whether it is outdated there.
+export function remoteWay(thread) {
+  const way = document.createElement('span');
+  way.className = 'remote';
+  if (thread.isOutdated) {
+    way.append(Object.assign(document.createElement('span'), { className: 'state', textContent: 'outdated' }), ' ');
+  }
+  const link = way.appendChild(document.createElement('a'));
+  link.textContent = `Open on ${thread.origin} ↗`;
+  link.href = /^https:\/\//.test(thread.url || '') ? thread.url : '#';
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return way;
+}
+
 export function marked(text) {
   const said = document.createElement('div');
   said.className = 'said';
