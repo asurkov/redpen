@@ -289,13 +289,34 @@ async function openRedpen($: EngineInterface, surface: string, path?: string, is
 
 
 
-// What the last asks for an overview did, a line for each step, in the record's review/ask.log: a failure
-// there says why, never silently.
-async function trace($: EngineInterface, line: string) {
-  const place = `${(await places($)).record}/review/ask.log`
-  const was = await $.fs.read(place).catch(() => '')
-  const lines = [...String(was).split('\n').filter(Boolean), `${new Date().toISOString()} ${line}`].slice(-40)
-  await $.fs.write(place, `${lines.join('\n')}\n`).catch(() => undefined)
+// What the last asks for an overview and openings of the page did, a line for each step, in the record's
+// review/ask.log: a failure there says why, never silently. Lines are written one after another, so an ask
+// and an opening that run at once lose none.
+let tracing: Promise<void> = Promise.resolve()
+
+function trace($: EngineInterface, line: string) {
+  const stamped = `${new Date().toISOString()} ${line}`
+  tracing = tracing.then(async () => {
+    const place = `${(await places($)).record}/review/ask.log`
+    const was = await $.fs.read(place).catch(() => '')
+    const lines = [...String(was).split('\n').filter(Boolean), stamped].slice(-40)
+    await $.fs.write(place, `${lines.join('\n')}\n`).catch(() => undefined)
+  }).catch(() => undefined)
+  return tracing
+}
+
+// Calls a tool of the desktop's Browser pane or view server, and traces what it answered: a page that opened
+// out of sight says in ask.log which step did not take.
+async function tracedCall($: EngineInterface, server: string, tool: string, args: Record<string, unknown>) {
+  const result = await $.mcp.call(server, tool, args).catch(async error => {
+    await trace($, `${tool} threw: ${error}`)
+    return undefined
+  })
+  if (result) {
+    const said = result.content.map(block => block.text ?? '').join('').replace(/\s+/g, ' ').slice(0, 160)
+    await trace($, `${tool} ${result.isError ? 'failed' : 'answered'}: ${said}`)
+  }
+  return result
 }
 
 // The review opened with changes no overview covers: Claude is asked for one by a question over the
@@ -355,13 +376,14 @@ async function showRedpen($: EngineInterface, surface: string, path?: string) {
     return
   }
   const linked = path ? `${url}#${path.split('/').map(encodeURIComponent).join('/')}` : url
+  await trace($, `opening the page on the ${surface}`)
   const browser = surface === 'desktop' ? await $.mcp.connect(browserServer).catch(() => undefined) : undefined
   if (!browser?.isConnected) {
+    if (surface === 'desktop') await trace($, 'no Browser pane to reach: opened in the default browser')
     await $.process.run(['/usr/bin/open', linked])
     return
   }
-  const call = (tool: string, args: Record<string, unknown>) =>
-    $.mcp.call(browser.server, tool, args).catch(() => undefined)
+  const call = (tool: string, args: Record<string, unknown>) => tracedCall($, browser.server, tool, args)
   const tab = await read($, redpenTab)
   const tabs = (openingJson(await call('tabs_context', {}))?.tabs ?? []) as { tabId: string }[]
   const isOpen = tab.url === url && tabs.some(open => open.tabId === tab.id)
@@ -376,7 +398,8 @@ async function showRedpen($: EngineInterface, surface: string, path?: string) {
   if (!isOpen) await update($, redpenTab, () => ({ id: String(openingJson(shown)?.tabId ?? ''), url }))
   // The page opens behind whatever the side shows; the app's own view server brings the pane to the front.
   const view = await $.mcp.connect(viewServer).catch(() => undefined)
-  if (view?.isConnected) await $.mcp.call(view.server, 'show_pane', { pane: 'preview' }).catch(() => undefined)
+  if (view?.isConnected) await tracedCall($, view.server, 'show_pane', { pane: 'preview' })
+  else await trace($, 'no view server to reach: the pane was not brought to the front')
 }
 
 // The agents' own files (Claude's and Codex's settings, skills, mods and memory, the desktop app's
@@ -469,8 +492,10 @@ async function endedEditing($: EngineInterface, before: Map<string, number>, isP
   const { changed } = sortedFiles(await read($, files), (await places($)).home)
   if (!changed.some(file => edited.has(file.key))) return
   void askOverview($)
-  if (isPaneUsed) return
-  if ((await $.session.surfaces()).includes('desktop')) await openRedpen($, 'desktop', undefined, false)
+  if (isPaneUsed) return trace($, 'a turn that edited the work ended; it used the Browser pane, so the page stays shut')
+  const surfaces = await $.session.surfaces()
+  await trace($, `a turn that edited the work ended; the session draws on: ${surfaces.join(', ') || 'nothing'}`)
+  if (surfaces.includes('desktop')) await openRedpen($, 'desktop', undefined, false)
   else isOpenOwed = true
 }
 

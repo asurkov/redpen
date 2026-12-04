@@ -157,13 +157,15 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     written(`${record}/review/unwatched-comment`, 'time')
   }
   const watcher = () => entries.get(`${record}/review/mod-watcher`)
+  // The steps review/ask.log traced, without their times.
+  const askLog = () => (entries.get(`${record}/review/ask.log`) ?? '').split('\n').filter(Boolean).map(line => line.replace(/^\S+ /, ''))
   // The page's Commit opened: its ask for commit messages.
   const askCommit = () => {
     disk.add(`${record}/review/commit-ask.json`)
     written(`${record}/review/commit-ask.json`, { time: 'now' })
   }
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
-    markComments, watcher, repos, committing, commitDrafts, commitRefusals, askCommit, toasts, logs }
+    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, toasts, logs }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -476,7 +478,7 @@ test('a file in the pane opens the review at that file, in the tab open already'
 })
 
 test('a turn that edited the work asks for its overview and opens the review as it ends', async ($, on) => {
-  const { marks, surfaces, clock, asking, forked } = session(on, [
+  const { marks, surfaces, clock, asking, forked, askLog } = session(on, [
     { path: file, numstat: '2\t1' },
     { path: '/h/.claude/settings.json', numstat: '1\t0' },
   ])
@@ -508,6 +510,14 @@ test('a turn that edited the work asks for its overview and opens the review as 
 
   await turn(['k0'])
   expect([opens(), forked.length]).toEqual([1, 1])
+  // ask.log says what the turn's end did and what each call to the desktop's panes answered.
+  expect(askLog().filter(line => !/overview|^review\.py/.test(line))).toEqual([
+    'a turn that edited the work ended; the session draws on: desktop',
+    'opening the page on the desktop',
+    'tabs_context answered: {"tabs":[],"tabId":"tab-1"}',
+    'preview_start answered: {"tabs":[],"tabId":"tab-1"}',
+    'show_pane answered: {"tabs":[],"tabId":"tab-1"}',
+  ])
   // No edit, or only one to Claude's own files: nothing opens, nothing is asked.
   await turn([])
   await turn(['k1'])
