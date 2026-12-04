@@ -17,16 +17,19 @@ const barHeight = 24;
 // agent: the one the review's comments go to, Claude or Codex; delivery, as goesWords() takes it.
 export const awaitedWords = (agent, delivery) => ({
   draft: goesWords(agent, delivery),
+  pushed: 'In your pending review on GitHub: submit it there',
   sent: `Waiting for ${agent} to take it…`,
   taken: `${agent} is answering…`,
 });
 
 // Where a comment being written goes, by the review's delivery (review.py's Review.delivery()): 'now',
 // to the agent at once, by its waiting command or by the Claude Code mod of its idle session; 'turn', by
-// that mod once the session's turn ends; else with the user's next message in the chat.
+// that mod once the session's turn ends; 'github', a PR review's, to GitHub once Push sends it; else with
+// the user's next message in the chat.
 export const goesWords = (agent, delivery) =>
-  delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
-    : `Goes to ${agent} with your next message in the chat`;
+  delivery === 'github' ? 'A draft until Push sends it to your pending review on GitHub'
+    : delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
+      : `Goes to ${agent} with your next message in the chat`;
 
 // The tokens (base/tokens.css) a mark in the overview ruler takes its colour from, by its kind.
 const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', commented: '--amber', answered: '--dim' };
@@ -510,7 +513,8 @@ export class DiffView {
       if (entry.state === 'draft') {
         button(head, '✕', () => this.handlers.uncomment(entry.id), 'quiet').title = 'Delete the comment';
       }
-      row.appendChild(marked(entry.text));
+      row.appendChild(marked(entry.text, thread.quote));
+      leftWhy(row, entry);
       // The change Claude made in answer: a way to it, while the page lists its file.
       if (entry.change) {
         const { key, path, line } = entry.change;
@@ -530,7 +534,7 @@ export class DiffView {
       const row = box.appendChild(document.createElement('div'));
       row.className = `entry claude awaited ${last.state}`;
       row.appendChild(document.createElement('div')).className = 'head';
-      row.lastChild.appendChild(document.createElement('b')).textContent = this.agent;
+      row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || this.agent;
       row.appendChild(document.createElement('div')).textContent = awaited;
       row.lastChild.className = 'said';
     }
@@ -561,9 +565,8 @@ export class DiffView {
       foot.append(goesWords(this.agent, this.delivery), spring());
       button(foot, 'Cancel', () => this.replyIn(null), 'quiet');
       button(foot, 'Add reply', send, 'main');
-    } else if (thread.origin) {
-      // A thread from elsewhere (a PR's on GitHub), read only: a way to it there.
-      foot.append(remoteWay(thread));
+    } else if (thread.origin || thread.goesTo) {
+      elsewhereFoot(foot, thread, this.handlers.settle);
     } else if (thread.entries.some(entry => entry.state !== 'draft')) {
       button(foot, 'Reply', () => this.replyIn(thread.id), 'quiet');
       button(foot, 'Resolve', () => this.handlers.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
@@ -723,13 +726,24 @@ export class DiffView {
     const head = box.appendChild(document.createElement('div'));
     head.className = 'head';
     const lines = target.start === target.end ? `line ${target.start}` : `lines ${target.start}–${target.end}`;
-    head.append(`Revise ${target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`} with ${this.agent}`, spring());
+    const isForGitHub = this.delivery === 'github';
+    head.append(`Revise ${target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`} ${isForGitHub ? 'on GitHub' : `with ${this.agent}`}`, spring());
     button(head, '✕', () => this.dropWidget('box'), 'quiet').title = 'Close';
     const input = box.appendChild(document.createElement('textarea'));
-    input.placeholder = 'What to change, or what to ask before you accept';
+    input.placeholder = isForGitHub ? 'Your comment on the PR, a draft until you push it' : 'What to change, or what to ask before you accept';
     const foot = box.appendChild(document.createElement('div'));
     foot.className = 'foot';
     foot.append(goesWords(this.agent, this.delivery), spring());
+    // On GitHub, a suggested change: the lines as they read, to be edited into what they should read. GitHub
+    // takes one on the newer text's lines alone.
+    if (isForGitHub && target.side === this.sides.right && !target.isFile && !target.isRemoved) {
+      button(foot, 'Suggest', () => {
+        const model = this.shown.getModel();
+        const read = Array.from({ length: target.end - target.start + 1 }, (_, at) => model.getLineContent(target.start + at));
+        input.value += `${input.value && !input.value.endsWith('\n') ? '\n' : ''}\`\`\`suggestion\n${read.join('\n')}\n\`\`\`\n`;
+        input.focus();
+      }, 'quiet').title = 'A suggested change: the lines as they read, to edit into what they should read';
+    }
     const send = () => {
       if (input.value.trim()) {
         // Removed lines are counted in the text they were removed from.
@@ -827,10 +841,8 @@ function focusLaidOut(input, focused, triesLeft = 30) {
   }
 }
 
-// What was said, drawn from the little Markdown it may hold: fenced code, lists, `code`, **bold**
-// and links to the web. Everything else stays as typed.
-// A way from a thread from elsewhere to where it is (a PR's on GitHub): its link, opened in a new tab, and
-// whether it is outdated there.
+// A way from a thread from elsewhere to where it is (a PR's on GitHub), or from a draft for it to where it
+// waits there: its link, opened in a new tab, and whether it is outdated there.
 export function remoteWay(thread) {
   const way = document.createElement('span');
   way.className = 'remote';
@@ -838,14 +850,35 @@ export function remoteWay(thread) {
     way.append(Object.assign(document.createElement('span'), { className: 'state', textContent: 'outdated' }), ' ');
   }
   const link = way.appendChild(document.createElement('a'));
-  link.textContent = `Open on ${thread.origin} ↗`;
+  link.textContent = `Open on ${thread.origin || thread.goesTo} ↗`;
   link.href = /^https:\/\//.test(thread.url || '') ? thread.url : '#';
   link.target = '_blank';
   link.rel = 'noopener';
   return way;
 }
 
-export function marked(text) {
+// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it: a way to it there where
+// it has one, and Resolve where it can be resolved from here (settle(id, resolved)).
+export function elsewhereFoot(foot, thread, settle) {
+  if (thread.url) {
+    foot.append(remoteWay(thread));
+  }
+  if (thread.canSettle) {
+    button(foot, 'Resolve', () => settle(thread.id, true), 'quiet').title = `Resolve the conversation on ${thread.origin}`;
+  }
+}
+
+// Why a push left a draft out, under it.
+export function leftWhy(row, entry) {
+  if (entry.left) {
+    row.appendChild(Object.assign(document.createElement('div'), { className: 'left', textContent: `Not pushed: ${entry.left}` }));
+  }
+}
+
+// What was said, drawn from the little Markdown it may hold: fenced code, lists, `code`, **bold**
+// and links to the web; a ```suggestion block as GitHub shows a suggested change, the lines it replaces
+// (quote, the lines its comment is on) and its own. Everything else stays as typed.
+export function marked(text, quote) {
   const said = document.createElement('div');
   said.className = 'said';
   const lines = text.split('\n');
@@ -863,7 +896,12 @@ export function marked(text) {
       close();
       const end = lines.findIndex((other, at) => at > index && other.trimStart().startsWith('```'));
       const last = end < 0 ? lines.length : end;
-      said.appendChild(document.createElement('pre')).textContent = lines.slice(index + 1, last).join('\n');
+      const block = lines.slice(index + 1, last).join('\n');
+      if (line.trim() === '```suggestion') {
+        said.appendChild(suggested(quote, block));
+      } else {
+        said.appendChild(document.createElement('pre')).textContent = block;
+      }
       index = last;
     } else if (listed.test(line)) {
       close();
@@ -889,6 +927,18 @@ export function marked(text) {
   }
   close();
   return said;
+}
+
+// A suggested change: its caption, the lines it replaces where they are known, and its own.
+function suggested(quote, block) {
+  const node = document.createElement('div');
+  node.className = 'suggested';
+  node.appendChild(Object.assign(document.createElement('div'), { className: 'caption', textContent: 'Suggested change' }));
+  if (quote) {
+    node.appendChild(Object.assign(document.createElement('pre'), { className: 'removed', textContent: quote.replace(/\n$/, '') }));
+  }
+  node.appendChild(Object.assign(document.createElement('pre'), { className: 'added', textContent: block }));
+  return node;
 }
 
 // A line's `code`, **bold** and [links](https://…) as nodes, the rest as text.

@@ -94,9 +94,20 @@ class Source:
         return (f"The review shows {len(kept)} file{'s' if len(kept) != 1 else ''} of the session's." if kept else
                 "The review shows the session's whole work.")
 
-    def remote_threads(self):
-        """Threads from elsewhere, read only: none."""
+    def threads(self):
+        """Threads the review adds to its own: none."""
         return []
+
+    def delivery(self):
+        """Its comments reach the session, when the channel says (None)."""
+        return None
+
+    def keep_comment(self, comment, body):
+        """Its comments are the review's own, kept to be sent: it keeps none itself."""
+        return False
+
+    def drop_comment(self, comment_id):
+        return False
 
     def on_page_load(self, lock):
         pass

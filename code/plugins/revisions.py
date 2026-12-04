@@ -6,7 +6,9 @@ where the page reads a file's newer text, as nothing on disk holds them: the rep
 with no files checked out, as docdiff's clones of PRs are.
 
 Accept marks a change reviewed, the review's baseline as ever. There is nothing to reject into nor to
-commit: neither is offered. Run again with another head (the PR got commits), the head's texts are read
+commit: neither is offered. A PR's review: its threads on GitHub show read only, each resolved or reopened
+there on a click (with GITHUB_TOKEN); a comment made on it is a draft for GitHub, review/github-drafts.json,
+which reaches no session: Push sends the drafts as your pending review, which you submit on GitHub. Run again with another head (the PR got commits), the head's texts are read
 anew and what was accepted stays, so a change still in the head stays reviewed; with another base (the
 PR was rebased), what was accepted is put into the new base's text where it fits, as a git review's is
 carried over (rebased_text() in plugins/git.py).
@@ -197,9 +199,12 @@ class Source:
         pass
 
     def listing_extra(self):
-        """A git review's, with nothing to reject into nor to commit, and no work tree to list."""
+        """A git review's, with nothing to reject into nor to commit, and no work tree to list; a PR's, how
+        many of its drafts for GitHub a push would send (toPush)."""
         return {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': self.of.get('pr'),
-                'rebased': self.of.get('rebased')}
+                'rebased': self.of.get('rebased'),
+                **({'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text'))}
+                   if self.of.get('pr') else {})}
 
     def changes_named(self):
         return (f"the changes of the PR {self.of['pr']}" if self.of.get('pr') else
@@ -242,16 +247,87 @@ class Source:
         which = 'the docs in the paths named' if docs and kept else 'its docs' if docs else 'those in the paths named'
         return f"The review shows {shown} file{'s' if shown != 1 else ''}: {which}."
 
-    def remote_threads(self):
+    def delivery(self):
+        """A PR review's comments are drafts for GitHub, which Push sends ('github'); another's reach the
+        session that made the review (None: the channel says when)."""
+        return 'github' if self.of.get('pr') else None
+
+    def drafts(self):
+        """The comments made on a PR's review, for GitHub, {comments, last}: each comment as review.py keeps
+        one, with what the last push made of it (pushed, {review, id, body}) or why it left it (left); last,
+        what it made your pending review, {review, body}."""
+        drafts = redpen.read_json(self.review.folder / 'github-drafts.json', {})
+        return drafts if isinstance(drafts, dict) and isinstance(drafts.get('comments'), list) else {'comments': []}
+
+    def keep_drafts(self, drafts):
+        redpen.write_atomic(self.review.folder / 'github-drafts.json', json.dumps(drafts, indent=1, ensure_ascii=False).encode())
+
+    def keep_comment(self, comment, body):
+        """A PR review keeps a comment as a draft for GitHub, which reaches no one until Push sends it: True.
+        GitHub's threads are answered on GitHub. Another review of two revisions keeps none: False."""
+        if not self.of.get('pr'):
+            return False
+        if body.get('thread'):
+            raise redpen.Refusal(409, "A PR's thread is answered on GitHub: Open on GitHub.")
+        drafts = self.drafts()
+        drafts['comments'].append(comment)
+        self.keep_drafts(drafts)
+        return True
+
+    def drop_comment(self, comment_id):
+        """Deletes a draft for GitHub not pushed yet; True where the comment is one of the drafts."""
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found:
+            return False
+        if found.get('pushed'):
+            raise redpen.Refusal(409, 'It is in your pending review on GitHub: delete it there.')
+        drafts['comments'].remove(found)
+        self.keep_drafts(drafts)
+        return True
+
+    def threads(self):
+        """The threads the review adds to its own: a PR's drafts for GitHub, then its threads there."""
+        return self.drafted_threads() + self.github_threads()
+
+    def drafted_threads(self):
+        """The drafts for GitHub, each a thread of one comment: 'draft' until a push sent it as it reads,
+        then 'pushed', with where to submit it; gone from here once its review is submitted, when it is
+        GitHub's own thread."""
+        states = {r.get('id'): r.get('state') for r in ((self.github_cache().get('data') or {}).get('reviews') or [])}
+        out = []
+        for c in self.drafts()['comments']:
+            pushed = c.get('pushed') or {}
+            if states.get(pushed.get('review')) not in (None, 'PENDING'):
+                continue
+            is_pushed = bool(pushed) and pushed.get('body') == c.get('text')
+            where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
+                                                     'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+            out.append({**where, 'id': c['id'], 'goesTo': 'GitHub',
+                        **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
+                        'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
+                                     'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {})}]})
+        return out
+
+    def pr(self):
+        """The PR's owner/repo and number."""
+        slug, number = self.of['pr'].split('#')
+        return slug, int(number)
+
+    def github_cache(self):
+        return redpen.read_json(self.review.folder / 'github.json', {}) or {}
+
+    def github_threads(self):
         """The PR's review threads on GitHub, read only, as the page shows threads: each on the lines of the
         head (a comment on GitHub's right side) or the base (its left) it is on, found again by the lines it
-        quotes where the text moved; its comments, the oldest first, each its author's. Not the pending
-        review's (GitHub shows them to its author alone), nor a resolved thread. From the record's
-        review/github.json, which on_page_load() brings up to date."""
-        cache = redpen.read_json(self.review.folder / 'github.json', {}) or {}
+        quotes where the text moved; its comments, the oldest first, each its author's; whether it can be
+        resolved from here (canSettle: GitHub named it, which it does with a token). Not the pending
+        review's (GitHub shows them to its author alone, and they are the drafts here), nor a resolved
+        thread. From the record's review/github.json, which on_page_load() brings up to date."""
+        cache = self.github_cache()
         data = cache.get('data') or {}
         pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
-        resolved = {t.get('root') for t in cache.get('threads') or [] if t.get('resolved')}
+        named = {t.get('root'): t for t in cache.get('threads') or []}
         roots = {}
         for c in sorted((c for c in data.get('review') or [] if c.get('pull_request_review_id') not in pending),
                         key=lambda c: c.get('created_at') or ''):
@@ -259,12 +335,93 @@ class Source:
         out = []
         for root_id, said in roots.items():
             root = next((c for c in said if c.get('id') == root_id), said[0])
-            if root_id in resolved or not root.get('path'):
+            if (named.get(root_id) or {}).get('resolved') or not root.get('path'):
                 continue
             out.append({**self.commented_lines(root), 'id': f'gh-{root_id}', 'origin': 'GitHub', 'url': root.get('html_url'),
+                        'canSettle': root_id in named,
                         'entries': [{'id': f"gh-{c.get('id')}", 'by': 'github', 'author': (c.get('user') or {}).get('login') or '?',
                                      'time': c.get('created_at'), 'text': c.get('body') or '', 'url': c.get('html_url')} for c in said]})
         return out
+
+    def push(self, lock):
+        """Sends the drafts to the PR as your pending review, never submitted (base/github.py's push()):
+        each on its lines where GitHub's diff has them, else in the review's text with its place. GitHub is
+        asked outside the lock, which the record's reads and writes take. Returns {pushed, left: [why],
+        url, error}: how many are in your pending review now, and why the others are not."""
+        if not self.of.get('pr'):
+            raise redpen.Refusal(400, 'Not a PR review: nothing goes to GitHub.')
+        github = redpen.shared('github')
+        with lock:
+            drafts = self.drafts()
+            sent = [self.pushed_form(c) for c in drafts['comments']]
+        got = github.push(*self.pr(), self.of['head'], sent, drafts.get('last'))
+        acts = {step['id']: step for step in got['plan']}
+        with lock:
+            drafts = self.drafts()
+            for c in drafts['comments']:
+                if c['id'] in got['pushed']:
+                    c['pushed'] = got['pushed'][c['id']]
+                step = acts.get(c['id']) or {}
+                if step.get('act') == 'leave':
+                    c['left'] = step.get('why')
+                elif step:
+                    c.pop('left', None)
+            if got.get('review'):
+                drafts['last'] = got['review']
+            self.keep_drafts(drafts)
+        is_in = lambda c: (c.get('pushed') or {}).get('body') == c.get('text')
+        return {'pushed': sum(map(is_in, drafts['comments'])), 'left': [c['left'] for c in drafts['comments'] if c.get('left')],
+                'url': got['url'], 'error': got.get('error')}
+
+    def pushed_form(self, comment):
+        """A draft as base/github.py's push() takes it: on its lines (side L, the base's; R, the head's)
+        where they are in one of the diff's hunks, as GitHub can only take a comment there; else, and on a
+        whole file, an item of the overview or a folder, by its place for the review's text."""
+        repo = self.of['repo']
+        relative = os.path.relpath(comment['path'], repo) if comment.get('path') else None
+        side = 'L' if comment.get('side') == 'orig' else 'R'
+        start, end = comment.get('start'), comment.get('end')
+        has_lines = bool(relative) and not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
+        is_placed = has_lines and self.is_in_hunk(relative, side, start, end)
+        lines = '' if not has_lines else f':{start}' if start == end else f':{start}-{end}'
+        where = (f"Overview: {comment['item']}" if comment.get('item') is not None
+                 else os.path.relpath(comment['folder'].rstrip('/'), repo) + '/' if comment.get('folder') is not None
+                 else f"{relative}{lines}{' (base)' if has_lines and side == 'L' else ''}")
+        return {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed'), 'side': side,
+                'path': relative if is_placed else None, 'line': start if is_placed else None,
+                'end': end if is_placed and end > start else None, 'where': where, 'quote': comment.get('quote')}
+
+    def is_in_hunk(self, relative, side, start, end):
+        """Whether the lines are in one hunk of the file's diff from the base to the head, on its side,
+        with git's three lines of context, as GitHub's."""
+        diff = redpen.git(self.of['repo'], 'diff', '--no-ext-diff', '--no-renames', '-U3', self.of['base'], self.of['head'], '--', relative)
+        for found in re.finditer(rb'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff or b'', re.M):
+            first, count = (found.group(1), found.group(2)) if side == 'L' else (found.group(3), found.group(4))
+            first, count = int(first), 1 if count is None else int(count)
+            if first <= start and end <= first + count - 1:
+                return True
+        return False
+
+    def settle(self, thread_id, resolved, lock):
+        """Resolves a PR's thread on GitHub, or reopens it, as its Resolve conversation does, on the user's
+        click alone; the record's copy then says what GitHub answered. Returns {resolved, by}."""
+        root = thread_id[3:] if isinstance(thread_id, str) and thread_id.startswith('gh-') else None
+        with lock:
+            named = next((t for t in self.github_cache().get('threads') or [] if str(t.get('root')) == root), None)
+        if not self.of.get('pr') or not named:
+            raise redpen.Refusal(404, 'GitHub has not named that thread: resolving needs GITHUB_TOKEN.')
+        github = redpen.shared('github')
+        try:
+            got = github.settle(named['id'], resolved)
+        except github.Refused as e:
+            raise redpen.Refusal(502, str(e))
+        with lock:
+            cache = self.github_cache()
+            for t in cache.get('threads') or []:
+                if t.get('id') == named['id']:
+                    t.update(got)
+            redpen.write_atomic(self.review.folder / 'github.json', json.dumps(cache, ensure_ascii=False).encode())
+        return got
 
     def commented_lines(self, comment):
         """Where a GitHub line comment is in the review's texts: its file, its side (the head's text, disk,

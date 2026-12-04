@@ -1566,3 +1566,39 @@ button.commitFile.out:hover:not(:disabled) {
   font-size: 11px;
   color: var(--dim);
 }
+
+/* Why a push left a draft for GitHub out. */
+.thread .entry .left {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* A suggested change, as GitHub shows one: the lines it replaces over its own. */
+.thread .said .suggested {
+  margin: 0 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.thread .said .suggested .caption {
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--dim);
+  background: var(--panel);
+}
+
+.thread .said .suggested pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.thread .said .suggested pre.removed {
+  background: var(--removed-wash);
+}
+
+.thread .said .suggested pre.added {
+  background: var(--added-wash);
+}

@@ -418,8 +418,17 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Open on GitHub ↗**; a pending review's comments, and a thread resolved there, are left out. The page
   loading asks GitHub for them again once they are older than five minutes, behind the page
   (`base/github.py`, shared with docdiff; a token only from `GITHUB_TOKEN`, never kept; without one,
-  resolved threads are not known).
-- Its comments reach the session that ran the command last, as a git review's.
+  resolved threads are not known). With a token, **Resolve** resolves a thread on GitHub, and the toast's
+  **Reopen** reopens it.
+- With `--pr`, Revise drafts a comment for GitHub, which reaches no session
+  (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
+  lines as they read, to edit. **Push N to GitHub** sends the drafts as your pending review, never
+  submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
+  overview item's, a folder's) in the review's text by their place; a draft edited on GitHub since, or
+  under a review you submitted, is left, and the toast says why. Submit the review on GitHub; its
+  comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
+  as **Suggested change**: the lines it replaces over its own.
+- Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 
 The page's editor is Monaco, in `code/vendor/monaco/`; `code/vendor/fetch_monaco.py` fetches it where it
 is missing.

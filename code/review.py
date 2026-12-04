@@ -825,8 +825,8 @@ class Review:
         return {'session': self.session, 'title': info.get('title') or 'Claude session', 'agent': self.agent(), 'files': files,
                 'goneFolders': sorted(gone_folders),
                 'comments': [comment for comment in self.comments() if not comment.get('describe')],
-                # Its own threads, then those from elsewhere its kind reads (a PR's on GitHub), read only.
-                'threads': self.threads() + self.source.remote_threads(),
+                # Its own threads, then those its kind adds: a PR's drafts for GitHub and its threads there.
+                'threads': self.threads() + self.source.threads(),
                 # The overview kept, by its file's signature, where an ask for one is, and when the session's
                 # edits last changed the work, which may make it old.
                 'outline': {'signature': signature(self.folder / 'outline.json'), 'asked': self.asked_state(),
@@ -1280,7 +1280,10 @@ class Review:
 
     def kept_comment(self, comment, body):
         """Keeps a comment to be sent, in the thread it replies in if any; sends it at once while
-        Claude's command waits, else marks it for the Claude Code mod of the session it reaches."""
+        Claude's command waits, else marks it for the Claude Code mod of the session it reaches. One its
+        kind keeps itself (a PR review's, a draft for GitHub) reaches no session."""
+        if self.source.keep_comment(comment, body):
+            return comment
         if body.get('thread'):
             if not any(thread['id'] == body['thread'] for thread in self.threads()):
                 raise Refusal(404, 'No such thread.')
@@ -1302,10 +1305,13 @@ class Review:
         return self.source.reached_session()
 
     def delivery(self):
-        """When a comment made now reaches Claude (see delivery() in ../base/channel.py)."""
-        return shared('channel').delivery(self.sent, self.reached_session())
+        """When a comment made now reaches Claude (see delivery() in ../base/channel.py), or where it goes
+        instead, as its kind says ('github': a draft for a PR, which Push sends)."""
+        return self.source.delivery() or shared('channel').delivery(self.sent, self.reached_session())
 
     def uncomment(self, comment_id):
+        if self.source.drop_comment(comment_id):
+            return
         with shared('channel').locked(self.sent):
             left = [c for c in self.comments() if c.get('id') != comment_id]
             write_atomic(self.folder / 'comments.json', json.dumps(left, indent=1).encode())
@@ -3114,6 +3120,9 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/folders', path)
         if found:
             return send_json(h, listed_folders(top_of(h, found.group(1)), body.get('folders')))
+        found = re.fullmatch(r'/api/([\w-]+)/github-(push|resolve)', path)
+        if found:
+            return send_json(h, to_github(h, found.group(1), found.group(2), body))
         with kept_lock(h):
             return post(h, path, body)
     except Refusal as e:
@@ -3197,6 +3206,19 @@ def top_of(h, session):
     large repository's slow listing holds up no other request, of this review or another."""
     with kept_lock(h):
         return Review(session).top()
+
+
+def to_github(h, session, what, body):
+    """A PR review's Push of its drafts, or Resolve of a thread there: GitHub is asked without the lock,
+    which the record's reads and writes take, so no other review waits on it."""
+    lock = kept_lock(h)
+    with lock:
+        review = Review(session)
+        if review.delivery() != 'github':
+            raise Refusal(400, 'Not a PR review: nothing goes to GitHub.')
+    if what == 'push':
+        return review.source.push(lock)
+    return review.source.settle(body.get('id'), body.get('resolved') is True, lock)
 
 
 def post(h, path, body):

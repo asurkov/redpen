@@ -1,6 +1,7 @@
 """GitHub's API, for redpen's parts: a PR's review comments, comments and reviews read page by page with their
-ETags, its review threads with their resolved state (GraphQL, with a token), and what a part writes there
-(ask()). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API (or docdiff's DOCDIFF_GITHUB_API)
+ETags, its review threads with their resolved state (GraphQL, with a token), and what a part writes there:
+your comments as your pending review, never submitted (push()), a thread resolved or reopened (settle()),
+anything else by ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API (or docdiff's DOCDIFF_GITHUB_API)
 sends every call to a stand-in for GitHub's API instead, a test's."""
 import json, os, re, subprocess, time, urllib.error, urllib.request
 
@@ -135,3 +136,118 @@ def call(method, url, data=None):
     if isinstance(got, dict) and got.get('errors'):
         raise Refused('GitHub answered: ' + '; '.join(x.get('message') or json.dumps(x) for x in got['errors']))
     return got, more
+
+
+def files_url(slug, n):
+    """Where the PR's files are on GitHub, and a pending review is submitted."""
+    return f'https://github.com/{slug}/pull/{n}/files'
+
+
+def short(q):
+    """A quote of at most 300 characters, cut at a word."""
+    q = ' '.join((q or '').split())
+    return q[:300].rsplit(' ', 1)[0] + '…' if len(q) > 300 else q
+
+
+# Adds a thread to a pending review, which GitHub's REST API cannot do: it only makes a review with its comments.
+THREAD = ('mutation($r:ID!,$p:String!,$l:Int!,$s:DiffSide!,$b:String!){addPullRequestReviewThread(input:'
+          '{pullRequestReviewId:$r,path:$p,line:$l,side:$s,body:$b}){thread{comments(first:1){nodes{fullDatabaseId}}}}}')
+
+
+def push(slug, n, head, cs, last, dry=False):
+    """Your comments cs as your pending review on the PR slug#n, whose head the page shows is head, never
+    submitted: you submit it on GitHub. With dry, only what it would do, after reading your pending review.
+    cs [{id, body, path, line, end, side, where, quote, pushed}]: where it is in the PR's files (side L or R),
+    from line to end where it spans several,
+    or for one without a line where it is in the docs and its quote, and pushed what an earlier push made
+    of it, {review, id, body}; last what it made the review, {review, body}.
+
+    A comment without a line goes in the review's own text. Your pending review is your review in state
+    PENDING, which GitHub shows its author alone, one per PR. Without one, a push starts it (POST .../reviews
+    with no event) with every comment; with one, a comment new to it is added to it, one already in it and
+    edited here since is updated, and the review's text rewritten, unless edited on GitHub since. One in a
+    review you submitted is left out. Returns {plan: [{id, act, why}], pushed: {comment id: pushed}, review:
+    {review, body} once there is one, url: where to submit it, error}, act one of add, update, text (in the
+    review's text), same (there already, as it reads here) and leave (why says why)."""
+    norm, side = lambda t: ' '.join((t or '').split()), {'L': 'LEFT', 'R': 'RIGHT'}
+    out = {'plan': [], 'pushed': {}, 'review': None, 'url': files_url(slug, n), 'error': None}
+    if not os.environ.get('GITHUB_TOKEN'):
+        return {**out, 'error': 'the server has no GITHUB_TOKEN, which a push needs'}
+    try:
+        reviews = pages(f'/repos/{slug}/pulls/{n}/reviews')
+        states, pending = {r['id']: r['state'] for r in reviews}, next((r for r in reviews if r['state'] == 'PENDING'), None)
+        there = {c['id']: c.get('body') or '' for c in pages(f'/repos/{slug}/pulls/{n}/reviews/{pending["id"]}/comments')} if pending else {}
+    except Refused as e:
+        return {**out, 'error': str(e)}
+    last = last if pending and (last or {}).get('review') == pending['id'] else {}
+    adds, edits, texts = [], [], []
+    for c in cs:
+        p = c.get('pushed') or {}
+        act, why = 'add', None
+        if states.get(p.get('review'), 'PENDING') != 'PENDING':
+            act, why = 'leave', 'in a review you submitted on GitHub: edit it there'
+        elif not c.get('path') or not c.get('line'):
+            texts.append(c)
+            continue
+        elif pending and p.get('review') == pending['id'] and p.get('id') in there:
+            act, why = (('same', None) if c['body'] == p['body'] else ('update', None) if norm(there[p['id']]) == norm(p['body'])
+                        else ('leave', 'edited on GitHub since it was pushed: left as it reads there'))
+        elif pending and pending.get('commit_id') != head:
+            act, why = 'leave', (f'your pending review is on {pending["commit_id"][:7]}, this page on {head[:7]}: '
+                                 'submit or discard it on GitHub, then push again')
+        (adds if act == 'add' else edits if act == 'update' else []).append(c)
+        out['plan'].append({'id': c['id'], 'act': act, 'why': why})
+    # The comments without a line, as the review's text: each its place in the docs, the quoted text and the
+    # comment. It is rewritten while it reads as the last push left it.
+    text = '\n\n---\n\n'.join(f"**{c['where']}**\n\n" + (f"> {q}\n\n" if (q := short(c.get('quote'))) else '') + c['body'] for c in texts)
+    now = norm((pending or {}).get('body'))
+    act, why = (('same', None) if pending and now == norm(text) else ('text', None) if not now or now == norm(last.get('body'))
+                else ('leave', "the review's text was edited on GitHub: left as it reads there"))
+    out['plan'] += [{'id': c['id'], 'act': act, 'why': why} for c in texts]
+    writing = bool(texts) and act == 'text'
+    if pending:
+        out['review'] = {'review': pending['id'], 'body': last.get('body')}
+    if dry or not adds and not edits and not writing:
+        return out
+    try:
+        if not pending:
+            pending = ask('POST', f'/repos/{slug}/pulls/{n}/reviews', {'commit_id': head, **({'body': text} if writing else {}),
+                          'comments': [{'path': c['path'], 'line': c.get('end') or c['line'], 'side': side[c['side']], 'body': c['body'],
+                                        **({'start_line': c['line'], 'start_side': side[c['side']]} if c.get('end') else {})}
+                                       for c in adds]})
+            out['review'] = {'review': pending['id'], 'body': text if writing else None}
+            got = pages(f'/repos/{slug}/pulls/{n}/reviews/{pending["id"]}/comments')
+            for c in adds:
+                g = next((g for g in got if g.get('path') == c['path'] and norm(g.get('body')) == norm(c['body'])), None)
+                got.remove(g) if g else None
+                out['pushed'][c['id']] = {'review': pending['id'], 'id': g and g['id'], 'body': c['body']}
+        else:
+            for c in edits:
+                ask('PATCH', f'/repos/{slug}/pulls/comments/{c["pushed"]["id"]}', {'body': c['body']})
+                out['pushed'][c['id']] = {**c['pushed'], 'body': c['body']}
+            for c in adds:
+                t = ask('POST', '/graphql', {'query': THREAD, 'variables': {'r': pending['node_id'], 'p': c['path'], 'l': c['line'],
+                                                                            's': side[c['side']], 'b': c['body']}})
+                out['pushed'][c['id']] = {'review': pending['id'], 'body': c['body'], 'id': int(
+                    t['data']['addPullRequestReviewThread']['thread']['comments']['nodes'][0]['fullDatabaseId'])}
+            if writing:
+                ask('PUT', f'/repos/{slug}/pulls/{n}/reviews/{pending["id"]}', {'body': text})
+                out['review']['body'] = text
+        if act in ('text', 'same'):
+            out['pushed'].update({c['id']: {'review': pending['id'], 'body': c['body']} for c in texts})
+    except Refused as e:
+        out['error'] = str(e)
+    return out
+
+
+SETTLE = 'mutation($t:ID!){%s(input:{threadId:$t}){thread{isResolved resolvedBy{login}}}}'
+
+
+def settle(thread, resolved):
+    """Resolves the review thread (its GraphQL id) on GitHub, as its Resolve conversation does, or with
+    resolved false reopens it; {resolved, by} as GitHub answers. Refused when it says no."""
+    if not os.environ.get('GITHUB_TOKEN'):
+        raise Refused('the server has no GITHUB_TOKEN, which resolving needs')
+    verb = 'resolveReviewThread' if resolved else 'unresolveReviewThread'
+    t = ask('POST', '/graphql', {'query': SETTLE % verb, 'variables': {'t': thread}})['data'][verb]['thread']
+    return {'resolved': t['isResolved'], 'by': (t.get('resolvedBy') or {}).get('login')}

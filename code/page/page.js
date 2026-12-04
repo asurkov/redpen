@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, goesWords, loaded, marked, remoteWay } from './editor.js';
+import { DiffView, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, span } from './ui.js';
@@ -419,6 +419,9 @@ async function refresh() {
   state.canReject = listing.canReject !== false;
   state.hasTree = listing.hasTree !== false;
   byId('commitButton').hidden = listing.canCommit === false || !listing.files.some(file => !file.isOther && file.all);
+  // A PR review's drafts for GitHub not pushed as they read: Push sends them.
+  byId('pushButton').hidden = !listing.toPush;
+  byId('pushButton').textContent = `Push ${listing.toPush} to GitHub`;
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
@@ -1327,7 +1330,8 @@ function drawProgress() {
   byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
   const answered = state.threads.filter(thread => thread.entries.at(-1).by === 'claude').length;
   byId('threadsButton').hidden = !state.threads.length;
-  const awaited = state.threads.filter(thread => thread.entries.at(-1).by === 'user').length;
+  // A draft for GitHub waits for no answer here.
+  const awaited = state.threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
   byId('threadsButton').textContent = `${state.threads.length} thread${state.threads.length === 1 ? '' : 's'}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
 }
 
@@ -2076,7 +2080,8 @@ function threadBox(thread, writing, on) {
     if (entry.state === 'draft') {
       button(head, '✕', () => uncomment(entry.id), 'quiet').title = 'Delete the comment';
     }
-    row.appendChild(marked(entry.text));
+    row.appendChild(marked(entry.text, thread.quote));
+    leftWhy(row, entry);
   }
   const last = thread?.entries.at(-1);
   const awaited = awaitedWords(state.agent, state.delivery)[last?.state];
@@ -2084,7 +2089,7 @@ function threadBox(thread, writing, on) {
     const row = box.appendChild(document.createElement('div'));
     row.className = `entry claude awaited ${last.state}`;
     row.appendChild(document.createElement('div')).className = 'head';
-    row.lastChild.appendChild(document.createElement('b')).textContent = state.agent;
+    row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || state.agent;
     row.appendChild(Object.assign(document.createElement('div'), { className: 'said', textContent: awaited }));
   }
   const foot = document.createElement('div');
@@ -2113,9 +2118,9 @@ function threadBox(thread, writing, on) {
       requestAnimationFrame(() => input.focus());
     }
     writing.input = input;
-  } else if (thread.origin) {
-    // A thread from elsewhere (a PR's on GitHub), read only: a way to it there.
-    foot.append(span('spring', ''), remoteWay(thread));
+  } else if (thread.origin || thread.goesTo) {
+    foot.append(span('spring', ''));
+    elsewhereFoot(foot, thread, settle);
   } else {
     foot.append(span('spring', ''));
     if (thread.entries.some(entry => entry.state !== 'draft')) {
@@ -2317,7 +2322,7 @@ function drawWaiting() {
   drawn.waiting = drawing;
   const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
   byId('waiting').hidden = !threads.length;
-  const awaited = threads.filter(thread => thread.entries.at(-1).by === 'user').length;
+  const awaited = threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
   byId('waitingButton').hidden = !threads.length;
   byId('waitingButton').textContent = [counted(threads.length, 'thread'), awaited ? `${awaited} waiting for ${agent}` : '',
     comments.length && delivery !== 'now' ? `${agent} takes them ${delivery === 'turn' ? 'when its turn ends' : 'with your next message in the chat'}` : '']
@@ -2331,7 +2336,8 @@ function drawWaiting() {
     // Its whole place on hover, where the row cuts it short.
     row.append(Object.assign(span('where', where), { title: where }));
     row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : last.by === 'github' ? `@${last.author} on GitHub`
-      : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
+      : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
+        : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
     text.className = 'text';
     if (thread.entries.length === 1 && last.state === 'draft') {
@@ -2369,6 +2375,34 @@ function resolve(id) {
   return queued(async () => {
     try {
       await asked('/resolve', { id });
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+  });
+}
+
+// A PR review's drafts, sent to GitHub as your pending review, which you submit there.
+function push() {
+  return queued(async () => {
+    try {
+      const { pushed, left, url, error } = await asked('/github-push', {});
+      const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} in your pending review on GitHub` : '',
+        left.length ? `${left.length} not pushed: ${left[0]}` : '', error ? `GitHub: ${error}` : ''];
+      toast(said.filter(Boolean).join('; '), pushed ? 'Submit it there ↗' : null, () => window.open(url, '_blank', 'noopener'));
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+  });
+}
+
+// Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back.
+function settle(id, resolved) {
+  return queued(async () => {
+    try {
+      await asked('/github-resolve', { id, resolved });
+      toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false));
     } catch (error) {
       toast(error.message);
     }
@@ -2448,7 +2482,7 @@ function sizeListBySplitter() {
 
 async function main() {
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, open, gaveUp });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
@@ -2473,6 +2507,7 @@ async function main() {
   new ResizeObserver(fitHeader).observe(byId('top'));
   byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
   byId('acceptAllButton').addEventListener('click', acceptAll);
+  byId('pushButton').addEventListener('click', push);
   try {
     state.areUnchangedShown = localStorage.getItem(keptUnchangedShown) === 'yes';
   } catch {

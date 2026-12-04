@@ -157,8 +157,10 @@ Every file that differs between two commits, no work tree's: a GitHub PR's, with
 needs no files checked out: the review keeps the head's texts). Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
 what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
-only, each with **Open on GitHub ↗**. Its comments reach the session that ran the command last, as a
-git review's.
+only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
+drafts for GitHub, which reach no session: **Push N to GitHub** sends them as the user's pending review,
+never submitted, which they submit on GitHub. Without `--pr`, its comments reach the session that ran
+the command last, as a git review's.
 
 ## In Cursor
 

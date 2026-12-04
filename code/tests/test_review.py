@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import base64, contextlib, datetime, io, json, os, re, time, unittest
+import base64, contextlib, datetime, io, json, os, re, threading, time, unittest
 from unittest import mock
 
 import scratch
@@ -1066,7 +1066,7 @@ class Revisions(unittest.TestCase):
     reviewed, nothing to reject into nor to commit, and what was accepted kept as the PR gets commits."""
 
     def setUp(self):
-        self.top = repo({'a.md': 'a1\nshared\n', 'b.md': 'b1\n', 'gone.md': 'g\n'})
+        self.top = repo({'a.md': 'a1\nshared\n', 'b.md': 'b1\n', 'gone.md': 'g\n', 'long.md': ''.join(f'l{n}\n' for n in range(1, 21))})
         self.base = git(self.top, 'rev-parse', 'HEAD').strip()
         self.head = self.committed({'a.md': 'A1\nshared\n', 'b.md': 'B1\n', 'new.md': 'n\n', 'gone.md': None})
         self.rv = self.reviewed(self.head)
@@ -1153,6 +1153,86 @@ class Revisions(unittest.TestCase):
                 time.sleep(0.02)
         self.assertEqual(fetched.call_args.args[:2], ('me/docs', 7))
         self.assertIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+
+    def test_a_comment_on_a_pr_is_a_draft_for_github_that_reaches_no_session(self):
+        key = listed(self.rv)['a.md']['key']
+        comment = self.rv.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'text': 'Lower case, please.'})
+        listing = self.rv.listing()
+        self.assertEqual((listing['delivery'], listing['comments'], listing['toPush']), ('github', [], 1))
+        [thread] = listing['threads']
+        self.assertEqual((thread['id'], thread['goesTo'], thread['start'], thread['quote']), (comment['id'], 'GitHub', 1, 'A1'))
+        self.assertEqual([(entry['by'], entry['state'], entry['text']) for entry in thread['entries']], [('user', 'draft', 'Lower case, please.')])
+        self.assertFalse((self.rv.folder / 'comments.json').exists() and json.loads((self.rv.folder / 'comments.json').read_text()))
+        self.rv.uncomment(comment['id'])
+        self.assertEqual(self.rv.listing()['threads'], [])
+
+    def stand_in(self, answers):
+        """GitHub's API as a test's stand-in: each call's answer by its method and the URL's path, the calls
+        kept in self.calls; nothing reaches GitHub."""
+        github = review.shared('github')
+        self.calls = []
+
+        def call(method, url, data=None):
+            path = url[len(github.API):].split('?')[0]
+            self.calls.append((method, path, data))
+            return answers[(method, path)], None
+        return mock.patch.multiple(github, call=call), mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'})
+
+    def test_push_sends_the_drafts_as_your_pending_review_never_submitted(self):
+        head = self.committed({'long.md': 'L1\n' + ''.join(f'l{n}\n' for n in range(2, 21))}, on=self.head)
+        rv = self.reviewed(head)
+        files = listed(rv)
+        on_a = rv.comment({'key': files['a.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'text': 'Lower case.'})
+        far = rv.comment({'key': files['long.md']['key'], 'side': 'disk', 'start': 15, 'end': 15, 'quote': 'l15', 'text': 'Far off.'})
+        whole = rv.comment({'key': files['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'},
+                                 ('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'a.md', 'body': 'Lower case.'}]})
+        with patches[0], patches[1]:
+            got = rv.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['left'], got['error'], got['url']), (3, [], None, 'https://github.com/me/docs/pull/7/files'))
+        [(_, _, sent)] = [call for call in self.calls if call[0] == 'POST']
+        # A review with no event: pending, which you submit on GitHub. The line in a hunk is a line comment;
+        # the line out of every hunk and the whole file go into its text, each by its place.
+        self.assertNotIn('event', sent)
+        self.assertEqual((sent['commit_id'], sent['comments']), (head, [{'path': 'a.md', 'line': 1, 'side': 'RIGHT', 'body': 'Lower case.'}]))
+        self.assertIn('**long.md:15**\n\n> l15\n\nFar off.', sent['body'])
+        self.assertIn('**b.md**', sent['body'])
+        listing = rv.listing()
+        self.assertEqual(listing['toPush'], 0)
+        self.assertEqual({thread['id']: thread['entries'][0]['state'] for thread in listing['threads']},
+                         {on_a['id']: 'pushed', far['id']: 'pushed', whole['id']: 'pushed'})
+        with self.assertRaises(review.Refusal):
+            rv.uncomment(on_a['id'])
+        # Pushed again with nothing new: GitHub is read, nothing written.
+        pending = {'id': 50, 'node_id': 'R50', 'state': 'PENDING', 'commit_id': head, 'body': sent['body']}
+        patches = self.stand_in({('GET', reviews): [pending], ('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'a.md', 'body': 'Lower case.'}]})
+        with patches[0], patches[1]:
+            rv.source.push(threading.Lock())
+        self.assertEqual({call[0] for call in self.calls}, {'GET'})
+        # Submitted on GitHub: they are GitHub's threads now, no longer drafts here.
+        write(rv.folder, {'github.json': json.dumps({'data': {'review': [], 'issue': [], 'reviews': [{**pending, 'state': 'COMMENTED'}]},
+                                                     'checked': time.time()})})
+        self.assertEqual(rv.listing()['threads'], [])
+
+    def test_a_thread_on_github_resolves_and_reopens_from_here(self):
+        write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
+                                                          'threads': [{'id': 'T11', 'root': 11, 'resolved': False}]})})
+        threads = {thread['id']: thread for thread in self.rv.listing()['threads']}
+        self.assertEqual((threads['gh-11']['canSettle'], threads['gh-13']['canSettle']), (True, False))
+        settled = lambda verb, is_resolved: {('POST', '/graphql'): {'data': {verb: {'thread': {'isResolved': is_resolved, 'resolvedBy': {'login': 'me'}}}}}}
+        patches = self.stand_in(settled('resolveReviewThread', True))
+        with patches[0], patches[1]:
+            self.assertEqual(self.rv.source.settle('gh-11', True, threading.Lock()), {'resolved': True, 'by': 'me'})
+        self.assertEqual(self.calls[0][2]['variables'], {'t': 'T11'})
+        self.assertNotIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+        patches = self.stand_in(settled('unresolveReviewThread', False))
+        with patches[0], patches[1]:
+            self.rv.source.settle('gh-11', False, threading.Lock())
+        self.assertIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+        # One GitHub has not named (no token when it was read) is not resolved from here.
+        with self.assertRaises(review.Refusal):
+            self.rv.source.settle('gh-13', True, threading.Lock())
 
     def test_a_file_the_review_has_no_change_in_reads_as_each_revision_has_it(self):
         head = self.committed({'a.md': 'A1\nshared\n', 'img.txt': 'head\n'})
