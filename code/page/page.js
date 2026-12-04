@@ -74,9 +74,10 @@ const state = {
   isText: false,
   // Whether All shows its diff; else the file as it is, its changes marked in the margin.
   isAllDiffShown: false,
-  // Whether a Markdown file shows rendered (the choice, kept for every review's page); whether the open
-  // file can, and does.
+  // Whether a Markdown file shows rendered (the choice, kept for every review's page, and apart for those
+  // scoped to docs); whether the review is scoped so; whether the open file can, and does.
   isRendered: false,
+  isDocs: false,
   isRenderable: false,
   isRenderedShown: false,
   // The open file rendered, as the server placed it in the source: its key, where each rendered change's
@@ -141,8 +142,10 @@ const state = {
 const keptUnchangedShown = 'redpenUnchangedShown';
 // And whether Pending lists the reviewed files.
 const keptReviewedHidden = 'redpenReviewedHidden';
-// And whether a Markdown file shows rendered.
+// And whether a Markdown file shows rendered; in a review scoped to docs (review.py --docs), on until
+// turned off there.
 const keptRendered = 'redpenRendered';
+const keptRenderedDocs = 'redpenRenderedDocs';
 let diffView;
 let renderedView;
 // One request after another: a poll never reads between an action and its redraw.
@@ -363,6 +366,15 @@ async function refresh() {
   const order = listed().map(file => file.key);
   const listing = await asked('/files');
   state.files = listing.files.sort(treeOrder);
+  // Scoped to its docs, or no longer: the Rendered choice kept for such a review, or for the others, and
+  // the open file shown so.
+  if (Boolean(listing.docs) !== state.isDocs) {
+    state.isDocs = Boolean(listing.docs);
+    state.isRendered = keptRenderedChoice();
+    if (state.key) {
+      await show(state.key);
+    }
+  }
   // A commit took some of the session's changes since the page last read: they count as accepted now. The
   // page says so once, not for one there before it loaded.
   if ((listing.committed?.id ?? null) !== state.committedId) {
@@ -382,11 +394,13 @@ async function refresh() {
   byId('commitButton').hidden = Boolean(listing.isGit) || !listing.files.some(file => !file.isOther && file.all);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
-  byId('scopeButton').textContent = listing.scope ? `Patch · ${listing.scope} file${listing.scope === 1 ? '' : 's'} · show all` : '';
+  const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
+  byId('scopeButton').textContent = listing.scope ? `${scopeName} · ${listing.scope} file${listing.scope === 1 ? '' : 's'} · show all` : '';
   diffView.agent = state.agent;
   byId('describeButton').title = `Ask ${state.agent} to describe the changes`;
   byId('overviewButton').title = `Overview: the changes by purpose, as ${state.agent} describes them, each part a way to its code`;
-  byId('scopeButton').title = `The review shows a patch of the session's work: the files ${state.agent} named for it. Click to show all of it`;
+  byId('scopeButton').title = !listing.isGit ? `The review shows a patch of the session's work: the files ${state.agent} named for it. Click to show all of it`
+    : `The review shows the work tree's changes ${listing.docs ? 'to its docs, Markdown and specs' : 'in the paths named'} alone (review.py --git ${listing.docs ? '--docs' : '--scope'}). Click to show all of them`;
   byId('commitButton').title = `Commit what you accepted of the session's changes, with the message ${state.agent} drafts with the overview`;
   state.isScanning = listing.isScanning;
   state.outlineStamp = JSON.stringify([listing.outline, listing.files.map(file => file.signature),
@@ -1204,9 +1218,20 @@ function toggleRendered() {
 function keepRendered(isOn) {
   state.isRendered = isOn;
   try {
-    localStorage.setItem(keptRendered, isOn ? 'yes' : '');
+    localStorage.setItem(state.isDocs ? keptRenderedDocs : keptRendered, isOn ? 'yes' : '');
   } catch {
     // A browser that keeps nothing: the choice lasts until the page is loaded again.
+  }
+}
+
+// Whether a Markdown file shows rendered, as kept: in a review scoped to docs, unless turned off there.
+function keptRenderedChoice() {
+  try {
+    const kept = localStorage.getItem(state.isDocs ? keptRenderedDocs : keptRendered);
+    return state.isDocs ? kept !== '' : kept === 'yes';
+  } catch {
+    // A browser that keeps nothing: docs show rendered, other Markdown its source.
+    return state.isDocs;
   }
 }
 
@@ -2885,11 +2910,7 @@ async function main() {
   diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, open, gaveUp });
   diffView.openable = () => state.files.map(file => file.key);
   renderedView = new RenderedView(byId('renderedDoc'), { takeKey, picked: drawRenderedBar });
-  try {
-    state.isRendered = localStorage.getItem(keptRendered) === 'yes';
-  } catch {
-    // A browser that keeps nothing: a Markdown file shows its source.
-  }
+  state.isRendered = keptRenderedChoice();
   byId('threadsButton').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);

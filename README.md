@@ -350,6 +350,12 @@ branch with its commits, `--base HEAD` for uncommitted work alone. With no `--ba
 branch's upstream, else `HEAD`. The script prints the page's URL,
 `http://127.0.0.1:7878/code/s/git-<folder>-<path hash>-<commit>/`, which Claude opens in the Browser pane.
 
+- `--scope PATH…` shows the changes in those files and folders alone; `--docs`, its Markdown files and
+  ReSpec specs' files alone (among the paths, if any), which open rendered: such a review keeps
+  Rendered on, or off once turned off there, apart from the choice the other reviews share. The scope
+  stays with the review, through the next `--git`, till `--scope` with no paths, or the header's
+  "Docs · N files · show all", shows all of it again.
+
 - Pending, Accept, Reject, Accepted, Unaccept, History, comments and keys work as for a session, with
   the base commit's text in place of the text before the session. Reject writes into the work tree;
   git's index and commits are never written.

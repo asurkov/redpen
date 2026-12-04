@@ -85,7 +85,7 @@ page's Commit offers it once they are reviewed.
 ### A git review
 
 ```bash
-python3 ~/.claude/skills/redpen/code/review.py --git [REPO] [--base REV]
+python3 ~/.claude/skills/redpen/code/review.py --git [REPO] [--base REV] [--scope PATH...] [--docs]
 ```
 
 Every file of a git work tree that differs from a commit, whoever changed it, untracked files included:
@@ -94,6 +94,10 @@ for a whole change, such as a CL made over several sessions. `REPO` is a folder 
 `--base origin/main` for a branch with its commits, `--base HEAD` for uncommitted work alone; with no
 `--base`, the branch's upstream, else `HEAD`. Open the URL it prints as above. Its comments reach the
 thread that ran the command last, the same ways.
+
+`--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
+files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
+next `--git` till `--scope` with no paths.
 
 ## In Cursor
 

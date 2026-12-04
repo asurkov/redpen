@@ -127,7 +127,7 @@ patches shows whole: tell the user which of its hunks are this patch's.
 ### A git review
 
 ```bash
-python3 ~/.claude/skills/redpen/code/review.py --git [REPO] [--base REV]
+python3 ~/.claude/skills/redpen/code/review.py --git [REPO] [--base REV] [--scope PATH...] [--docs]
 ```
 
 Every file of a git work tree that differs from a commit, whoever changed it, untracked files included:
@@ -137,6 +137,10 @@ for a whole change, such as a CL made over several sessions. `REPO` is a folder 
 `--base`, the branch's upstream, else `HEAD`. Open the URL it prints,
 `http://127.0.0.1:7878/code/s/git-<folder>-<path hash>-<commit>/`, as above. Its comments reach the
 session that ran the command last, through the same waiting command.
+
+`--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
+files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
+next `--git` till `--scope` with no paths.
 
 ## In Cursor
 

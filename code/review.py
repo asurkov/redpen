@@ -819,13 +819,14 @@ class Review:
             # What was accepted in it was lost to a rebase, and something of it is to look at.
             is_uncarried = file.get('uncarried') or moved_from and moved_from[1].get('uncarried')
             files[-1]['isUncarried'] = bool(is_uncarried) and files[-1]['pending'] is not None
-        # Scoped to a patch (--scope): its files alone, a moved one by either of its places.
-        scoped = self.scope()
-        if scoped:
-            files = [listed for listed in files if listed['path'] in scoped or listed['movedFrom'] in scoped]
+        # Scoped to a patch (--scope) or to docs (--docs): its files alone, a moved one by either of its places.
+        top = self.top()
+        paths, is_docs = self.scope()
+        is_scoped = bool(paths) or is_docs
+        if is_scoped:
+            files = [listed for listed in files if self.in_scope(listed, paths, is_docs, top)]
         # Generated files, which the page folds away; Claude's own and temporary ones are folded already.
         marked = generated_paths([listed['path'] for listed in files if not listed['isOther']])
-        top = self.top()
         for listed in files:
             listed['isGenerated'] = listed['path'] in marked
             # A file of a ReSpec spec, which shows rendered as the whole spec.
@@ -853,8 +854,10 @@ class Review:
                 'isScanning': self.session in scans,
                 # A git review, whose changes are anyone's: the page commits none of them.
                 'isGit': bool(self.git),
-                # The patch the review is scoped to, by how many paths name it; None for the whole.
-                'scope': len(scoped) if scoped else None,
+                # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
+                'scope': len(files) if is_scoped else None,
+                # Scoped to its docs: the page shows them rendered.
+                'docs': is_docs,
                 # The last move of a git review to another base commit: {from, to, time}.
                 'rebased': (self.git or {}).get('rebased'),
                 # Where the page's full tree starts.
@@ -1579,22 +1582,35 @@ class Review:
         (self.folder / 'asked-seen').unlink(missing_ok=True)
 
     def scope(self):
-        """The paths a session's review is scoped to, a patch of its work (review/scope.json, --scope); None
-        for the whole."""
+        """What the review is scoped to (review/scope.json, --scope, --docs): (its paths, a set, or None for
+        all; whether to its docs alone). A session's paths are files, a patch of its work; a git review's,
+        files or folders."""
         kept = read_json(self.folder / 'scope.json', None)
-        paths = kept.get('paths') if isinstance(kept, dict) else None
-        return set(paths) if isinstance(paths, list) and paths else None
+        kept = kept if isinstance(kept, dict) else {}
+        paths = kept.get('paths')
+        return set(paths) if isinstance(paths, list) and paths else None, kept.get('docs') is True
 
-    def set_scope(self, paths):
+    def in_scope(self, listed, paths, is_docs, top):
+        """Whether a file of the listing is in the scope: at a path of it or in a folder of it, a moved one by
+        either of its places; and, scoped to docs, a Markdown file or a file of a ReSpec spec."""
+        places = [place for place in (listed['path'], listed['movedFrom']) if place]
+        if paths and not any(place in paths or any(place.startswith(f'{path}/') for path in paths) for place in places):
+            return False
+        return not is_docs or listed['path'].lower().endswith(rendered_endings) or bool(spec_index(listed['path'], top))
+
+    def set_scope(self, paths, docs=False):
         """Scopes the session's review, its overview and its Commit, to the paths given, absolute: a patch of
         its work. One the record has not, a change of the session's the recorder did not see (a script's in a
         large tree, say), is taken in as the recorder takes a shell command's: its text when the session began
         (at the commit HEAD was at then) the one before the session, what a commit since took of it accepted, as
-        the recorded files' is; naming it says it is the patch's, and its whole diff shows. No paths: the whole
-        review again.
+        the recorded files' is; naming it says it is the patch's, and its whole diff shows. A git review's
+        paths are files or folders of its work tree, its changes there alone; docs, its Markdown files and its
+        specs' files alone, among the paths if any. No paths and no docs: the whole review again.
         Returns the paths kept and those not, each with why."""
         if self.git:
-            raise Refusal(400, "A git review is of a work tree's every change: scope a session's.")
+            return self.set_git_scope(paths, docs)
+        if docs:
+            raise Refusal(400, "Only a git review is scoped to its docs: a session's is scoped to the files of a patch.")
         kept, missed, starts = [], [], {}
         # When the session began, as near as its record says: its first recorded edit's time.
         began = int(min((entry.stat().st_mtime for entry in (self.record / 'files').glob('*.json')), default=time.time()))
@@ -1629,6 +1645,19 @@ class Review:
             kept.append(path)
         if kept:
             write_atomic(self.folder / 'scope.json', json.dumps({'time': now(), 'paths': kept}, indent=1).encode())
+        else:
+            (self.folder / 'scope.json').unlink(missing_ok=True)
+        return kept, missed
+
+    def set_git_scope(self, paths, docs):
+        """set_scope() of a git review: the paths in its work tree kept, as given, those outside it not."""
+        top = self.git['repo'].rstrip('/')
+        kept, missed = [], []
+        for path in dict.fromkeys(os.path.realpath(path).rstrip('/') for path in paths):
+            (kept if path == top or path.startswith(f'{top}/') else missed).append(path)
+        missed = [(path, 'outside the work tree') for path in missed]
+        if kept or docs:
+            write_atomic(self.folder / 'scope.json', json.dumps({'time': now(), 'paths': kept, 'docs': bool(docs)}, indent=1).encode())
         else:
             (self.folder / 'scope.json').unlink(missing_ok=True)
         return kept, missed
@@ -2571,18 +2600,25 @@ def describe_if_needed(session):
         sys.exit(str(e))
 
 
-def scoped(session, paths):
-    """Scopes the session's review to the paths, read from the folder the command runs in, saying which it
-    could not take; with none, the whole again."""
+def scoped(session, paths, docs=False):
+    """Scopes the session's review, or a git review, to the paths, read from the folder the command runs in,
+    and, docs, to its docs, saying which it could not take; with neither, the whole again."""
     if not re.fullmatch(r'[\w-]+', session or ''):
         sys.exit('--scope needs the session: run it from the session, or give --session.')
     (store / session / 'files').mkdir(parents=True, exist_ok=True)
     try:
-        kept, missed = Review(session).set_scope([os.path.abspath(path) for path in paths])
+        review = Review(session)
+        kept, missed = review.set_scope([os.path.abspath(path) for path in paths], docs)
     except Refusal as e:
         sys.exit(str(e))
     for path, why in missed:
         print(f'Not in the review: {path}: {why}', file=sys.stderr)
+    if review.git:
+        shown = len(review.listing()['files'])
+        which = 'the docs in the paths named' if docs and kept else 'its docs' if docs else 'those in the paths named'
+        print(f"The review shows {shown} file{'s' if shown != 1 else ''}: {which}." if kept or docs else
+              "The review shows the work tree's every change.", file=sys.stderr)
+        return
     print(f"The review shows {len(kept)} file{'s' if len(kept) != 1 else ''} of the session's." if kept else
           "The review shows the session's whole work.", file=sys.stderr)
 
@@ -3710,9 +3746,12 @@ def main():
                         help='the question for an overview brought none: the ask waits no more')
     parser.add_argument('--change', metavar='PATH[:LINE]')
     parser.add_argument('--scope', nargs='*', metavar='PATH',
-                        help="scope the session's review to these paths, a patch of its work, and print its page; none: the whole again")
+                        help="scope the session's review to these paths, a patch of its work, or with --git the review "
+                             "to these files and folders, and print its page; none: the whole again")
     parser.add_argument('--git', nargs='?', const='.', metavar='REPO')
     parser.add_argument('--base', metavar='REV', help="default: the branch's upstream, else HEAD")
+    parser.add_argument('--docs', action='store_true',
+                        help='with --git: scope the review to its Markdown files and ReSpec specs, shown rendered')
     args = parser.parse_args()
     # The hook reads the record alone, and no change to the server's code can fail it.
     if args.prompt_hook:
@@ -3736,7 +3775,9 @@ def main():
         return Review(args.session).drop_ask()
     if args.ask_commit or args.commit_message or args.commit_message_failed is not None:
         return commit_draft(args.session, args.commit_message, args.commit_message_failed)
-    if args.scope is not None:
+    if args.docs and not args.git:
+        sys.exit('--docs goes with --git: a session\'s review is scoped to the files of a patch (--scope).')
+    if args.scope is not None and not args.git:
         scoped(args.session, args.scope)
     server = shared('server')
     port = args.port or server.default_port
@@ -3748,6 +3789,8 @@ def main():
             session = git_review(args.git, args.base, args.session)
         except Refusal as e:
             sys.exit(str(e))
+        if args.scope is not None or args.docs:
+            scoped(session, args.scope or [], args.docs)
     if session and (store / session / 'files').is_dir():
         print(f'http://127.0.0.1:{port}{server.mounts["code"]}/s/{session}/')
     else:

@@ -1005,6 +1005,44 @@ class Scope(unittest.TestCase):
         self.assertEqual((file['pending'], counts(file, 'accepted')), (None, (1, 1)))
 
 
+class GitScope(unittest.TestCase):
+    """A git review scoped to paths (--scope) or to its docs (--docs): their files alone."""
+
+    def setUp(self):
+        self.top = repo({'docs/a.md': '# A\n', 'docs/old.md': '# Old\n', 'spec/b.html': '<p>b</p>\n', 'src/c.py': 'c\n',
+                         'notes.txt': 'n\n', 'spec/index.html': '<script>var respecConfig = {};</script>\n<p>x</p>\n'})
+        write(self.top, {'docs/a.md': '# A2\n', 'spec/b.html': '<p>B</p>\n', 'src/c.py': 'C\n', 'notes.txt': 'N\n'})
+        git(self.top, 'mv', 'docs/old.md', 'src/old.md')
+        self.rv = reviewed(self.top)
+        self.everything = {'docs/a.md', 'src/old.md', 'spec/b.html', 'src/c.py', 'notes.txt'}
+
+    def test_paths_and_folders_keep_their_files_alone(self):
+        self.assertEqual(set(listed(self.rv)), self.everything)
+        kept, missed = self.rv.set_scope([f'{self.top}/docs', f'{self.top}/notes.txt', '/elsewhere/x'])
+        self.assertEqual(missed, [('/elsewhere/x', 'outside the work tree')])
+        # A moved file by either of its places.
+        self.assertEqual(set(listed(self.rv)), {'docs/a.md', 'src/old.md', 'notes.txt'})
+        self.assertEqual((self.rv.listing()['scope'], self.rv.listing()['docs']), (3, False))
+        self.rv.set_scope([])
+        self.assertEqual((set(listed(self.rv)), self.rv.listing()['scope']), (self.everything, None))
+
+    def test_docs_keeps_its_markdown_and_spec_files_alone(self):
+        self.rv.set_scope([], docs=True)
+        self.assertEqual(set(listed(self.rv)), {'docs/a.md', 'src/old.md', 'spec/b.html'})
+        self.assertTrue(self.rv.listing()['docs'])
+        # With paths, the docs among them.
+        self.rv.set_scope([f'{self.top}/src'], docs=True)
+        self.assertEqual(set(listed(self.rv)), {'src/old.md'})
+
+    def test_a_session_s_review_is_not_scoped_to_docs(self):
+        who = scratch.session()
+        scratch.hook('pre', who, self.top, 'Edit', {'file_path': str(self.top / 'docs/a.md')})
+        write(self.top, {'docs/a.md': '# A3\n'})
+        scratch.hook('post', who, self.top, 'Edit', {'file_path': str(self.top / 'docs/a.md')})
+        with self.assertRaises(review.Refusal):
+            review.Review(who).set_scope([], docs=True)
+
+
 class AgentFiles(unittest.TestCase):
     def test_codexs_own_files_stand_apart_unless_kept_in_a_repository(self):
         codex = scratch.home / '.codex'
