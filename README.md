@@ -375,11 +375,13 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   it fits, and where it does not, nothing of the file is accepted and the list marks it `rebased`;
   a file that is the base's again leaves the review. The page says so once, and History has a line.
   A review is found by its repository, `REV` and branch.
-- Against `HEAD`, or with no branch checked out, what was accepted stays accepted while the base
-  commit is the same; another base commit (after a commit) is another review, with nothing accepted.
-  Once an amend or a rebase rewrote the branch, so that `HEAD` no longer comes from the base, the
-  review against `HEAD` is carried over to `HEAD` as above, under the same URL: with everything
-  committed it has nothing pending.
+- Against `HEAD` on a branch, the review follows `HEAD`: after a commit made on top (from the page or
+  anywhere else), an amend or a rebase, it is carried over to the commit `HEAD` is at, as above and
+  under the same URL, at once after the page's own Commit, else as the page loads again or the command
+  runs again. What a commit took leaves the review; what was accepted of the rest stays accepted; the
+  page says so once ("Committed", or after an amend or a rebase "rebased"), and History has a line.
+  With everything committed it has nothing pending. With no branch checked out, what was accepted
+  stays accepted while the base commit is the same; another base commit is another review.
 - The page shows the files the record has at once and looks for others behind it (the header says
   so while it does). A file that changes after the page was opened appears when the page is reloaded
   or the command is run again.

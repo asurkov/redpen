@@ -671,7 +671,8 @@ function tellRebase(rebased) {
   } catch {
     // Without the storage the page says it each time it loads.
   }
-  toast(`The branch was rebased: the review now compares with ${rebased.to.slice(0, 10)}`);
+  toast(rebased.isAhead ? `Committed: the review now compares with ${rebased.to.slice(0, 10)}, what the commit took no longer in it`
+    : `The branch was rebased: the review now compares with ${rebased.to.slice(0, 10)}`);
 }
 
 async function show(key, place) {
@@ -1590,7 +1591,7 @@ async function drawJournal() {
   const rows = entries.map(entry => {
     const row = document.createElement('li');
     if (entry.action === 'rebase') {
-      const what = row.appendChild(span('what', `Rebased: compares with ${entry.to.slice(0, 10)}, not ${entry.from.slice(0, 10)}`));
+      const what = row.appendChild(span('what', `${entry.isAhead ? 'Committed' : 'Rebased'}: compares with ${entry.to.slice(0, 10)}, not ${entry.from.slice(0, 10)}`));
       what.append(span('when', new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
       return row;
     }

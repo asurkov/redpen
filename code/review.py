@@ -68,8 +68,8 @@ each file that differs from the base commit has that commit's text as its orig a
 baseline. Its files are found when the command runs and each time its page loads; git is only read.
 The review of a branch against another commit than HEAD follows its base: when the branch was rebased,
 the record is carried over to the new base commit then too (carried()), under the name it has. One
-against HEAD keeps its base through commits made on top, and is carried over to HEAD once an amend or
-a rebase rewrote the branch (is_rewritten()).
+against HEAD on a branch follows HEAD wherever it moves, a commit made on top as an amend or a rebase
+(follows_head()): what a commit took leaves it, and what was accepted of the rest stays accepted.
 """
 import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, mimetypes, os, pathlib, re
 import subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -1845,6 +1845,9 @@ class Review:
                 raise Refusal(409, f"git {args[0]} failed: {(ran.stderr or ran.stdout).strip()[-2000:]}")
         result = {'commit': (git(top, 'rev-parse', '--short=10', 'HEAD') or b'').decode().strip(),
                   'subject': message.strip().split('\n')[0]}
+        # A git review against HEAD follows it at once: what the commit took leaves it.
+        if self.git:
+            followed(self)
         if is_pushed:
             try:
                 ran = subprocess.run(['git', '-C', top, 'push'], capture_output=True, text=True, timeout=push_seconds)
@@ -3196,31 +3199,31 @@ def is_against_head(info):
 
 def is_followed(info):
     """Whether a git review follows its base: the review of a branch against another commit than its
-    own HEAD. Against HEAD a rebase cannot be told from new work, and with no branch checked out
-    (a rebase half done is so) there is none to follow."""
+    own HEAD. One against HEAD follows HEAD instead (follows_head()); with no branch checked out (a
+    rebase half done is so) there is none to follow."""
     return not is_against_head(info) and branch_of(info) not in ('', 'HEAD')
 
 
-def is_rewritten(info):
-    """Whether a review against HEAD lost its base: HEAD no longer comes from that commit, as an amend
-    or a rebase of its branch rewrote it. A commit made on top keeps the base, and the work it took in
-    stays in the review."""
-    return (is_against_head(info) and branch_of(info) not in ('', 'HEAD')
-            and git(info['repo'], 'merge-base', '--is-ancestor', info['base'], 'HEAD') is None)
+def follows_head(info):
+    """Whether a review against HEAD follows it: one of a branch, carried over to the commit HEAD is at
+    wherever it moves, a commit made on top as an amend or a rebase, so that it is of the work not
+    committed yet. With no branch checked out (a rebase half done is so) there is none to follow, and
+    the review keeps its base."""
+    return is_against_head(info) and branch_of(info) not in ('', 'HEAD')
 
 
 def record_named(info):
     """The name of the record of the git review info describes: the one there is of the repository
     and the spec, of the same branch whatever its base when the review follows its base, else of the
-    same base, or, against HEAD, of the same branch when an amend or a rebase rewrote it since; the
-    one refreshed last of several. With none, a new name, of the base it starts from: a record keeps
+    same base, or, against HEAD, of the same branch, which it follows; the one refreshed last of
+    several. With none, a new name, of the base it starts from: a record keeps
     its name, and its page's URL, when its base moves."""
     def is_same(other):
         if (other['repo'], other['spec'], is_followed(other)) != (info['repo'], info['spec'], is_followed(info)):
             return False
         if is_followed(info):
             return branch_of(other) == info['branch']
-        return other['base'] == info['base'] or branch_of(other) == info['branch'] and is_rewritten(other)
+        return other['base'] == info['base'] or branch_of(other) == info['branch'] and follows_head(other)
 
     found = [(str(other.get('updated') or ''), place.parent.name) for place in store.glob('git-*/git.json')
              for other in [git_info(place.parent)] if other and is_same(other)]
@@ -3314,25 +3317,27 @@ def carried(record, base):
             write_atomic(entry, json.dumps({'path': file['path'], 'new': new is None, **mark}).encode())
             uncarried += not is_carried
         moment = now()
+        # Commits made on top (the new base comes from the old one), not a rebase: what they took left the review.
+        is_ahead = git(top, 'merge-base', '--is-ancestor', info['base'], base) is not None
         line = {'id': f'{time.time_ns():x}', 'time': moment, 'action': 'rebase', 'key': None, 'path': '',
                 'change': None, 'from': info['base'], 'to': base, 'uncarried': uncarried, 'dropped': dropped,
-                'isUndone': False}
+                'isAhead': is_ahead, 'isUndone': False}
         journal = read_json(record / 'review/journal.json', [])
         write_atomic(record / 'review/journal.json',
                      json.dumps((journal if isinstance(journal, list) else []) + [line], indent=1).encode())
         branch = branch_of(info)
         info = {**info, 'base': base, 'branch': branch, 'title': titled(top, branch, info['spec'], base),
-                'updated': moment, 'rebased': {'from': info['base'], 'to': base, 'time': moment}}
+                'updated': moment, 'rebased': {'from': info['base'], 'to': base, 'time': moment, 'isAhead': is_ahead}}
         write_atomic(record / 'git.json', json.dumps(info, indent=1).encode())
         return info
 
 
 def followed(review):
-    """Carries a git review that follows its base, or one against HEAD whose branch was amended or
-    rebased, over to the commit its branch and spec both come from now, if that is another one. Says
-    whether it was."""
+    """Carries a git review that follows its base, or one against HEAD of a branch that moved (a commit
+    made on top, an amend, a rebase), over to the commit its branch and spec both come from now, if that
+    is another one. Says whether it was."""
     info = review.git
-    if not info or not (is_followed(info) or is_rewritten(info)):
+    if not info or not (is_followed(info) or follows_head(info)):
         return False
     branch = (git(info['repo'], 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip()
     base = (git(info['repo'], 'merge-base', info['spec'], 'HEAD') or b'').decode().strip()

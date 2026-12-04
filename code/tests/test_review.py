@@ -987,9 +987,9 @@ class GitCommit(unittest.TestCase):
         self.rv.commit(tree['top'], [f['path'] for f in tree['files']], 'Change a\n')
         self.assertEqual(git(self.top, 'log', '-1', '--format=%s').strip(), 'Change a')
         self.assertEqual(git(self.top, 'show', '--name-only', '--format=', 'HEAD').split(), ['a.md'])
-        # Committed, it is no more to commit, and stays accepted.
+        # Committed, it is no more to commit: the review follows HEAD, and the file left it.
         self.assertEqual(self.rv.commit_plan()['trees'][0]['files'], [])
-        self.assertIsNone(listed(self.rv)['a.md']['pending'])
+        self.assertNotIn('a.md', listed(self.rv))
 
     def test_a_scoped_review_commits_in_its_scope_alone(self):
         self.rv.set_scope([f'{self.top}/b.md'])
@@ -997,6 +997,34 @@ class GitCommit(unittest.TestCase):
         self.assertEqual([os.path.basename(f['path']) for f in self.rv.commit_plan()['trees'][0]['files']], ['b.md'])
         with self.assertRaises(review.Refusal):
             self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
+
+
+class GitFollowsHead(unittest.TestCase):
+    """A git review against HEAD on a branch follows HEAD: carried over a commit made on top, under the
+    same name, what the commit took leaving it and what was accepted of the rest staying accepted."""
+
+    def setUp(self):
+        self.top = repo({'a.md': 'a1\n', 'b.md': 'b1\n', 'c.md': 'c1\n'})
+        write(self.top, {'a.md': 'A1\n', 'b.md': 'B1\n', 'c.md': 'C1\n'})
+        self.rv = reviewed(self.top)
+        for name in ('a.md', 'c.md'):
+            key = listed(self.rv)[name]['key']
+            self.rv.apply(key, 'accept', None, scratch.expected(self.rv, key, 'accept'))
+
+    def assertCarried(self, rv):
+        self.assertEqual(rv.session, self.rv.session)
+        self.assertEqual(rv.git['base'], git(self.top, 'rev-parse', 'HEAD').strip())
+        files = listed(rv)
+        self.assertEqual(set(files), {'b.md', 'c.md'})
+        self.assertEqual((files['b.md']['pending'] is not None, files['c.md']['pending']), (True, None))
+
+    def test_a_commit_made_on_top_carries_it_as_the_command_runs_again(self):
+        git(self.top, 'commit', '-qm', 'a', 'a.md')
+        self.assertCarried(reviewed(self.top))
+
+    def test_the_pages_commit_carries_it_at_once(self):
+        self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
+        self.assertCarried(review.Review(self.rv.session))
 
 
 class Scope(unittest.TestCase):
