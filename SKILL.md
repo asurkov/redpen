@@ -171,8 +171,10 @@ python3 ~/.claude/skills/redpen/code/review.py --gdocs EXPORT [--publish CMD] [-
 What a push would change in each Google Doc, from gdocsync's export (its tag `google` the Google Docs'
 text, its work tree the Markdown's). Accept marks a change to publish; **Publish N to Google Docs** runs
 `--publish` per doc (`{file}`, `{target}`: gdocsync's `push {file} --target {target} && export {file}`),
-**↻ Google Docs** runs `--refresh` (`export`). The docs' open comments show as threads, read only. Push to a
-Google Doc other people read only on the user's go: Publish is the user's click.
+**↻ Google Docs** runs `--refresh` (`export`). The docs' open comments show as threads, read only. A
+change accepted and committed on the page, in the review of the repo's own edits, comes to this review
+accepted (accept once); `gdocsync.py browse` opens both. Push to a Google Doc other people read only on
+the user's go: Publish is the user's click.
 
 ## In Cursor
 

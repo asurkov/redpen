@@ -14,8 +14,14 @@ text; ↻ Google Docs runs --refresh (gdocsync's export) behind the page. Both c
 review's lock, and the review reads the export again once they are done, as its page loading does when
 the export changed.
 
+Accept once, along gdocsync's chain: a commit the page makes (Commit, in the review of the repository's
+own edits) of docs whose every change was accepted hands each change on, by its text as the export
+writes it (gdocsync's exported()), to the review of their Google Docs (committed()). That review runs
+--refresh once it sees a change handed on since it read the export, and takes each pending change whose
+text is one handed on as accepted, as one History entry with Undo (carried()): an edit is reviewed once.
+
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import json, os, pathlib, re, shlex, subprocess, threading
+import difflib, importlib.util, json, os, pathlib, re, shlex, subprocess, threading, time
 
 KIND = 'gdocs'
 ORDER = 15
@@ -25,6 +31,11 @@ FATES = {'goes': 'a push deletes its text', 'edited': 'a push edits its text'}
 # and written under.
 jobs = {}
 jobs_lock = threading.Lock()
+# gdocsync, whose export the review reads: its state, and its script, whose exported() writes a doc's text.
+gdocsync_state = pathlib.Path.home() / '.gdocsync'
+gdocsync_script = pathlib.Path.home() / '.claude/skills/gdocsync/gdocsync.py'
+# How long a change handed on waits for the review of the Google Docs to take it, in seconds.
+handed_seconds = 60 * 24 * 3600
 
 
 def opened(review):
@@ -74,11 +85,125 @@ def google_commit(top):
 
 def reread(record, info):
     """Reads the export into the record as it is now, its Google Docs' text the base: each doc whose Markdown
-    differs from its Google Doc's text, or that the record had (plugins/revisions.py's read())."""
+    differs from its Google Doc's text, or that the record had (plugins/revisions.py's read()); then takes
+    the changes handed on to it as accepted (carried())."""
     top = pathlib.Path(info['repo'])
-    info = {**info, 'base': google_commit(top) or info.get('base'), 'seen': signature(top)}
+    info = {**info, 'base': google_commit(top) or info.get('base'), 'seen': signature(top), 'readAt': time.time()}
     redpen.KINDS['revisions'].read(record, info, names=docs(top, info['base']), newer=lambda name: redpen.read_bytes(top / name))
     redpen.write_atomic(record / 'gdocs.json', json.dumps(info, indent=1, ensure_ascii=False).encode())
+    carried(record, info)
+
+
+def source_name(export):
+    """The name of the repository an export is of: gdocsync's export of <name> is <name>-google."""
+    return pathlib.Path(export).name.removesuffix('-google')
+
+
+def handed(name):
+    """The changes handed on to the review of a repository's Google Docs (committed()), {doc: [{old, new,
+    commit, time}]}, old and new the hashes of the lines a change replaces and of its own, as the export
+    writes them."""
+    notes = redpen.read_json(redpen.store / '.handed' / f'{name}.json', {})
+    return notes if isinstance(notes, dict) else {}
+
+
+def keep_handed(name, notes):
+    place = redpen.store / '.handed' / f'{name}.json'
+    place.parent.mkdir(parents=True, exist_ok=True)
+    redpen.write_atomic(place, json.dumps({doc: said for doc, said in notes.items() if said}, indent=1).encode())
+
+
+def changes(old, new):
+    """The changes between two texts, line by line: [(the lines replaced, their replacement)], each as one
+    text."""
+    a, b = old.split('\n'), new.split('\n')
+    return [('\n'.join(a[i1:i2]), '\n'.join(b[j1:j2]))
+            for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != 'equal']
+
+
+def hashed(change):
+    return redpen.sha(change[0].encode()), redpen.sha(change[1].encode())
+
+
+def exporter():
+    """gdocsync's exported(md): a doc's Markdown as its export writes it; None without gdocsync."""
+    try:
+        spec = importlib.util.spec_from_file_location('redpen_gdocsync', gdocsync_script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except (OSError, AttributeError, ImportError, SyntaxError):
+        return None
+    # A gdocsync from before exported(): nothing is handed on.
+    if not callable(getattr(module, 'exported', None)) or not callable(getattr(module, 'md_blocks', None)):
+        return None
+    return lambda md: module.exported(module.md_blocks(md)[0])
+
+
+def mapped(name):
+    """The docs of a repository that gdocsync keeps Google Docs of."""
+    found = redpen.read_json(gdocsync_state / name / 'map.json', {})
+    return set(found) if isinstance(found, dict) else set()
+
+
+def committed(top, names):
+    """A commit the page just made (HEAD in top) of the files named, every change in them accepted (review.py's
+    Review.commit()): each change it made to a doc that gdocsync keeps a Google Doc of is handed on to the
+    review of those Google Docs, by its text as the export writes it, to be taken accepted there."""
+    top = pathlib.Path(top)
+    docs_named = sorted(set(names) & mapped(top.name))
+    write = exporter() if docs_named else None
+    if not write:
+        return
+    commit = (redpen.git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+    notes, now = handed(top.name), time.time()
+    for name in docs_named:
+        texts = [redpen.git(top, 'show', f'{rev}:{name}') for rev in ('HEAD~1', 'HEAD')]
+        try:
+            old, new = (write(text.decode()) if text is not None else '' for text in texts)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        notes[name] = [note for note in notes.get(name) or [] if now - note.get('time', 0) < handed_seconds] + [
+            {'old': o, 'new': n, 'commit': commit, 'time': now} for o, n in map(hashed, changes(old, new))]
+    keep_handed(top.name, notes)
+
+
+def carried(record, info):
+    """Takes each pending change of the review whose text is one handed on (committed()) as accepted: the
+    Markdown's lines put into the baseline in place of the Google Doc's, as one History entry, the commit's,
+    which Undo takes back. A change taken is no longer handed on."""
+    name = source_name(info['repo'])
+    notes = handed(name)
+    if not notes:
+        return
+    todo = []
+    for entry in sorted((record / 'files').glob('*.json')):
+        file = redpen.read_json(entry)
+        if not isinstance(file, dict) or not isinstance(file.get('path'), str):
+            continue
+        doc = os.path.relpath(file['path'], info['repo'])
+        wanted = {(note.get('old'), note.get('new')): note for note in notes.get(doc) or []}
+        base, newer = (redpen.read_bytes(record / folder / entry.stem) for folder in ('base', 'head'))
+        if not wanted or base is None or newer is None:
+            continue
+        a, b = base.decode('utf-8', 'replace').split('\n'), newer.decode('utf-8', 'replace').split('\n')
+        out, taken = [], []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            pair = hashed(('\n'.join(a[i1:i2]), '\n'.join(b[j1:j2])))
+            if op != 'equal' and pair in wanted:
+                out += b[j1:j2]
+                taken.append(wanted[pair])
+            else:
+                out += a[i1:i2]
+        if taken:
+            todo.append((entry.stem, file, base, '\n'.join(out).encode(), taken))
+            notes[doc] = [note for note in notes[doc] if note not in taken]
+    if not todo:
+        return
+    review, group = redpen.Review(record.name), f'commit-{time.time_ns():x}'
+    commit = todo[0][4][0].get('commit') or ''
+    for key, file, base, after, _ in todo:
+        review.applied(key, file, 'accept', None, base, after, group, {'commit': commit[:10], 'files': len(todo)})
+    keep_handed(name, notes)
 
 
 def docs(top, base):
@@ -313,7 +438,8 @@ class Source:
         return {'running': what}
 
     def on_page_load(self, lock):
-        """The export changed since the review read it (an export ran elsewhere): it is read again."""
+        """The export changed since the review read it (an export ran elsewhere): it is read again. A commit
+        handed changes on since: the export is made again first (refresh_for_handed())."""
         with jobs_lock:
             if self.review.session in jobs:
                 return
@@ -321,6 +447,20 @@ class Source:
             info = info_of(self.review.record)
             if info and info.get('seen') != signature(pathlib.Path(info['repo'])):
                 reread(self.review.record, info)
+            self.refresh_for_handed(lock)
 
     def on_poll(self, lock):
-        pass
+        """Under the lock: a commit handed changes on since the export was read (refresh_for_handed())."""
+        self.refresh_for_handed(lock)
+
+    def refresh_for_handed(self, lock):
+        """A commit handed changes on since the export was read: --refresh runs behind the page, and the
+        changes come accepted as the review reads the export again."""
+        if not self.of.get('refresh'):
+            return
+        notes = handed(source_name(self.of['repo']))
+        newest = max((note.get('time', 0) for said in notes.values() for note in said), default=0)
+        with jobs_lock:
+            busy = self.review.session in jobs
+        if newest > (self.of.get('readAt') or 0) and not busy:
+            self.run('refresh', [(None, self.of['refresh'], None)], lock)

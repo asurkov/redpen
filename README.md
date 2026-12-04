@@ -449,6 +449,12 @@ kept in the record as a PR review keeps its head's; the export is only read.
   it quotes in the Google Doc's text, on the Markdown's where they read the same there, with its replies,
   **Open in Google Docs ↗** and what a push does to its text; one whose quote reads nowhere now, on the
   whole doc. A doc with no change shows none.
+- Accept once, along gdocsync's chain: Commit on the page, of docs gdocsync keeps Google Docs of (its
+  `map.json`) whose every change was accepted, hands each change on by its text as the export writes it
+  (gdocsync's `exported()`), in `~/.redpen/code/.handed/<repo>.json`. The review of the Google Docs then
+  runs `--refresh` by itself, on its page's next look, and takes each pending change whose text was
+  handed on as accepted, as the commit's History entry, which Undo takes back. A commit made elsewhere
+  hands nothing on: its changes come to review. `gdocsync.py browse` opens both reviews.
 - Its comments reach the session that ran the command last, as a git review's.
 
 The page's editor is Monaco, in `code/vendor/monaco/`; `code/vendor/fetch_monaco.py` fetches it where it

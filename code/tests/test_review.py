@@ -1301,6 +1301,49 @@ class GoogleDocs(unittest.TestCase):
         self.assertEqual(git(self.top, 'show', 'google:a.md'), 'Alpha\n\nBeta two\n\ngamma\n')
         self.assertEqual((rv.listing()['gdocs']['toPublish'], listed(rv)), (0, {}))
 
+    def test_a_commit_of_accepted_doc_changes_comes_to_the_google_docs_review_accepted(self):
+        # The repository whose docs are in Google Docs, and its export beside it, in step; gdocsync stood in
+        # for: every doc mapped, its export the Markdown as it is, ↻ a copy of the committed text.
+        source = repo({'a.md': 'One\n\ntwo\n\nthree\n'})
+        export = source.with_name(f'{source.name}-google')
+        export.mkdir()
+        for args in (['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']):
+            git(export, *args)
+        write(export, {'a.md': 'One\n\ntwo\n\nthree\n'})
+        git(export, 'add', 'a.md')
+        git(export, 'commit', '-qm', 'google')
+        git(export, 'tag', 'google')
+        kind = review.KINDS['gdocs']
+        refresh = f'git -C {source} show HEAD:a.md > {export}/a.md'
+        with mock.patch.object(kind, 'mapped', return_value={'a.md'}), mock.patch.object(kind, 'exporter', return_value=lambda md: md):
+            docs = review.Review(kind.gdocs_review(str(export), None, refresh, ''))
+            self.assertEqual(listed(docs), {})
+            # My edits, accepted on the page and committed there.
+            write(source, {'a.md': 'One\n\nTWO\n\nthree\n\nfour\n'})
+            edits = reviewed(source)
+            key = listed(edits)['a.md']['key']
+            edits.apply(key, 'accept', None, scratch.expected(edits, key, 'accept'))
+            tree = edits.commit_plan()['trees'][0]
+            edits.commit(tree['top'], [f['path'] for f in tree['files']], 'Edit a')
+            self.assertEqual(len(kind.handed(source.name)['a.md']), 2)
+            # The review of the Google Docs sees the commit handed on, reads the export again, and has the
+            # commit's changes accepted, to publish, as one History entry of the commit.
+            kind.Source(docs, kind.info_of(docs.record)).on_poll(threading.Lock())
+            for _ in range(200):
+                if docs.session not in kind.jobs:
+                    break
+                time.sleep(0.02)
+            docs = review.Review(docs.session)
+            files = listed(docs)
+            self.assertEqual((files['a.md']['pending'], docs.listing()['gdocs']['toPublish']), (None, 1))
+            self.assertEqual((docs.last_commit()['commit'], kind.handed(source.name)), (git(source, 'rev-parse', '--short=10', 'HEAD').strip(), {}))
+            # A commit made elsewhere, not reviewed on the page: its change comes to review.
+            write(source, {'a.md': 'One\n\nTWO\n\nthree\n\nfour\n\nfive\n'})
+            git(source, 'commit', '-qam', 'unreviewed')
+            write(export, {'a.md': git(source, 'show', 'HEAD:a.md')})
+            docs.source.on_page_load(threading.Lock())
+            self.assertIsNotNone(listed(review.Review(docs.session))['a.md']['pending'])
+
     def test_the_page_loading_reads_the_export_again_once_it_changed(self):
         write(self.top, {'a.md': 'Alpha\n\nBeta three\n\ngamma\n'})
         self.rv.source.on_page_load(threading.Lock())

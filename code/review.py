@@ -1673,6 +1673,12 @@ class Review:
                   'subject': message.strip().split('\n')[0]}
         # A git review against HEAD follows it at once: what the commit took leaves it.
         self.source.after_commit()
+        # What the commit took of files with nothing pending was accepted: a kind that carries it on to a
+        # later review hears of it (plugins/gdocs.py: accept once along gdocsync's chain).
+        accepted = {file['path'] for file in tree['files']}
+        for kind in kinds():
+            if hasattr(kind, 'committed'):
+                kind.committed(top, [os.path.relpath(path, top) for path in paths if path in accepted])
         if is_pushed:
             try:
                 ran = subprocess.run(['git', '-C', top, 'push'], capture_output=True, text=True, timeout=push_seconds)
