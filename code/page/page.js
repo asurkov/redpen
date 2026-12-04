@@ -777,17 +777,20 @@ async function show(key, place) {
   drawOmittedChanges();
 }
 
-// Under the file bar, where the file shows its text as accepted (Accepted, but the rendered view's Old)
-// and has changes still pending: that they are not shown, and a way to them. Without it the file reads
-// as if it were so on disk, and an edit made after an accept, one a comment asked for, seems not made.
+// Under the file bar, where the file shows its text as accepted and has changes still pending: in
+// Accepted, whose newer text it is (but the rendered view's Old, the text as it was), and in the rendered
+// view's Old in Pending. Says they are not shown, with a way to them: Pending, or there New. Without it the
+// file reads as if it were so on disk, and an edit made after an accept, one a comment asked for, seems
+// not made.
 function drawOmittedChanges() {
   const omitted = byId('omittedChanges');
   const file = state.files.find(candidate => candidate.key === state.key);
   const view = views[state.view];
-  const isAcceptedShown = view.right === 'base' && (state.shown?.shownSide?.(view) ?? view.right) === 'base';
+  const isAcceptedShown = (state.shown?.shownSide?.(view) ?? view.right) === 'base';
   const pending = isAcceptedShown ? file?.pending : null;
+  const isAcceptedView = view.right === 'base';
   // Drawn anew only as it changes: a button drawn anew under a click loses it.
-  const drawing = JSON.stringify([state.key, pending]);
+  const drawing = JSON.stringify([state.key, isAcceptedView, pending]);
   if (drawing === omitted.dataset.drawn) {
     return;
   }
@@ -797,8 +800,11 @@ function drawOmittedChanges() {
     return omitted.replaceChildren();
   }
   const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
-  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: Accepted shows the file as accepted, not as it is now`));
-  button(omitted, 'Show pending', () => showView('pending')).title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
+  const [shower, label, title, go] = isAcceptedView
+    ? ['Accepted shows the file', 'Show pending', 'Show this file in Pending, which compares the text as accepted with the file as it is now', () => showView('pending')]
+    : ['Old shows the doc', 'Show New', 'Show the doc as it is now, nothing marked (New)', () => state.shown.showMode('new')];
+  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: ${shower} as accepted, not as it is now`));
+  button(omitted, label, go).title = title;
 }
 
 // Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they

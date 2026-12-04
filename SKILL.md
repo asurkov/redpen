@@ -58,7 +58,10 @@ its comments on, the hook says so with the prompt: start the command then.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your
-edits" is on lines the file may no longer have. A reply names the thread it is in. A comment on an
+edits" is on lines the file may no longer have. Where the page shows a file's text as accepted (Accepted,
+and a rendered doc's Old in Pending) and the file has changes still pending, a line over it says they are
+not shown, with **Show pending** or **Show New**: an edit you made after the user accepted part of the
+file is a click away there. A reply names the thread it is in. A comment on an
 item of the overview names the item and quotes it, its text and its blocks; one on a folder names
 the folder and lists its changed files. Answer them the same way.
 

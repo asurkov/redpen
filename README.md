@@ -69,7 +69,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   a change pending again; the file is not touched. A file with changes still pending (an edit made after
   an accept) has a line under its bar saying they are not shown, in the source and rendered alike (but
   in Old), with **Show pending**, which opens it in Pending, a rendered doc's mode kept: New there reads
-  the file as it is now.
+  the file as it is now. A rendered doc's Old in Pending, the doc as accepted, has that line too, with
+  **Show New**.
 - **Accept all · N**, in Pending's header while anything is pending, is a rubber stamp: everything pending,
   accepted at once as one History line ("Accepted all · N files"), which one Undo or Cmd+Z takes back. The
   row above the prompt has it too (`review.py --accept-all`, through the server, under its lock); the

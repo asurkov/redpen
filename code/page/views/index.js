@@ -8,7 +8,8 @@
 // reviseFile() for the file bar's Revise; focusThread(thread), in place, where it can; redraw(), as a
 // poll finds new threads; topLine(), where the page loaded again goes back to; modes(ctx, place), its
 // own toggles in the file bar (the rendered view's Diff, Old, New; the code view's Diff in All);
-// shownSide(sides), the text it shows, where not the newer one alone (the rendered view's Old). A
+// showMode(name), to one of them; shownSide(sides), the text it shows, where not the newer one alone
+// (the rendered view's Old). A
 // view's changes reach the page as source spans, its comments as lines of a side with their quote: it
 // calls the page's act() and comment endpoints with them (shell).
 //

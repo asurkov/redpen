@@ -59,11 +59,9 @@ export const renderedFileView = {
     isOn: modeFor(place) === name,
     title: name === 'diff' ? 'Diff: the doc with its changes marked'
       : `${label}: the doc ${sideWords[name === 'old' ? ctx.sides.left : ctx.sides.right]}, nothing marked, to read it whole`,
-    toggle: () => queued(() => {
-      mode = name;
-      return show(state.key, 'kept');
-    }),
+    toggle: () => showMode(name),
   })),
+  showMode: name => showMode(name),
   redraw: () => drawRenderedBar(),
   shownSide: sides => shownSide(sides),
   // A file shown rendered opens rendered again, at its first change: a line would show its source.
@@ -534,6 +532,14 @@ function commentRendered(body) {
 // The text whose blocks the doc shows: the left one in Old, else the right one.
 function shownSide(view) {
   return mode === 'old' ? view.left : view.right;
+}
+
+// Shows the open file in a mode (diff, old, new), where it was.
+function showMode(name) {
+  return queued(() => {
+    mode = name;
+    return show(state.key, 'kept');
+  });
 }
 
 // The mode for a file shown at place: a place named (not 'kept' nor 'last') is the diff's.
