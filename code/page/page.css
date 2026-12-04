@@ -154,6 +154,7 @@ button.iconOnly .label {
 #views button.chosen,
 #unchangedButton.chosen,
 #reviewedButton.chosen,
+#flatButton.chosen,
 #fileActions button.chosen {
   background: var(--chosen);
   color: var(--ink);
@@ -395,13 +396,20 @@ body.listHidden #splitter {
   color: var(--added);
 }
 
-.file .from {
+.file .from,
+.file .dir {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--dim);
   font-size: 11px;
+}
+
+/* In the flat list a file's folder follows its name, and gives up its room before the name does. */
+.file .dir {
+  flex-shrink: 2;
+  white-space: nowrap;
 }
 
 /* Three weights by how much a row asks of the reader: a file with something pending in full ink; a

@@ -306,6 +306,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   **Revise** there ("these belong under `lib/`") goes to Claude as a line's does, naming the folder
   and listing its changed files as they were; its thread stands under the folder's row, and the strip
   at the bottom lists it as "Folder: <path>", a click unfolding the folder at it.
+- **Flat**, in the header, lists the changed files one under another instead, in the tree's order (the
+  one `n` and `p` step in), each with its folder after its name, the full tree's unchanged files left
+  out; a step to a folder's thread shows the tree again. The browser keeps the choice for a review, and
+  apart for one scoped to docs (`--docs`), which starts flat.
 - The tree starts at the top of the repository (a git review's work tree; for a session, the
   repository its files are in, else the folder they all are in). Each folder shows its changed files
   and ends in "N more" for the rest, what git ignores left out; a folder name's tooltip says how much

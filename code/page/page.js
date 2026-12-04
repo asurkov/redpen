@@ -51,6 +51,7 @@ const iconPaths = {
   rendered: 'M32.41,3H7v44h17.29c-0.81-0.71-1.5-1.4-2.06-2H9V5h22v10h10v16.09c0.7,0.27,1.36,0.6,2,0.96V13.59L32.41,3z M33,13V6.42 L39.59,13H33z M36,50c-7.6,0-13.6-8.1-13.8-8.4L21.8,41l0.4-0.6C22.4,40.1,28.4,32,36,32s13.6,8.1,13.8,8.4l0.4,0.6l-0.4,0.6 C49.6,41.9,43.6,50,36,50z M24.3,41c1.5,1.8,6.2,7,11.7,7s10.3-5.2,11.7-7c-1.4-1.8-6.2-7-11.7-7S25.7,39.2,24.3,41z M36,47 c-3.3,0-6-2.7-6-6s2.7-6,6-6s6,2.7,6,6S39.3,47,36,47z M36,37c-2.2,0-4,1.8-4,4s1.8,4,4,4s4-1.8,4-4S38.2,37,36,37z M34,41 c0,1.1,0.9,2,2,2s2-0.9,2-2s-0.9-2-2-2S34,39.9,34,41z',
   edit: 'M 43.125 2 C 41.878906 2 40.636719 2.488281 39.6875 3.4375 L 38.875 4.25 L 45.75 11.125 C 45.746094 11.128906 46.5625 10.3125 46.5625 10.3125 C 48.464844 8.410156 48.460938 5.335938 46.5625 3.4375 C 45.609375 2.488281 44.371094 2 43.125 2 Z M 37.34375 6.03125 C 37.117188 6.0625 36.90625 6.175781 36.75 6.34375 L 4.3125 38.8125 C 4.183594 38.929688 4.085938 39.082031 4.03125 39.25 L 2.03125 46.75 C 1.941406 47.09375 2.042969 47.457031 2.292969 47.707031 C 2.542969 47.957031 2.90625 48.058594 3.25 47.96875 L 10.75 45.96875 C 10.917969 45.914063 11.070313 45.816406 11.1875 45.6875 L 43.65625 13.25 C 44.054688 12.863281 44.058594 12.226563 43.671875 11.828125 C 43.285156 11.429688 42.648438 11.425781 42.25 11.8125 L 9.96875 44.09375 L 5.90625 40.03125 L 38.1875 7.75 C 38.488281 7.460938 38.578125 7.011719 38.410156 6.628906 C 38.242188 6.246094 37.855469 6.007813 37.4375 6.03125 C 37.40625 6.03125 37.375 6.03125 37.34375 6.03125 Z',
   redraft: 'M 20 4 C 15.054688 4 11 8.054688 11 13 L 11 35.5625 L 5.71875 30.28125 L 4.28125 31.71875 L 11.28125 38.71875 L 12 39.40625 L 12.71875 38.71875 L 19.71875 31.71875 L 18.28125 30.28125 L 13 35.5625 L 13 13 C 13 9.144531 16.144531 6 20 6 L 31 6 L 31 4 Z M 38 10.59375 L 37.28125 11.28125 L 30.28125 18.28125 L 31.71875 19.71875 L 37 14.4375 L 37 37 C 37 40.855469 33.855469 44 30 44 L 19 44 L 19 46 L 30 46 C 34.945313 46 39 41.945313 39 37 L 39 14.4375 L 44.28125 19.71875 L 45.71875 18.28125 L 38.71875 11.28125 Z',
+  flat: 'M 2.8125 7 C 2.335938 7.089844 1.992188 7.511719 2 8 L 2 12 C 2 12.550781 2.449219 13 3 13 L 7 13 C 7.550781 13 8 12.550781 8 12 L 8 8 C 8 7.449219 7.550781 7 7 7 L 3 7 C 2.96875 7 2.9375 7 2.90625 7 C 2.875 7 2.84375 7 2.8125 7 Z M 4 9 L 6 9 L 6 11 L 4 11 Z M 10.71875 9 C 10.167969 9.078125 9.78125 9.589844 9.859375 10.140625 C 9.9375 10.691406 10.449219 11.078125 11 11 L 47 11 C 47.359375 11.003906 47.695313 10.816406 47.878906 10.503906 C 48.058594 10.191406 48.058594 9.808594 47.878906 9.496094 C 47.695313 9.183594 47.359375 8.996094 47 9 L 11 9 C 10.96875 9 10.9375 9 10.90625 9 C 10.875 9 10.84375 9 10.8125 9 C 10.78125 9 10.75 9 10.71875 9 Z M 2.8125 17 C 2.335938 17.089844 1.992188 17.511719 2 18 L 2 22 C 2 22.550781 2.449219 23 3 23 L 7 23 C 7.550781 23 8 22.550781 8 22 L 8 18 C 8 17.449219 7.550781 17 7 17 L 3 17 C 2.96875 17 2.9375 17 2.90625 17 C 2.875 17 2.84375 17 2.8125 17 Z M 4 19 L 6 19 L 6 21 L 4 21 Z M 10.71875 19 C 10.167969 19.078125 9.78125 19.589844 9.859375 20.140625 C 9.9375 20.691406 10.449219 21.078125 11 21 L 47 21 C 47.359375 21.003906 47.695313 20.816406 47.878906 20.503906 C 48.058594 20.191406 48.058594 19.808594 47.878906 19.496094 C 47.695313 19.183594 47.359375 18.996094 47 19 L 11 19 C 10.96875 19 10.9375 19 10.90625 19 C 10.875 19 10.84375 19 10.8125 19 C 10.78125 19 10.75 19 10.71875 19 Z M 2.8125 27 C 2.335938 27.089844 1.992188 27.511719 2 28 L 2 32 C 2 32.550781 2.449219 33 3 33 L 7 33 C 7.550781 33 8 32.550781 8 32 L 8 28 C 8 27.449219 7.550781 27 7 27 L 3 27 C 2.96875 27 2.9375 27 2.90625 27 C 2.875 27 2.84375 27 2.8125 27 Z M 4 29 L 6 29 L 6 31 L 4 31 Z M 10.71875 29 C 10.167969 29.078125 9.78125 29.589844 9.859375 30.140625 C 9.9375 30.691406 10.449219 31.078125 11 31 L 47 31 C 47.359375 31.003906 47.695313 30.816406 47.878906 30.503906 C 48.058594 30.191406 48.058594 29.808594 47.878906 29.496094 C 47.695313 29.183594 47.359375 28.996094 47 29 L 11 29 C 10.96875 29 10.9375 29 10.90625 29 C 10.875 29 10.84375 29 10.8125 29 C 10.78125 29 10.75 29 10.71875 29 Z M 2.8125 37 C 2.335938 37.089844 1.992188 37.511719 2 38 L 2 42 C 2 42.550781 2.449219 43 3 43 L 7 43 C 7.550781 43 8 42.550781 8 42 L 8 38 C 8 37.449219 7.550781 37 7 37 L 3 37 C 2.96875 37 2.9375 37 2.90625 37 C 2.875 37 2.84375 37 2.8125 37 Z M 4 39 L 6 39 L 6 41 L 4 41 Z M 10.71875 39 C 10.167969 39.078125 9.78125 39.589844 9.859375 40.140625 C 9.9375 40.691406 10.449219 41.078125 11 41 L 47 41 C 47.359375 41.003906 47.695313 40.816406 47.878906 40.503906 C 48.058594 40.191406 48.058594 39.808594 47.878906 39.496094 C 47.695313 39.183594 47.359375 38.996094 47 39 L 11 39 C 10.96875 39 10.9375 39 10.90625 39 C 10.875 39 10.84375 39 10.8125 39 C 10.78125 39 10.75 39 10.71875 39 Z',
 };
 // The most lines changed, added and removed, the editor is given to compare: a file of 19,000 took
 // it 2.5 seconds, and it gives up at 5.
@@ -87,6 +88,9 @@ const state = {
   // view shows (its own, views/rendered.js).
   chosen: new Set(),
   isDocs: false,
+  // Whether the list shows the changed files flat, one under another with their folders, not in their tree:
+  // kept per kind of review, flat in one scoped to docs until turned off there.
+  isFlat: false,
   offered: [],
   shown: null,
   isRenderedShown: false,
@@ -152,6 +156,8 @@ const state = {
 const keptUnchangedShown = 'redpenUnchangedShown';
 // And whether Pending lists the reviewed files.
 const keptReviewedHidden = 'redpenReviewedHidden';
+// And whether the list is flat, in a review and in one scoped to docs.
+const keptFlat = { review: 'redpenListFlat', docs: 'redpenListFlatDocs' };
 // The views a file shows in (views/), each the page's plug-in: the code view, the rendered one over it, the
 // images, the note; and the code view's own, the diff editor, and the rendered view.
 let fileViews;
@@ -381,6 +387,8 @@ async function refresh() {
   if (Boolean(listing.docs) !== state.isDocs) {
     state.isDocs = Boolean(listing.docs);
     state.chosen = keptChoices(fileViews, state.isDocs);
+    state.isFlat = keptFlatChoice();
+    drawFlatButton();
     if (state.key) {
       await show(state.key);
     }
@@ -435,7 +443,7 @@ async function refresh() {
   drawProgress();
   drawWaiting();
   state.top = listing.top;
-  byId('unchangedButton').hidden = !state.top;
+  drawFlatButton();
   fitHeader();
   // What the folders hold is read beside the list's drawing and the actions, one read at a time, as
   // it takes a while in a large repository: the list shows the changed files at once, "N more" once
@@ -553,6 +561,36 @@ function openReviewed(file) {
 }
 
 // Lists the reviewed files in Pending, faded, or leaves them out, and keeps the choice.
+// Lists the changed files flat, or in their tree, and keeps the choice for this kind of review.
+function showFlat(isOn) {
+  return queued(async () => {
+    state.isFlat = isOn;
+    drawFlatButton();
+    try {
+      localStorage.setItem(keptFlat[state.isDocs ? 'docs' : 'review'], isOn ? 'yes' : '');
+    } catch {
+      // A browser that keeps nothing: the choice lasts until the page is loaded again.
+    }
+    drawList();
+  });
+}
+
+// Whether the list is flat, as kept for this kind of review: a review scoped to docs is, until turned off there.
+function keptFlatChoice() {
+  try {
+    const kept = localStorage.getItem(keptFlat[state.isDocs ? 'docs' : 'review']);
+    return kept === null ? state.isDocs : kept === 'yes';
+  } catch {
+    return state.isDocs;
+  }
+}
+
+// The Flat toggle pressed while the list is flat; Unchanged, the full tree's, not offered then.
+function drawFlatButton() {
+  byId('flatButton').classList.toggle('chosen', state.isFlat);
+  byId('unchangedButton').hidden = !state.top || state.isFlat;
+}
+
 function showReviewed(isOn) {
   return queued(async () => {
     state.areReviewedShown = isOn;
@@ -1012,8 +1050,13 @@ async function showThread(thread) {
     const item = [...byId('outline').querySelectorAll('.item')].find(section => section.querySelector('.title')?.textContent === thread.item);
     return item?.scrollIntoView({ block: 'nearest' });
   }
-  // A thread on a folder stands under its row, in a view that lists the folder.
+  // A thread on a folder stands under its row, in a view that lists the folder: in the tree, which a flat
+  // list goes back to for it, the choice kept as it was.
   if (thread.folder != null) {
+    if (state.isFlat) {
+      state.isFlat = false;
+      drawFlatButton();
+    }
     unfold(thread.folder);
     const row = () => [...byId('list').querySelectorAll('details.folder')].find(fold => fold.dataset.path === thread.folder);
     drawList();
@@ -1285,7 +1328,7 @@ function drawProgress() {
 const drawn = { list: '', waiting: '', chosen: null };
 
 function drawList() {
-  const drawing = JSON.stringify([state.view, state.key, state.plain,
+  const drawing = JSON.stringify([state.view, state.key, state.plain, state.isFlat,
     state.areUnchangedShown, state.areReviewedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
     shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, !file.pending, !file.accepted]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
@@ -1464,6 +1507,13 @@ function drawList() {
     fold.append(...rowsOf(folder, depth + 1, canWiden));
     return fold;
   };
+  // A file's row in the flat list: its folder after its name, from the tree's top or the work's folder.
+  const flatRow = file => {
+    const made = fileRow(file, 0);
+    const folder = shortened(file, state.top || workRoot()).slice(0, -nameOf(file.path).length).replace(/\/$/, '');
+    made.querySelector('.name').after(span('dir', folder));
+    return made;
+  };
   // A folder's rows: its folders', then its files', then how many it leaves out.
   const rowsOf = (folder, depth, canWiden = false) => {
     const rows = [...folder.folders.map(child => folderRow(child, depth, canWiden)), ...folder.files.map(file => fileRow(file, depth))];
@@ -1493,7 +1543,9 @@ function drawList() {
   const holdsChanged = new Set(work.map(file => file.path.slice(0, file.path.lastIndexOf('/') + 1)));
   const isWide = path => !state.narrowedFolders.has(path) && (state.widenedFolders.has(path) || state.areUnchangedShown && holdsChanged.has(path));
   // With no changed file in the view, the list says so alone, not the rest of the repository.
-  list.replaceChildren(...!work.length ? [] : rowsOf(isFull ? treeOf(work, state.top, state.folders, isWide) : treeOf(work, workRoot()), 0, isFull));
+  // Flat: the changed files one under another, in the tree's order, the full tree's unchanged ones left out.
+  list.replaceChildren(...!work.length ? [] : state.isFlat ? work.map(flatRow)
+    : rowsOf(isFull ? treeOf(work, state.top, state.folders, isWide) : treeOf(work, workRoot()), 0, isFull));
   if (!listed().length) {
     list.append(span('none', views[state.view].none));
   }
@@ -2413,6 +2465,8 @@ async function main() {
   renderedView = createRenderedView(shell);
   fileViews = [codeView, renderedView, imagesView, createNoteView(shell)];
   state.chosen = keptChoices(fileViews, state.isDocs);
+  state.isFlat = keptFlatChoice();
+  byId('flatButton').addEventListener('click', () => showFlat(!state.isFlat));
   byId('threadsButton').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
