@@ -1698,7 +1698,8 @@ class Review:
         (review/commit-ask.json), commit_draft_seconds at most; failedDraft: why the last ask brought no
         draft, once it waits no more for one, else None.
         Of a git review, the work tree's files whose changes are all accepted, whoever made them, in its scope;
-        no agent drafts their message: the mod drafts a session's own."""
+        their message is drafted by the mod of the session that ran the review (its owner), as it drafts its
+        own's."""
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
         trees = []
         for top, entries in self.commit_files().items():
@@ -1716,8 +1717,7 @@ class Review:
                           'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         # Files edited elsewhere alone: a draft would be of no file of the session's.
-        drafter = (self.agent() if not self.git and shared('channel').mod_state(self.session) and any(tree['files'] for tree in trees)
-                   else None)
+        drafter = self.agent() if shared('channel').mod_state(self.reached_session()) and any(tree['files'] for tree in trees) else None
         is_waiting = bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])
         failed = None
         if is_waiting:
@@ -1733,10 +1733,17 @@ class Review:
     def ask_commit(self, is_redrafted=False):
         """The page's Commit opened, or its Redraft: a message is asked for, where no draft is of the files to
         commit as they read, or anew (is_redrafted), which the Claude Code mod drafts by a fork of the session
-        (--ask-commit, --commit-message); nothing is asked with no mod to draft it. Returns the plan."""
+        (--ask-commit, --commit-message); nothing is asked with no mod to draft it. A git review's ask is named
+        in its owner's record too (review/git-commit-asks.json), where that session's mod looks, and drafts it
+        with --session naming the review. Returns the plan."""
         plan = self.commit_plan()
         if plan['drafter'] and (is_redrafted or any(tree['files'] and not tree['draft'] for tree in plan['trees'])):
-            write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': now()}).encode())
+            moment = now()
+            write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': moment}).encode())
+            if self.git:
+                asks = shared('channel').session_record(self.reached_session()) / 'review' / 'git-commit-asks.json'
+                asks.parent.mkdir(parents=True, exist_ok=True)
+                write_atomic(asks, json.dumps({**(read_json(asks, {}) or {}), self.session: moment}).encode())
             plan = self.commit_plan()
         return plan
 
@@ -1750,9 +1757,10 @@ class Review:
         trees = [tree for tree in self.commit_plan()['trees'] if tree['files']]
         if not trees:
             return None
-        out = ['The user is about to commit, from the redpen review page, the changes of yours they accepted, in each '
-               f'git work tree below. Draft the commit message of each {commit_style} Answer with JSON alone, no words '
-               'and no fence around it: {"<work tree>": "<message>"}.', *commit_trees_told(trees)]
+        whose = 'the changes they accepted, whoever made them,' if self.git else 'the changes of yours they accepted,'
+        out = [f'The user is about to commit, from the redpen review page, {whose} in each git work tree below. Draft '
+               f'the commit message of each {commit_style} Answer with JSON alone, no words and no fence around it: '
+               '{"<work tree>": "<message>"}.', *commit_trees_told(trees)]
         items = self.outline_shown(is_whole=True)['items']
         if items:
             out += ['', 'The overview of the changes:', *(f"- {item['title']}: {item['text']}" for item in items)]

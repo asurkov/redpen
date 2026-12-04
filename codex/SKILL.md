@@ -98,9 +98,9 @@ thread that ran the command last, the same ways.
 `--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
 files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
 next `--git` till `--scope` with no paths. Its **Commit** offers the files whose changes the user accepted
-all of, whoever made them; the user writes the message: never commit for them there. A review against
-`HEAD` follows it: after a commit what it took leaves the review, under the same URL, and what was
-accepted of the rest stays accepted.
+all of, whoever made them, with a message the redpen plugin drafts by a fork of the session that ran it:
+never commit for them there. A review against `HEAD` follows it: after a commit what it took leaves the
+review, under the same URL, and what was accepted of the rest stays accepted.
 
 ## In Cursor
 

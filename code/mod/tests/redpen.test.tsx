@@ -164,8 +164,13 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     disk.add(`${record}/review/commit-ask.json`)
     written(`${record}/review/commit-ask.json`, { time: 'now' })
   }
+  // The Commit of a git review this session ran asked too: review.py names that review in the record.
+  const askGitCommit = (review: string, time = 'now') => {
+    disk.add(`${record}/review/git-commit-asks.json`)
+    written(`${record}/review/git-commit-asks.json`, { [review]: time })
+  }
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
-    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, toasts, logs }
+    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -211,6 +216,29 @@ test("the page's Commit asks, and a fork drafts the commit messages for it, noth
   await clock.advance(1500)
   await clock.settle()
   expect(forked.length).toBe(1)
+})
+
+test("a git review's Commit is drafted by a fork of the session that ran it, as that review's", async ($, on) => {
+  const { clock, ran, forked, replies, committing, commitDrafts, askGitCommit } = session(on, [{ path: file, numstat: '2\t1' }])
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  committing.text = 'Draft the commit message of each work tree.\n'
+  replies.push('{"/w": "Change the docs"}')
+  askGitCommit('git-w-1-2')
+  await clock.advance(1500)
+  await clock.settle()
+  expect(forked).toEqual(['Draft the commit message of each work tree.'])
+  expect(ran).toContain('python3 /h/.claude/skills/redpen/code/review.py --ask-commit --session git-w-1-2')
+  expect(ran).toContain('python3 /h/.claude/skills/redpen/code/review.py --commit-message --session git-w-1-2')
+  expect(commitDrafts).toEqual(['{"/w": "Change the docs"}'])
+  // Asked once: no second draft till that page asks again.
+  await clock.advance(1500)
+  await clock.settle()
+  expect(forked.length).toBe(1)
+  replies.push('{"/w": "Change the docs again"}')
+  askGitCommit('git-w-1-2', 'later')
+  await clock.advance(1500)
+  await clock.settle()
+  expect(forked.length).toBe(2)
 })
 
 test("a draft review.py refuses tells it so, and the page's ask waits no more", async ($, on) => {

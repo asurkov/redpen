@@ -103,7 +103,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   staged only what was, and says why;
   your click is the go-ahead, nothing commits without it. A git review's Commit offers the work tree's
   files whose changes are all accepted, whoever made them, in its scope (`--scope`, `--docs`), those with
-  something pending left out; nobody drafts its message, the user writes it.
+  something pending left out; its message is drafted by the session that ran `--git` last, by a fork
+  of it as its own is, while that session's mod runs (review.py names the ask in that session's record,
+  `review/git-commit-asks.json`, where its mod looks), else the user writes it.
 - A commit is a checkpoint: what it took of the session's changes counts as accepted, as one History
   line, "Committed in <sha> · N files", with Undo, and a toast says so on the open page. So after a
   commit Pending holds only what came after it, and All still everything since the session began.

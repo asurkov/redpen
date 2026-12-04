@@ -991,6 +991,22 @@ class GitCommit(unittest.TestCase):
         self.assertEqual(self.rv.commit_plan()['trees'][0]['files'], [])
         self.assertNotIn('a.md', listed(self.rv))
 
+    def test_the_session_that_ran_it_drafts_the_message_while_its_mod_runs(self):
+        who = scratch.session()
+        rv = review.Review(review.git_review(str(self.top), 'HEAD', who))
+        # No mod runs for it: nothing is asked.
+        self.assertIsNone(rv.ask_commit()['drafter'])
+        write(review.store / who / 'review', {'mod-watcher': 'idle'})
+        plan = rv.ask_commit()
+        self.assertEqual((plan['drafter'], plan['isDrafting']), ('Claude', True))
+        # Its own record names the review for its mod, which asks the question of a fork of the session.
+        self.assertIn(rv.session, json.loads((review.store / who / 'review/git-commit-asks.json').read_text()))
+        question = rv.commit_question()
+        self.assertIn('whoever made them', question)
+        self.assertIn(f'{self.top}/a.md', question)
+        rv.set_commit_draft({str(self.top): 'Change a'})
+        self.assertEqual(rv.commit_plan()['trees'][0]['draft'], 'Change a')
+
     def test_a_scoped_review_commits_in_its_scope_alone(self):
         self.rv.set_scope([f'{self.top}/b.md'])
         self.accept('b.md')

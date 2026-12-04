@@ -127,6 +127,7 @@ async function scanOnce($: EngineInterface, force: boolean) {
   if (written !== undefined && JSON.stringify(written) !== JSON.stringify(await read($, overview))) await update($, overview, () => written)
   if (await isDescribeWaiting($, record)) void askOverview($)
   if (await isCommitAsked($, record)) void draftCommit($)
+  for (const review of await gitCommitAsks($, record)) void draftCommit($, review)
 }
 
 // The page's ask for commit messages (review/commit-ask.json), by its signature as last seen.
@@ -142,14 +143,33 @@ async function isCommitAsked($: EngineInterface, record: string) {
   return true
 }
 
+// The git reviews this session ran whose page's Commit asked for commit messages, as review.py names them
+// in the record (review/git-commit-asks.json, {review: when asked}): each one asked since the last look.
+let gitAsksSignature = ''
+const gitAsksSeen = new Map<string, string>()
+
+async function gitCommitAsks($: EngineInterface, record: string): Promise<string[]> {
+  const place = `${record}/review/git-commit-asks.json`
+  if (!await $.fs.exists(place)) return []
+  const signature = await signatureOf($, place)
+  if (signature === gitAsksSignature) return []
+  gitAsksSignature = signature
+  const asked: Record<string, string> = JSON.parse(await $.fs.read(place).catch(() => '{}') || '{}')
+  return Object.entries(asked).filter(([review, time]) => gitAsksSeen.get(review) !== time).map(([review, time]) => {
+    gitAsksSeen.set(review, time)
+    return review
+  })
+}
+
 // The page's Commit asked for commit messages: a fork of the session drafts them, by the question review.py
 // prints while the ask waits (--ask-commit), and review.py keeps them for the page (--commit-message);
 // nothing in the chat. With none (the fork failed, or its answer was refused), review.py hears why
 // (--commit-message-failed), so the page stops waiting and says so: the user writes the message there.
-async function draftCommit($: EngineInterface) {
+// review: a git review this session ran, whose ask it drafts so, by that review's name; else its own.
+async function draftCommit($: EngineInterface, review?: string) {
   const { home } = await places($)
   const script = `${home}/.claude/skills/redpen/code/review.py`
-  const session = await $.session.id()
+  const session = review ?? await $.session.id()
   const ran = await $.process.run(['python3', script, '--ask-commit', '--session', session]).catch(() => undefined)
   const question = ran?.exitCode === 0 ? ran.stdout.trim() : ''
   if (!question) return
