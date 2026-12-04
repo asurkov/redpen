@@ -1561,6 +1561,38 @@ class Rendered(unittest.TestCase):
         accepted = rv.opened(key)['texts']['base']['text']
         self.assertEqual(review.rendered(str(self.top / 'docs/a.md'), old, accepted)['changes'], 0)
 
+    def reviewed_of(self, old, new, between):
+        return review.rendered(str(self.top / 'docs/a.md'), old, new, between=between)
+
+    def test_an_item_edited_under_one_added_takes_its_own_old_line_s_place_not_the_added_one_s(self):
+        # The source's change pairs the old item with the added one, the first of the two new lines.
+        old = '# T\n\n- Per site rates, which only the extension has.\n- Cross currency: the prototype never compares the two assets.\n- Grant continuation by redirect.\n'
+        new = ('# T\n\n- Per site rates, which only the extension has.\n- Grants and top up: who manages money once native holds the key.\n'
+               '- Cross currency: the prototype never compares the two assets at all.\n- Grant continuation by redirect.\n')
+        diff = self.reviewed_of(old, new, old)
+        edited = next(placed for placed in diff['lines'].values() if placed['left'])
+        accepted = review.spliced(old.encode(), new.encode(), edited['accept'], False).decode()
+        # One accept: the item reads as it does now, once, the added one still to accept.
+        self.assertEqual(accepted, old.replace('two assets.', 'two assets at all.'))
+        self.assertEqual(sorted(placed['state'] for placed in self.reviewed_of(old, new, accepted)['lines'].values()), ['accepted', 'pending'])
+
+    def test_a_paragraph_edited_with_a_list_added_before_it_is_accepted_and_put_back_where_it_reads(self):
+        # Its old line is in the source's change that brings the list, its new one in the next.
+        old = ('Why it matters.\n\nSo the moment Chrome answers, the extension stops delivering events.\n\n'
+               'Fix: split the bail into checks.\n\nWorth knowing when touching it.\n')
+        new = ('Why it matters.\n\n- The polyfill returns early.\n- Load and error dispatch elsewhere.\n\n'
+               'So the moment Chrome answers, the extension stops firing events.\n\nWorth knowing when touching it.\n')
+        edited = lambda diff: next(placed for placed in diff['lines'].values() if placed['left'] and placed['right'])
+        accepted = review.spliced(old.encode(), new.encode(), edited(self.reviewed_of(old, new, old))['accept'], False).decode()
+        self.assertEqual(accepted, old.replace('delivering', 'firing'))
+        # Put back from all accepted, its old line stands after the list, parted from it, not before.
+        back = review.spliced(old.encode(), new.encode(), edited(self.reviewed_of(old, new, new))['unaccept'], True).decode()
+        self.assertEqual(back, new.replace('firing', 'delivering'))
+        # The list accepted alone stands parted from the paragraph that stays under it.
+        added = next(placed for placed in self.reviewed_of(old, new, old)['lines'].values() if not placed['left'])
+        listed_alone = review.spliced(old.encode(), new.encode(), added['accept'], False).decode()
+        self.assertIn('- Load and error dispatch elsewhere.\n\nSo the moment Chrome answers, the extension stops delivering events.', listed_alone)
+
     def test_the_page_is_told_each_change_s_state_of_the_doc_before_against_the_file_now_alone(self):
         write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n\nA new paragraph.\n'})
         rv = reviewed(self.top)

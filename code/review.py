@@ -2916,18 +2916,27 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
                     spans[n].append(blocks[n][places[n]])
                 elif places[n] is not None and elsewhere and elsewhere[n][places[n]]:
                     others.setdefault(key, elsewhere[n][places[n]])
+    # Where each change stands in the two texts: after the last line of the last block before it, in each
+    # (0 with none before). Blocks it adds or removes alone are put in, or put back, there.
+    stands, passed = {}, [0, 0]
+    for places, (_, _, parts) in zip(sides, pieces):
+        for key in {key for key, _, _ in parts if key}:
+            stands.setdefault(key, list(passed))
+        for n in (0, 1):
+            if places[n] is not None and blocks[n][places[n]]:
+                passed[n] = blocks[n][places[n]][1]
     lines, beside = {}, set()
     for key, (olds, news) in found.items():
         left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
         right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
-        parts = parts_taken(ops, left, right, split, False)
+        parts = parts_taken(ops, left, right, split, False, stands[key])
         # One on lines of the source that did not change, a paragraph split by a blank line or two joined,
         # comes of the change beside them.
         if not parts:
             parts = parts_taken(ops, left, right, split, True)
             beside.add(key)
-        taken.update(at for at, _ in parts)
-        lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts]}
+        taken.update(at for ats, _ in parts for at in ats)
+        lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts], 'stands': stands[key]}
         # A change of a spec's other file alone is accepted there.
         if not olds and not news and key in others:
             lines[key]['elsewhere'] = others[key]
@@ -2962,13 +2971,36 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
 
 
-def parts_taken(ops, left, right, texts, is_beside_taken):
-    """The parts of the source's changes (ops) a rendered change takes, its lines left and right as
-    part_taken() has them: [(the change's place among ops, the part)]. is_beside_taken: the changes
-    beside its lines instead, whole (is_beside()), for one on lines of the source that did not change."""
+def parts_taken(ops, left, right, texts, is_beside_taken, stands=(None, None)):
+    """The parts of the source's changes (ops) a rendered change takes, its lines left and right, and where
+    it stands in the two texts, as part_taken() has them: [(the places among ops of the changes it is of,
+    the part)]. is_beside_taken:
+    the changes beside its lines instead, whole (is_beside()), for one on lines of the source that did not
+    change.
+
+    Old lines taken out of one change of the source and new ones put into the next are one part, the new
+    lines in the old ones' place: a paragraph edited, with a list added before it, has its old line in the
+    change the list makes and its new one in the next. As two parts, put back (Unaccept) its old line
+    would stand before the list, where the first change is, not where the paragraph reads."""
     if is_beside_taken:
-        return [(at, op[1:]) for at, op in enumerate(ops) if is_beside(op, (left, right), texts)]
-    return [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right, texts))]
+        return [([at], op[1:]) for at, op in enumerate(ops) if is_beside(op, (left, right), texts)]
+    parts, floor = [], 0
+    for at, op in enumerate(ops):
+        part = part_taken(op, left, right, texts, stands)
+        if not part:
+            continue
+        # Two parts may both reach for the one blank line between their changes: it is the first one's.
+        a_low, a_high, b_low, b_high = part
+        b_low = max(b_low, floor)
+        floor = b_high = max(b_high, b_low)
+        before = parts[-1][1] if parts else None
+        if before and before[2] == before[3] and before[0] < before[1] and a_low == a_high and b_low < b_high:
+            parts[-1] = (parts[-1][0] + [at], (before[0], before[1], b_low, b_high))
+        elif before and before[0] == before[1] and before[2] < before[3] and b_low == b_high and a_low < a_high:
+            parts[-1] = (parts[-1][0] + [at], (a_low, a_high, before[2], before[3]))
+        else:
+            parts.append(([at], (a_low, a_high, b_low, b_high)))
+    return parts
 
 
 def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrendered):
@@ -3002,14 +3034,24 @@ def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrend
         if placed.get('elsewhere'):
             placed.update(accept=[], unaccept=[], state=None)
             continue
-        # The change's lines in the accepted text: its old ones carried forward, its new ones back.
+        # The change's lines in the accepted text, and where it stands there: its old ones carried forward,
+        # its new ones back.
         left, right = carried(placed['left'], done), carried(placed['right'], todo, True)
-        accept = parts_taken(todo_ops, left, placed['right'], [accepted, now], key in beside)
-        unaccept = parts_taken(done_ops, placed['left'], right, [before, accepted], key in beside)
-        taken.update(at for at, _ in accept)
+        was, is_now = placed['stands']
+        accept = parts_taken(todo_ops, left, placed['right'], [accepted, now], key in beside, (stood(was, done), is_now))
+        unaccept = parts_taken(done_ops, placed['left'], right, [before, accepted], key in beside, (was, stood(is_now, todo, True)))
+        taken.update(at for ats, _ in accept for at in ats)
         placed.update(accept=[span_of(part) for _, part in accept], unaccept=[span_of(part) for _, part in unaccept],
                       state='pending' if accept else 'accepted' if unaccept else None)
     return [span_of(op[1:]) for at, op in enumerate(todo_ops) if at not in taken]
+
+
+def stood(line, ops, is_back=False):
+    """Where a change that stands after a line of one text (0: at its top) stands in another, by the
+    opcodes between the two as carried() reads them: after the line that one is there; None where it is
+    not there."""
+    there = carried([line, line], ops, is_back) if line else None
+    return 0 if not line else there[1] if there else None
 
 
 def carried(lines, ops, is_back=False):
@@ -3095,7 +3137,7 @@ def slid(ops, texts, blocks):
     return moved
 
 
-def part_taken(op, left, right, texts):
+def part_taken(op, left, right, texts, stands=(None, None)):
     """The part of a change of the source (changes_between()'s op) a rendered change takes, its lines
     in the new text right and in the old text left ([first, last] from 1, or None): (left start, left
     end, right start, right end), counted from 0, the ends left out; None where it takes none. Of a
@@ -3107,7 +3149,9 @@ def part_taken(op, left, right, texts):
     part taken go with it (texts, each split into its lines): they render nothing, and left behind
     they would be a change no rendered one takes. So do they of blocks added alone (no left) in a change
     that also replaces lines, and no old line goes with those: the lines replaced are another block's, a
-    paragraph wrapped anew beside the added one, and taken they would leave the older text without it."""
+    paragraph wrapped anew beside the added one, and taken they would leave the older text without it.
+    stands: where the change stands in each text, after which of its lines (None: not known), for blocks
+    added alone to go in there among the lines replaced, and removed ones to be put back there."""
     _, a0, a1, b0, b1 = op
     if right:
         start, end = right[0] - 1, right[1]
@@ -3115,17 +3159,31 @@ def part_taken(op, left, right, texts):
             first, last = max(b0, start), min(b1, end)
             if a0 == a1:
                 first, last = with_blanks(texts[1], first, last, b0, b1)
-            elif not left:
-                return added_alone(texts[1], op, first, last)
-            return min(a0 + first - b0, a1), a1 if last == b1 else min(a0 + last - b0, a1), first, last
+                return a0, a1, first, last
+            if not left:
+                return added_alone(texts[1], op, first, last, stands[0])
+            # In a change that replaces lines, its new lines take the place of its own old ones there, not
+            # of those at their places: an item edited under one added has the added one's place, and by
+            # that would stand beside its old self. With none of its old lines there, the lines replaced
+            # are another change's, and its new ones go in before them or after, as its old ones lie.
+            low, high = max(a0, left[0] - 1), min(a1, left[1])
+            if low < high:
+                return low, high, first, last
+            return put_in(texts[1], op, first, last, left[1] > a0)
         if b1 == b0 and start < b0 < end:
             return a0, a1, b0, b1
     if left and max(a0, left[0] - 1) < min(a1, left[1]):
         first, last = max(a0, left[0] - 1), min(a1, left[1])
         if b0 == b1:
             first, last = with_blanks(texts[0], first, last, a0, a1)
-        elif not right:
-            # Blocks removed alone stand before the lines put in their change's place, another block's: the
+        elif not right and stands[1] is not None and stands[1] >= b1:
+            # Blocks removed alone that stood after the lines put in their change's place, another block's:
+            # put back (Unaccept), they stand there again, the blank line before them with them.
+            while first > max(a0 - 1, 0) and not texts[0][first - 1].strip():
+                first -= 1
+            return first, last, b1, b1
+        else:
+            # Old lines removed alone stand before the lines put in their change's place, another block's: the
             # blank lines after them go with them, one right outside the change if need be, but the text's
             # last, so that put back (Unaccept) they do not run into those.
             while last < min(a1 + 1, len(texts[0]) - 1) and not texts[0][last].strip():
@@ -3134,22 +3192,41 @@ def part_taken(op, left, right, texts):
     return None
 
 
-def added_alone(lines, op, first, last):
+def added_alone(lines, op, first, last, stands=None):
     """The part blocks added alone take of a change of the source that also replaces lines (op; their
     new lines first..last, as part_taken() counts them, lines the new text's): those lines and no old
-    one, put after the lines replaced where they end the change, else before the ones at their place. The
-    blank lines that part them from those go with them: after the lines replaced, the ones before them,
-    one of them right outside the change if need be (the line there is in no change); else the ones
-    after them, within the change."""
+    one, put where the change stands in the old text (stands, after which of its lines): before the lines
+    replaced, after them, or among them. Where that is not known, after them where the new lines end the
+    change, else before the ones at their place. The blank lines that part them from the lines replaced
+    go with them (put_in())."""
     _, a0, a1, b0, b1 = op
+    if stands is not None and not a0 < stands < a1:
+        return put_in(lines, op, first, last, stands >= a1)
+    if stands is not None:
+        while last < b1 and not lines[last].strip():
+            last += 1
+        return stands, stands, first, last
     if last == b1:
-        while first > max(b0 - 1, 0) and not lines[first - 1].strip():
-            first -= 1
-        return a1, a1, first, last
+        return put_in(lines, op, first, last, True)
     while last < b1 and not lines[last].strip():
         last += 1
     at = min(a0 + first - b0, a1)
     return at, at, first, last
+
+
+def put_in(lines, op, first, last, is_after):
+    """New lines first..last of a change of the source (op; lines, the new text's) that take no old line's
+    place: put in before the lines the change replaces, or after them (is_after), with the blank lines
+    that part them from those, the ones after them, or before them: within the change, or one right
+    outside it (the line there is in no change), but the text's last."""
+    _, a0, a1, b0, b1 = op
+    if is_after:
+        while first > max(b0 - 1, 0) and not lines[first - 1].strip():
+            first -= 1
+        return a1, a1, first, last
+    while last < min(b1 + 1, len(lines) - 1) and not lines[last].strip():
+        last += 1
+    return a0, a0, first, last
 
 
 def with_blanks(lines, first, last, start, end):
