@@ -74,7 +74,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   A named file the record lacks, a change the recorder did not see, is taken in: its text when the session
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
-- **Commit**, in the header of a session's review, opens a popover under it, over the editor (Esc or a
+- **Commit**, in the header of a session's review or a git review, opens a popover under it, over the editor (Esc or a
   click outside closes it): by git work tree, its name, its branch and the upstream a push goes to; the
   session's files to commit, ticked, a row each with its name, folder and lines added and removed, as
   the list has them (nothing of them pending, their text not HEAD's; a moved file with its old place);
@@ -101,8 +101,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   leaves the push out. A commit made says its hash and subject under its work tree, which stays, a commit
   that took all of it too, till the popover opens again. A commit git refuses (a hook, say) leaves
   staged only what was, and says why;
-  your click is the go-ahead, nothing commits without it. A git review has none: its changes are
-  anyone's.
+  your click is the go-ahead, nothing commits without it. A git review's Commit offers the work tree's
+  files whose changes are all accepted, whoever made them, in its scope (`--scope`, `--docs`), those with
+  something pending left out; nobody drafts its message, the user writes it.
 - A commit is a checkpoint: what it took of the session's changes counts as accepted, as one History
   line, "Committed in <sha> · N files", with Undo, and a toast says so on the open page. So after a
   commit Pending holds only what came after it, and All still everything since the session began.

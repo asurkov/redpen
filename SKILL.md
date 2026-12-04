@@ -140,7 +140,8 @@ session that ran the command last, through the same waiting command.
 
 `--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
 files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
-next `--git` till `--scope` with no paths.
+next `--git` till `--scope` with no paths. Its **Commit** offers the files whose changes the user accepted
+all of, whoever made them; the user writes the message: never commit for them there.
 
 ## In Cursor
 

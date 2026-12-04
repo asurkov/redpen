@@ -964,6 +964,41 @@ class Commit(unittest.TestCase):
         self.assertEqual(len(self.rv.set_outline({'items': [{'title': 'A', 'text': 't'}], 'commit': 'x'})['items']), 1)
 
 
+class GitCommit(unittest.TestCase):
+    """Commit on a git review's page: the files whose changes are all accepted, whoever made them, with the
+    user's message, none drafted; in the scope alone."""
+
+    def setUp(self):
+        self.top = repo({'a.md': 'a1\n', 'b.md': 'b1\n'})
+        write(self.top, {'a.md': 'A1\n', 'b.md': 'B1\n'})
+        self.rv = reviewed(self.top)
+        self.accept('a.md')
+
+    def accept(self, name):
+        key = listed(self.rv)[name]['key']
+        self.rv.apply(key, 'accept', None, scratch.expected(self.rv, key, 'accept'))
+
+    def test_the_accepted_files_alone_are_committed_with_the_message(self):
+        plan = self.rv.ask_commit()
+        tree = plan['trees'][0]
+        self.assertEqual((plan['drafter'], plan['isDrafting']), (None, False))
+        self.assertEqual([os.path.basename(f['path']) for f in tree['files']], ['a.md'])
+        self.assertEqual([(os.path.basename(f['path']), f['why']) for f in tree['left']], [('b.md', 'still to review')])
+        self.rv.commit(tree['top'], [f['path'] for f in tree['files']], 'Change a\n')
+        self.assertEqual(git(self.top, 'log', '-1', '--format=%s').strip(), 'Change a')
+        self.assertEqual(git(self.top, 'show', '--name-only', '--format=', 'HEAD').split(), ['a.md'])
+        # Committed, it is no more to commit, and stays accepted.
+        self.assertEqual(self.rv.commit_plan()['trees'][0]['files'], [])
+        self.assertIsNone(listed(self.rv)['a.md']['pending'])
+
+    def test_a_scoped_review_commits_in_its_scope_alone(self):
+        self.rv.set_scope([f'{self.top}/b.md'])
+        self.accept('b.md')
+        self.assertEqual([os.path.basename(f['path']) for f in self.rv.commit_plan()['trees'][0]['files']], ['b.md'])
+        with self.assertRaises(review.Refusal):
+            self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
+
+
 class Scope(unittest.TestCase):
     """A session's review scoped to a patch of its work (--scope): its files alone, a change the recorder did
     not see taken in, and Commit of the patch alone."""

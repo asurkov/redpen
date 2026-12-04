@@ -74,6 +74,8 @@ const state = {
   isText: false,
   // Whether All shows its diff; else the file as it is, its changes marked in the margin.
   isAllDiffShown: false,
+  // Whether the review is a git review, its changes anyone's.
+  isGit: false,
   // Whether a Markdown file shows rendered (the choice, kept for every review's page, and apart for those
   // scoped to docs); whether the review is scoped so; whether the open file can, and does.
   isRendered: false,
@@ -390,8 +392,9 @@ async function refresh() {
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
   state.agent = listing.agent || 'Claude';
-  // Commit, for a session's review with changes of its work: a git review's are anyone's.
-  byId('commitButton').hidden = Boolean(listing.isGit) || !listing.files.some(file => !file.isOther && file.all);
+  // Commit, with changes of the work: a session's own, or a git review's, whoever made them.
+  state.isGit = Boolean(listing.isGit);
+  byId('commitButton').hidden = !listing.files.some(file => !file.isOther && file.all);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
@@ -401,7 +404,8 @@ async function refresh() {
   byId('overviewButton').title = `Overview: the changes by purpose, as ${state.agent} describes them, each part a way to its code`;
   byId('scopeButton').title = !listing.isGit ? `The review shows a patch of the session's work: the files ${state.agent} named for it. Click to show all of it`
     : `The review shows the work tree's changes ${listing.docs ? 'to its docs, Markdown and specs' : 'in the paths named'} alone (review.py --git ${listing.docs ? '--docs' : '--scope'}). Click to show all of them`;
-  byId('commitButton').title = `Commit what you accepted of the session's changes, with the message ${state.agent} drafts with the overview`;
+  byId('commitButton').title = state.isGit ? "Commit the files whose changes you accepted, whoever made them, with the message you write"
+    : `Commit what you accepted of the session's changes, with the message ${state.agent} drafts with the overview`;
   state.isScanning = listing.isScanning;
   state.outlineStamp = JSON.stringify([listing.outline, listing.files.map(file => file.signature),
     listing.threads.filter(thread => thread.item != null).map(thread => [thread.id, thread.entries.length, thread.entries.at(-1).state])]);
@@ -2077,7 +2081,8 @@ async function drawJournal() {
 // drafts it with the overview, as a turn that edited ends, so it is there at once while it is of the files to
 // commit as they read; else the popover asks for one (review.py --ask-commit), which the Claude Code mod
 // drafts by a fork of the session, and says so while the server says the ask waits (three minutes at most,
-// or till the mod says it brought none); Redraft asks anew. With no mod to draft it, nothing is promised.
+// or till the mod says it brought none); Redraft asks anew. With no mod to draft it, nothing is promised;
+// nor in a git review, whose accepted files anyone may have changed, its message the user's to write.
 // Commit and push, the main button, commits the ticked files alone, with the message as it reads, and pushes
 // the branch; Commit only leaves the push out. The user's click is the commit's go-ahead: nothing commits
 // without it.
@@ -2170,7 +2175,8 @@ function renderCommit() {
     .map(result => ({ ...result.tree, files: [], left: [] }));
   const trees = [...plan.trees, ...committed];
   if (!trees.length) {
-    parts.push(Object.assign(document.createElement('p'), { className: 'none', textContent: "Nothing to commit: the session's accepted changes are committed, or in no git work tree." }));
+    parts.push(Object.assign(document.createElement('p'), { className: 'none', textContent: state.isGit ? 'Nothing to commit: what you accepted is committed.'
+      : "Nothing to commit: the session's accepted changes are committed, or in no git work tree." }));
   }
   for (const tree of trees) {
     const section = document.createElement('section');

@@ -1694,9 +1694,9 @@ class Review:
         as the page asked. drafter: who drafts the message the page asks for, the session's agent while its
         Claude Code mod runs and a work tree has files of the session's alone to draft it of, else None; isDrafting: an ask of the page's waits for it
         (review/commit-ask.json), commit_draft_seconds at most; failedDraft: why the last ask brought no
-        draft, once it waits no more for one, else None."""
-        if self.git:
-            raise Refusal(400, "A git review's changes are anyone's: commit them in the repository.")
+        draft, once it waits no more for one, else None.
+        Of a git review, the work tree's files whose changes are all accepted, whoever made them, in its scope;
+        no agent drafts their message: the mod drafts a session's own."""
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
         trees = []
         for top, entries in self.commit_files().items():
@@ -1714,7 +1714,8 @@ class Review:
                           'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         # Files edited elsewhere alone: a draft would be of no file of the session's.
-        drafter = self.agent() if shared('channel').mod_state(self.session) and any(tree['files'] for tree in trees) else None
+        drafter = (self.agent() if not self.git and shared('channel').mod_state(self.session) and any(tree['files'] for tree in trees)
+                   else None)
         is_waiting = bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])
         failed = None
         if is_waiting:
@@ -1827,7 +1828,7 @@ class Review:
         tree = next((tree for tree in self.commit_plan()['trees'] if tree['top'] == top), None)
         committable = (tree['files'] + [left for left in tree['left'] if left['why'] == edited_elsewhere]) if tree else []
         if not committable:
-            raise Refusal(409, "Nothing of the session's is to commit there now.")
+            raise Refusal(409, 'Nothing accepted is to commit there now.' if self.git else "Nothing of the session's is to commit there now.")
         if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in committable}:
             raise Refusal(409, 'Those are not the files the page showed to commit: open Commit again.')
         if not isinstance(message, str) or not message.strip():
