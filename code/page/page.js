@@ -1,5 +1,6 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, awaitedWords, button, goesWords, loaded, marked } from './editor.js';
+import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, span } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
@@ -1045,9 +1046,7 @@ async function showThread(thread) {
   diffView.currentThread = thread.id;
   // A thread on an overview item stands under it, in the drawer.
   if (thread.item != null) {
-    byId('overview').hidden = false;
-    byId('overviewButton').classList.add('chosen');
-    await drawOverview();
+    await showDrawer('overview');
     const item = [...byId('outline').querySelectorAll('.item')].find(section => section.querySelector('.title')?.textContent === thread.item);
     return item?.scrollIntoView({ block: 'nearest' });
   }
@@ -1126,14 +1125,6 @@ let isFocusTabbed = false;
 
 function takeKey(event) {
   const key = (event.altKey ? 'Alt+' : '') + event.key;
-  // The Commit popover's keys are its own, Space on a checkbox say; Esc closes it.
-  if (!byId('commit').hidden && (event.key === 'Escape' || byId('commit').contains(event.target))) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeCommit();
-    }
-    return;
-  }
   if (event.key === 'Tab') {
     isFocusTabbed = true;
   }
@@ -1188,6 +1179,11 @@ async function refreshAll() {
   }
   if (!byId('overview').hidden) {
     await drawOverview();
+  }
+  // Commit, open beside the review: what an Accept or an Undo changed of the files to commit.
+  if (!byId('commit').hidden && commitState.plan) {
+    commitState.plan = await asked('/commit').catch(() => commitState.plan);
+    fillDrafts();
   }
 }
 
@@ -1613,10 +1609,10 @@ async function drawJournal() {
   byId('journal').replaceChildren(...rows);
 }
 
-// Commit: a popover hanging from its button, over the editor: what of the session's changes is accepted, by
+// Commit: a drawer (drawers.js), beside the review: what of the session's changes is accepted, by
 // git work tree, the files to commit, ticked, those left out, by why, and the message. The session's agent
 // drafts it with the overview, as a turn that edited ends, so it is there at once while it is of the files to
-// commit as they read; else the popover asks for one (review.py --ask-commit), which the Claude Code mod
+// commit as they read; else the drawer asks for one (review.py --ask-commit), which the Claude Code mod
 // drafts by a fork of the session, and says so while the server says the ask waits (three minutes at most,
 // or till the mod says it brought none); Redraft asks anew. With no mod to draft it, nothing is promised. A
 // git review's message is drafted so by the session that ran it, whose mod looks for its asks too.
@@ -1625,7 +1621,7 @@ async function drawJournal() {
 // without it.
 // texts: what was typed in each work tree's box, which a draft never replaces; parts: each box and the line
 // over it that says who drafts it, by work tree; waits: the round of waiting for drafts, one at a time;
-// isRedrafted: Redraft asked since the popover opened.
+// isRedrafted: Redraft asked since the drawer opened.
 // editing: the work trees whose message shows in its box, by Edit, not as text.
 const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
 // Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
@@ -1634,36 +1630,22 @@ const leftOutMeanings = {
   'still to review': isMany => `Not all reviewed: accept or reject what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
   'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Tick ${isMany ? 'one' : 'it'} to commit it whole, those changes with it.`,
 };
-// The files left out as edited elsewhere that the user ticked, to commit whole: none, each time the popover
+// The files left out as edited elsewhere that the user ticked, to commit whole: none, each time the drawer
 // opens.
 const tickedElsewhere = new Set();
 
-async function openCommit() {
-  byId('commit').hidden = false;
-  byId('commitButton').classList.add('chosen');
-  placeCommit();
+// The drawer opens: the plan asked anew, its drafts awaited out of the page's queue, which they would hold
+// for minutes.
+function openCommit() {
   commitState.results = {};
   commitState.editing.clear();
   commitState.isRedrafted = false;
-  await askCommit(false);
+  askCommit(false);
 }
 
 function closeCommit() {
-  byId('commit').hidden = true;
-  byId('commitButton').classList.remove('chosen');
   commitState.waits++;
   tickedElsewhere.clear();
-}
-
-// Under the Commit button, its pointer at the button's middle, kept in the window.
-function placeCommit() {
-  const popover = byId('commit');
-  const anchor = byId('commitButton').getBoundingClientRect();
-  const middle = anchor.left + anchor.width / 2;
-  const left = Math.max(8, Math.min(middle - popover.offsetWidth / 2, innerWidth - popover.offsetWidth - 8));
-  popover.style.left = `${left}px`;
-  popover.style.top = `${anchor.bottom + 8}px`;
-  popover.style.setProperty('--pointer', `${middle - left}px`);
 }
 
 // The plan, with a message asked for where none is drafted of the files to commit, or anew (isRedrafted);
@@ -1707,7 +1689,7 @@ function renderCommit() {
   const parts = [];
   commitState.parts = {};
   // A work tree a commit took all of is no longer in the plan: it stays, with what the commit did, till the
-  // popover opens again.
+  // drawer opens again.
   const committed = Object.values(commitState.results).filter(result => result.tree && !plan.trees.some(tree => tree.top === result.tree.top))
     .map(result => ({ ...result.tree, files: [], left: [] }));
   const trees = [...plan.trees, ...committed];
@@ -1799,7 +1781,6 @@ function renderCommit() {
             if (!file) {
               return;
             }
-            closeCommit();
             // One still to review in Pending, where its changes are; else where what was done to it shows.
             queued(() => {
               if (!file.pending) {
@@ -2500,39 +2481,23 @@ async function main() {
   }
   byId('previousChange').addEventListener('click', () => step('previous'));
   byId('nextChange').addEventListener('click', () => step('next'));
-  byId('historyButton').addEventListener('click', () => queued(async () => {
-    byId('history').hidden = !byId('history').hidden;
-    if (!byId('history').hidden) {
-      await drawJournal();
-    }
-  }));
-  byId('historyClose').addEventListener('click', () => (byId('history').hidden = true));
-  byId('commitButton').addEventListener('click', () => (byId('commit').hidden ? openCommit() : closeCommit()));
-  byId('commitClose').addEventListener('click', closeCommit);
-  document.addEventListener('pointerdown', event => {
-    if (!byId('commit').hidden && !event.target.closest?.('#commit, #commitButton, #toast')) {
-      closeCommit();
-    }
-  }, true);
-  window.addEventListener('resize', () => byId('commit').hidden || placeCommit());
+  // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
+  // no such field.
+  startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
+  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit });
+  addDrawer('history', { onOpen: drawJournal });
   byId('scopeButton').addEventListener('click', () => queued(async () => {
     await asked('/unscope', {});
     await refreshAll();
   }));
   // The rendered doc marks the overview's place opened last while the drawer is open.
   const markOutlined = () => state.shown?.redraw?.();
-  byId('overviewButton').addEventListener('click', () => queued(async () => {
-    byId('overview').hidden = !byId('overview').hidden;
-    byId('overviewButton').classList.toggle('chosen', !byId('overview').hidden);
-    if (!byId('overview').hidden) {
+  addDrawer('overview', {
+    onOpen: async () => {
       await drawOverview();
-    }
-    markOutlined();
-  }));
-  byId('overviewClose').addEventListener('click', () => {
-    byId('overview').hidden = true;
-    byId('overviewButton').classList.remove('chosen');
-    markOutlined();
+      markOutlined();
+    },
+    onClose: markOutlined,
   });
   byId('describeButton').addEventListener('click', describe);
   byId('previousBlock').addEventListener('click', () => stepBlock('previous'));

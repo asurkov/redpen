@@ -155,7 +155,8 @@ button.iconOnly .label {
 #unchangedButton.chosen,
 #reviewedButton.chosen,
 #flatButton.chosen,
-#fileActions button.chosen {
+#fileActions button.chosen,
+#top button[aria-expanded='true'] {
   background: var(--chosen);
   color: var(--ink);
 }
@@ -479,9 +480,7 @@ body.listHidden #splitter {
 }
 
 #fileBar[hidden],
-#commit[hidden],
-#history[hidden],
-#overview[hidden],
+.drawer[hidden],
 #waiting[hidden],
 #toast[hidden] {
   display: none;
@@ -1026,57 +1025,27 @@ body.unfocused .changeBar.current::after {
   resize: vertical;
 }
 
-#history,
-#overview {
-  width: 300px;
+/* The drawers, Commit, the overview and History (drawers.js): one at a time, docked at the right, the
+   editor narrower beside it; the head stays as the rest scrolls. */
+.drawer {
+  width: 360px;
   flex: none;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
 
-/* Commit: a popover hanging from its button, over the editor, its pointer at the button (--pointer, from
-   the popover's left edge); by work tree, the files ticked to commit, those left out and why, the message
-   with who drafts it, the buttons. */
-#commit {
-  position: fixed;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  width: min(440px, calc(100vw - 16px));
-  max-height: calc(100vh - 70px);
-  background: var(--ground);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 32px #0003, 0 2px 6px #0002;
-}
-
-#commit::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: var(--pointer, 50%);
-  width: 10px;
-  height: 10px;
-  margin-left: -6px;
-  background: var(--ground);
-  border-left: 1px solid var(--line);
-  border-top: 1px solid var(--line);
-  transform: rotate(45deg);
-}
-
-#commitBody {
+.drawer > :not(.drawerHead) {
+  flex: 1;
   min-height: 0;
   overflow: auto;
 }
 
+/* Commit's: by work tree, the files ticked to commit, those left out and why, the message with who drafts
+   it, the buttons. */
 #commitBody > .none {
   margin: 10px;
-}
-
-#commitButton.chosen {
-  background: var(--chosen);
-  color: var(--ink);
 }
 
 /* Who drafts the message, over it: drafting, with a turning ring; drafted, with Redraft and Edit. */
@@ -1307,10 +1276,6 @@ button.commitFile.out:hover:not(:disabled) {
 }
 
 /* The overview: items by purpose, each with its blocks, a way to their lines. */
-#overview {
-  width: 340px;
-}
-
 #overview .drawerHead {
   gap: 4px;
 }
@@ -1564,15 +1529,13 @@ button.commitFile.out:hover:not(:disabled) {
     cursor: row-resize;
   }
 
-  #commit,
-  #history,
-  #overview {
+  .drawer {
     position: absolute;
     z-index: 50;
     top: 0;
     bottom: 0;
     right: 0;
-    width: min(300px, 88vw);
+    width: min(360px, 88vw);
     box-shadow: -4px 0 18px #0003;
   }
 

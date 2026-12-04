@@ -78,27 +78,27 @@
     </div>
     <div id="note"></div>
   </section>
-  <aside id="overview" hidden>
+  <!-- The drawers: one at a time at the right, each opened by its header button (drawers.js). -->
+  <aside id="commit" class="drawer" aria-labelledby="commitTitle" hidden>
+    <div class="drawerHead"><b id="commitTitle">Commit</b><span class="spring"></span><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
+    <div id="commitBody"></div>
+  </aside>
+  <aside id="overview" class="drawer" aria-labelledby="overviewTitle" hidden>
     <div class="drawerHead">
-      <b>Overview</b>
+      <b id="overviewTitle">Overview</b>
       <span class="spring"></span>
       <button id="previousBlock" class="quiet" title="The overview's previous block">↑</button>
       <button id="nextBlock" class="quiet" title="The overview's next block">↓</button>
       <button id="describeButton" class="quiet" title="Ask Claude to describe the changes">Describe</button>
-      <button id="overviewClose" class="quiet" title="Close">✕</button>
+      <button class="drawerClose quiet" title="Close (Esc)">✕</button>
     </div>
     <div id="outline"></div>
   </aside>
-  <aside id="history" hidden>
-    <div class="drawerHead"><b>History</b><button id="historyClose" class="quiet" title="Close">✕</button></div>
+  <aside id="history" class="drawer" aria-labelledby="historyTitle" hidden>
+    <div class="drawerHead"><b id="historyTitle">History</b><span class="spring"></span><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
     <ol id="journal"></ol>
   </aside>
 </main>
-<!-- Commit: a popover hanging from its button, its pointer at it. -->
-<div id="commit" role="dialog" aria-labelledby="commitTitle" hidden>
-  <div class="drawerHead"><b id="commitTitle">Commit</b><span class="spring"></span><button id="commitClose" class="quiet" title="Close (Esc)">✕</button></div>
-  <div id="commitBody"></div>
-</div>
 <footer id="waiting" hidden>
   <button id="waitingButton" class="quiet"></button>
   <ol id="waitingList" hidden></ol>

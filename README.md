@@ -40,7 +40,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
 | `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
-| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys); `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc and its own bar and threads), the images, the note; `places.js` where a thread stands in its text, for every view |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys); `drawers.js` the drawer those three open in, one at a time at the right; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc and its own bar and threads), the images, the note; `places.js` where a thread stands in its text, for every view |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
 | `mod/` | redpen in Claude Code itself: a row above the prompt with Open review, and the edited files in a pane (`/edits`), a plugin read from this folder |
@@ -75,19 +75,21 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   A named file the record lacks, a change the recorder did not see, is taken in: its text when the session
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
-- **Commit**, in the header of a session's review or a git review, opens a popover under it, over the editor (Esc or a
-  click outside closes it): by git work tree, its name, its branch and the upstream a push goes to; the
-  session's files to commit, ticked, a row each with its name, folder and lines added and removed, as
-  the list has them (nothing of them pending, their text not HEAD's; a moved file with its old place);
-  those left out, by why, each why said once over its files: **still to review** (accept or reject
-  what is pending, and it goes in) or **edited elsewhere** (changed outside the session too, by another
-  session, you or a tool, so it holds changes that are not the session's: ticked, its box unticked at
-  first, it is committed whole, those changes with it), a file still to review opening in the review at
-  a click; and the message, in the style of the tree's last 10 subjects, a subject line alone, no
-  attribution. The agent drafts it with the overview, as a turn that edited ends (the
+- **Commit**, in the header of a session's review or a git review, opens a drawer at the right, beside
+  the review, as Overview and History do (one drawer at a time; its button again, its ✕ or Esc closes
+  it): by git work tree, its name, its branch and the upstream a push goes to; the session's files to
+  commit, ticked, a row each with its name, folder and lines added and removed, as the list has them
+  (nothing of them pending, their text not HEAD's; a moved file with its old place); those left out, by
+  why, each why said once over its files: **still to review** (accept or reject what is pending, and it
+  goes in) or **edited elsewhere** (changed outside the session too, by another session, you or a tool,
+  so it holds changes that are not the session's: ticked, its box unticked at first, it is committed
+  whole, those changes with it), a file still to review opening in the review beside it at a click, and
+  what is accepted while it is open moving into the files to commit; and the message, in the style of the
+  tree's last 10 subjects, a subject line alone, no attribution. The agent drafts it with the overview,
+  as a turn that edited ends (the
   answer's `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are
   reviewed, as they read then): it is there at once while those are the files to commit and read so.
-  Else the popover asks, and the Claude Code mod drafts it by a fork of the session (`review.py
+  Else the drawer asks, and the Claude Code mod drafts it by a fork of the session (`review.py
   --ask-commit`, `--commit-message`); the line over the message says "Claude is drafting the message…"
   while the ask waits, three minutes at most, or till the mod says its fork brought none
   (`--commit-message-failed`): then "No draft came from Claude (why)", or, after a Redraft, "No new
@@ -100,7 +102,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   button, commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m … --
   <paths>`), whatever else is staged, then pushes the branch (60 seconds at most); **Commit only**
   leaves the push out. A commit made says its hash and subject under its work tree, which stays, a commit
-  that took all of it too, till the popover opens again. A commit git refuses (a hook, say) leaves
+  that took all of it too, till the drawer opens again. A commit git refuses (a hook, say) leaves
   staged only what was, and says why;
   your click is the go-ahead, nothing commits without it. A git review's Commit offers the work tree's
   files whose changes are all accepted, whoever made them, in its scope (`--scope`, `--docs`), those with
