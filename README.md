@@ -97,7 +97,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   you write it. **Commit and push**, the main
   button, commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m … --
   <paths>`), whatever else is staged, then pushes the branch (60 seconds at most); **Commit only**
-  leaves the push out. A commit git refuses (a hook, say) leaves staged only what was, and says why;
+  leaves the push out. A commit made says its hash and subject under its work tree, which stays, a commit
+  that took all of it too, till the popover opens again. A commit git refuses (a hook, say) leaves
+  staged only what was, and says why;
   your click is the go-ahead, nothing commits without it. A git review has none: its changes are
   anyone's.
 - A commit is a checkpoint: what it took of the session's changes counts as accepted, as one History

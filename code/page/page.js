@@ -2135,10 +2135,15 @@ function renderCommit() {
   const { plan } = commitState;
   const parts = [];
   commitState.parts = {};
-  if (!plan.trees.length) {
-    parts.push(Object.assign(document.createElement('p'), { className: 'none', textContent: "None of the session's changes is in a git work tree." }));
+  // A work tree a commit took all of is no longer in the plan: it stays, with what the commit did, till the
+  // popover opens again.
+  const committed = Object.values(commitState.results).filter(result => result.tree && !plan.trees.some(tree => tree.top === result.tree.top))
+    .map(result => ({ ...result.tree, files: [], left: [] }));
+  const trees = [...plan.trees, ...committed];
+  if (!trees.length) {
+    parts.push(Object.assign(document.createElement('p'), { className: 'none', textContent: "Nothing to commit: the session's accepted changes are committed, or in no git work tree." }));
   }
-  for (const tree of plan.trees) {
+  for (const tree of trees) {
     const section = document.createElement('section');
     section.className = 'commitTree';
     // The work tree's name, its branch and where a push goes.
@@ -2344,7 +2349,7 @@ async function commitTree(tree, input, isPushed) {
   try {
     const done = await asked('/commit', { top: tree.top, paths, message, push: isPushed });
     const pushed = !isPushed ? '' : done.pushed ? '; pushed' : `; not pushed: ${done.push}`;
-    commitState.results[tree.top] = { text: `Committed ${done.commit}: ${done.subject}${pushed}`, isDone: true };
+    commitState.results[tree.top] = { text: `Committed ${done.commit}: ${done.subject}${pushed}`, isDone: true, tree };
     delete commitState.texts[tree.top];
     commitState.editing.delete(tree.top);
     commitState.plan = await asked('/commit');
