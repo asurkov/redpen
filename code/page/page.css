@@ -1447,6 +1447,13 @@ button.commitFile.out:hover:not(:disabled) {
   padding: 3px 6px;
 }
 
+/* Its line wraps where the page is narrow, as a button's would not, so the page keeps its width. */
+#waitingButton {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
 #waitingList {
   max-height: 30vh;
   overflow: auto;
@@ -1464,6 +1471,16 @@ button.commitFile.out:hover:not(:disabled) {
   flex: none;
   color: var(--dim);
   font-size: 11px;
+}
+
+/* A long place, an overview item's title say, is cut short, the comment given the most room. */
+#waitingList .where {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #waitingList .state.claude {

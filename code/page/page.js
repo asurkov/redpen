@@ -2328,7 +2328,8 @@ function drawWaiting() {
     const lines = thread.start === thread.end ? thread.start : `${thread.start}–${thread.end}`;
     const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
       : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
-    row.append(span('where', where));
+    // Its whole place on hover, where the row cuts it short.
+    row.append(Object.assign(span('where', where), { title: where }));
     row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : last.by === 'github' ? `@${last.author} on GitHub`
       : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
