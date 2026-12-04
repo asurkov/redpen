@@ -728,29 +728,54 @@ function isRenderableFile(file) {
   return !file.isLink && (/\.md$/i.test(file.path) || file.isSpec);
 }
 
+// The renders of specs under way, by the sides they are of (the server's pending ids): a file of the
+// spec shown again meanwhile, or another of its files, waits for the same one.
+const specRenders = new Map();
+// How long a spec's render holds the page's actions up: one ReSpec has loaded for already is drawn at
+// once, as a Markdown file is; a longer one goes on while the page shows the source.
+const heldRenderTime = 1500;
+const renderingWords = 'Rendering the spec with ReSpec…';
+
 // Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
 // editor's place; the editor keeps the file, and what is done to its changes is done there. A file of a
 // ReSpec spec shows the whole spec, which the page renders first where the server has no render of a
-// side, and opens at its own first change, or at a change named ({change}, its key). Where the server
-// cannot render (no pandoc, say), or ReSpec does not, the files show their source, and the page says why.
+// side, and opens at its own first change, or at a change named ({change}, its key); a render that
+// takes longer than heldRenderTime goes on while the source shows, and the doc is drawn once it ends,
+// where the file still shows so. Where the server cannot render (no pandoc, say), or ReSpec does not,
+// the files show their source, and the page says why.
 async function drawRendered(key, view, place) {
   let diff;
   try {
     const asking = `/rendered/${key}?left=${view.left}&right=${view.right}`;
     diff = await asked(asking);
     if (diff.pending) {
-      toast('Rendering the spec with ReSpec…');
-      // Up till the render ends, as a first one takes seconds.
-      clearTimeout(toastTimer);
-      // One at a time: a spec's render runs to megabytes.
-      for (const render of await renderedSpecs(diff.pending, api)) {
-        await asked('/renders', { renders: [render] });
+      const rendering = renderedSpec(diff.pending);
+      // This only times the wait: a render that fails after it is the handler's below.
+      const isRendered = rendering.then(() => true);
+      isRendered.catch(() => {});
+      const isDone = await Promise.race([isRendered, new Promise(resolve => setTimeout(resolve, heldRenderTime, false))]);
+      if (!isDone) {
+        // Said only now, so that a render as quick as most keeps the toast there was, an accept's Undo; up
+        // till the render ends, as a first one takes seconds.
+        toast(renderingWords);
+        clearTimeout(toastTimer);
+        // The doc shown before (the file's, before an accept) is no longer what the source says.
+        showRendered(false);
+        const shownView = state.view;
+        const isStillShown = () => state.key === key && state.view === shownView && state.isRendered;
+        rendering.then(() => queued(() => (isStillShown() ? show(key, place) : undefined)), error => queued(() => {
+          if (isStillShown()) {
+            keepRendered(false);
+            toast(`Not shown rendered: ${error.message}`);
+            return show(key, place);
+          }
+        }));
+        return;
       }
       diff = await asked(asking);
       if (diff.pending) {
         throw new Error('its renders were not kept');
       }
-      byId('toast').hidden = true;
     }
   } catch (error) {
     keepRendered(false);
@@ -786,6 +811,26 @@ async function drawRendered(key, view, place) {
       renderedView.goTo(found);
     }
   }
+}
+
+// Renders the sides of a spec the server has no render of (pending, see renderedSpecs() in rendered.js)
+// and posts them, one at a time as a render runs to megabytes; once for every file of the spec shown
+// meanwhile. Resolves once the server has them; then takes away the toast that said it renders.
+function renderedSpec(pending) {
+  const id = pending.map(side => side.id).join(' ');
+  if (!specRenders.has(id)) {
+    specRenders.set(id, (async () => {
+      for (const render of await renderedSpecs(pending, api)) {
+        await asked('/renders', { renders: [render] });
+      }
+    })().finally(() => {
+      specRenders.delete(id);
+      if (byId('toast').textContent === renderingWords) {
+        byId('toast').hidden = true;
+      }
+    }));
+  }
+  return specRenders.get(id);
 }
 
 // The rendered changes in an overview's place ({side, start, end}): those whose lines meet its lines,

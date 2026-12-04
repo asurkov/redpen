@@ -892,14 +892,16 @@ class Review:
     def spec_sources(self, index, name):
         """Names the sources of the spec at index as one of the review's texts has them, for its render to
         be kept by: a hash of the texts of the record's files in its folder, of the signatures of the
-        others, and of the code that marks and renders them (../base/respec.py)."""
+        others, of the code that marks and renders them (../base/respec.py), and of the day. ReSpec dates
+        a spec with the day it renders it, so a render kept from the day before differs from one made
+        today with no edit; both sides render anew each day."""
         folder = os.path.dirname(index)
         recorded = {file['path'] for _, file in self.entries() if file['path'].startswith(f'{folder}/')}
         paths = set(recorded)
         for root, folders, names in os.walk(folder):
             folders[:] = [each for each in folders if not each.startswith('.') and each != 'node_modules']
             paths.update(os.path.join(root, each) for each in names)
-        hashed_sources = hashlib.sha1((here.parent / 'base/respec.py').read_bytes())
+        hashed_sources = hashlib.sha1((here.parent / 'base/respec.py').read_bytes() + time.strftime('%Y-%m-%d').encode())
         for path in sorted(paths):
             mark = sha(self.side_text(path, name)) if path in recorded else signature(pathlib.Path(path))
             hashed_sources.update(f'{path}\0{mark}\0'.encode())

@@ -1200,6 +1200,15 @@ class RenderedSpec(unittest.TestCase):
         # Each definition its own block: accepting one takes its own line alone.
         self.assertEqual(sorted(placed['right'] for placed in diff['lines'].values() if placed['right']), [[3, 3], [5, 5]])
 
+    def test_a_spec_renders_anew_each_day_as_respec_dates_it_so(self):
+        write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
+        rv = reviewed(self.top)
+        index = str(self.top / 'spec/index.html')
+        today = rv.spec_sources(index, 'disk')
+        self.assertEqual(rv.spec_sources(index, 'disk'), today)
+        with mock.patch.object(review.time, 'strftime', return_value='2001-01-01'):
+            self.assertNotEqual(rv.spec_sources(index, 'disk'), today)
+
     def test_a_spec_whose_blocks_have_no_marks_shows_without_its_lines(self):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
         rv = reviewed(self.top)
