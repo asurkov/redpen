@@ -508,7 +508,7 @@ export class DiffView {
       const head = row.appendChild(document.createElement('div'));
       head.className = 'head';
       const who = head.appendChild(document.createElement('b'));
-      who.textContent = entry.by === 'claude' ? this.agent : entry.by === 'github' ? `@${entry.author}` : 'You';
+      who.textContent = whoSaid(entry, this.agent);
       head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
       if (entry.state === 'draft') {
         button(head, '✕', () => this.handlers.uncomment(entry.id), 'quiet').title = 'Delete the comment';
@@ -841,16 +841,24 @@ function focusLaidOut(input, focused, triesLeft = 30) {
   }
 }
 
-// A way from a thread from elsewhere to where it is (a PR's on GitHub), or from a draft for it to where it
-// waits there: its link, opened in a new tab, and whether it is outdated there.
+// Who said an entry of a thread: the agent, a GitHub user by their login, a Google Docs user by their name,
+// or the user.
+export function whoSaid(entry, agent) {
+  return entry.by === 'claude' ? agent : entry.by === 'github' ? `@${entry.author}` : entry.by === 'gdocs' ? entry.author : 'You';
+}
+
+// A way from a thread from elsewhere to where it is (a PR's on GitHub, a Google Doc's), or from a draft for
+// it to where it waits there: its link, opened in a new tab, and whether it is outdated there or what a
+// push does to its text (note).
 export function remoteWay(thread) {
   const way = document.createElement('span');
   way.className = 'remote';
-  if (thread.isOutdated) {
-    way.append(Object.assign(document.createElement('span'), { className: 'state', textContent: 'outdated' }), ' ');
+  const tag = thread.isOutdated ? 'outdated' : thread.note;
+  if (tag) {
+    way.append(Object.assign(document.createElement('span'), { className: 'state', textContent: tag }), ' ');
   }
   const link = way.appendChild(document.createElement('a'));
-  link.textContent = `Open on ${thread.origin || thread.goesTo} ↗`;
+  link.textContent = `Open ${thread.origin === 'Google Docs' ? 'in' : 'on'} ${thread.origin || thread.goesTo} ↗`;
   link.href = /^https:\/\//.test(thread.url || '') ? thread.url : '#';
   link.target = '_blank';
   link.rel = 'noopener';

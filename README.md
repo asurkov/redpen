@@ -413,8 +413,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
   the new base's text where it fits. Without `--pr` the review is of those two revisions.
 - With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
-  lines of the head (GitHub's right side) or the base (its left) it is on, found again by the lines it
-  quotes where the text moved (an outdated one says so), with its comments, each its author's, and
+  lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
+  head's where they read the same there, found again by the lines it quotes where the text moved (an
+  outdated one says so), with its comments, each its author's, and
   **Open on GitHub ↗**; a pending review's comments, and a thread resolved there, are left out. The page
   loading asks GitHub for them again once they are older than five minutes, behind the page
   (`base/github.py`, shared with docdiff; a token only from `GITHUB_TOKEN`, never kept; without one,
@@ -429,6 +430,26 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
+
+### A review of Google Docs against their Markdown
+
+`review.py --gdocs EXPORT [--publish CMD] [--refresh CMD]` reviews what a push would change in each
+Google Doc (`code/plugins/gdocs.py`). EXPORT is gdocsync's export (`~/.gdocsync/<repo>/<repo>-google/`):
+its tag `google` holds each Google Doc's text, the older, and its work tree the Markdown's, the newer,
+kept in the record as a PR review keeps its head's; the export is only read.
+
+- Accept marks a change to publish; there is nothing to reject into nor to commit.
+  **Publish N to Google Docs** runs `--publish` for each doc with accepted changes, behind the page:
+  `{file}` its name, `{target}` a file holding the Google Doc's text with them taken in (gdocsync's
+  `push {file} --target {target} && export {file}`). The review then reads the export again: the new
+  Google Doc text is the base, what was accepted of the rest carried into it, and the toast says how it
+  went. **↻ Google Docs** runs `--refresh` (gdocsync's `export`) the same way; a page load reads the
+  export again when it changed.
+- The docs' open comments (the export's `comments.json`) show as threads, read only: each on the lines
+  it quotes in the Google Doc's text, on the Markdown's where they read the same there, with its replies,
+  **Open in Google Docs ↗** and what a push does to its text; one whose quote reads nowhere now, on the
+  whole doc. A doc with no change shows none.
+- Its comments reach the session that ran the command last, as a git review's.
 
 The page's editor is Monaco, in `code/vendor/monaco/`; `code/vendor/fetch_monaco.py` fetches it where it
 is missing.

@@ -1241,6 +1241,73 @@ class Revisions(unittest.TestCase):
         self.assertIsNone(rv.side_text(str(self.top / 'img.txt'), 'orig'))
 
 
+class GoogleDocs(unittest.TestCase):
+    """A review of Google Docs against their Markdown, gdocsync's export: the Google Doc's text the older,
+    the Markdown's the newer; the docs' comments as threads on what they quote; Publish running its command
+    on what was accepted, then reading the export again. A stand-in export and command: no Google Doc."""
+
+    # A stand-in for gdocsync's push --target then export: the target becomes the doc's Google Doc text, a
+    # new google commit made through an index of its own, the work tree left alone.
+    published = ('t=$(mktemp) && export GIT_INDEX_FILE="$t" && rm "$t" && git read-tree google && '
+                 'git update-index --add --cacheinfo 100644,$(git hash-object -w {target}),{file} && '
+                 'git tag -f google $(git commit-tree $(git write-tree) -p google -m published) >/dev/null && rm -f "$t"')
+
+    def setUp(self):
+        self.top = repo({'a.md': 'Alpha\n\nbeta\n\ngamma\n', 'b.md': 'same\n'})
+        git(self.top, 'tag', 'google')
+        write(self.top, {'a.md': 'Alpha\n\nBeta two\n\ngamma\n', 'docs.json': json.dumps([{'file': 'a.md'}, {'file': 'b.md'}]),
+                         'comments.json': json.dumps({'a.md': [
+                             {'quote': 'gamma', 'author': 'Ana', 'time': '2026-12-01T10:00:00Z', 'text': 'Keep.', 'fate': None,
+                              'url': 'https://docs.google.com/document/d/D/edit?disco=AAA', 'replies': [{'author': 'Bo', 'text': 'Sure.'}]},
+                             {'quote': 'beta', 'author': 'Ana', 'time': '2026-12-01T10:01:00Z', 'text': 'Why?', 'fate': 'edited', 'replies': []},
+                             {'quote': 'gone words', 'author': 'Bo', 'time': '2026-12-01T10:02:00Z', 'text': 'Old.', 'replies': []}]})})
+        self.rv = self.reviewed()
+
+    def reviewed(self, publish=None):
+        return review.Review(review.KINDS['gdocs'].gdocs_review(str(self.top), publish, None, ''))
+
+    def test_each_doc_is_its_google_docs_text_against_its_markdown(self):
+        files = listed(self.rv)
+        self.assertEqual(set(files), {'a.md'})
+        texts = self.rv.opened(files['a.md']['key'])['texts']
+        self.assertEqual((texts['orig']['text'], texts['disk']['text']), ('Alpha\n\nbeta\n\ngamma\n', 'Alpha\n\nBeta two\n\ngamma\n'))
+        listing = self.rv.listing()
+        self.assertEqual((listing['title'], listing['canReject'], listing['canCommit'], listing['gdocs']['toPublish']),
+                         (f'Google Docs vs Markdown · {self.top.name}', False, False, 0))
+
+    def test_the_docs_comments_are_threads_on_the_lines_they_quote(self):
+        threads = {thread['entries'][0]['text']: thread for thread in self.rv.listing()['threads']}
+        keep, why, old = threads['Keep.'], threads['Why?'], threads['Old.']
+        # On unchanged text: the Markdown's line; on changed text, the Google Doc's, by the line it stood at.
+        self.assertEqual((keep['side'], keep['start'], keep['quote'], keep['origin'], keep['id']), ('disk', 5, 'gamma', 'Google Docs', 'gd-AAA'))
+        self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in keep['entries']], [('gdocs', 'Ana', 'Keep.'), ('gdocs', 'Bo', 'Sure.')])
+        self.assertEqual((why['side'], why['start'], why['anchor'], why['anchorSide'], why['note']), ('orig', 3, 3, 'disk', 'a push edits its text'))
+        self.assertEqual((old['isFile'], old['note']), (True, 'its text reads otherwise now'))
+
+    def test_publish_runs_its_command_on_what_was_accepted_then_reads_the_export_again(self):
+        rv = self.reviewed(publish=f'cd {self.top} && {self.published}')
+        key = listed(rv)['a.md']['key']
+        rv.apply(key, 'accept', None, scratch.expected(rv, key, 'accept'))
+        self.assertEqual(rv.listing()['gdocs']['toPublish'], 1)
+        rv.source.publish(threading.Lock())
+        for _ in range(200):
+            if rv.session not in review.KINDS['gdocs'].jobs:
+                break
+            time.sleep(0.02)
+        rv = review.Review(rv.session)
+        said = rv.listing()['gdocs']['said']
+        self.assertEqual((said['what'], said['done'], said['error']), ('publish', ['a.md'], None))
+        # The Google Doc now reads as the Markdown: nothing left to publish, and the doc leaves the review.
+        self.assertEqual(git(self.top, 'show', 'google:a.md'), 'Alpha\n\nBeta two\n\ngamma\n')
+        self.assertEqual((rv.listing()['gdocs']['toPublish'], listed(rv)), (0, {}))
+
+    def test_the_page_loading_reads_the_export_again_once_it_changed(self):
+        write(self.top, {'a.md': 'Alpha\n\nBeta three\n\ngamma\n'})
+        self.rv.source.on_page_load(threading.Lock())
+        key = listed(self.rv)['a.md']['key']
+        self.assertEqual(review.Review(self.rv.session).opened(key)['texts']['disk']['text'], 'Alpha\n\nBeta three\n\ngamma\n')
+
+
 class Scope(unittest.TestCase):
     """A session's review scoped to a patch of its work (--scope): its files alone, a change the recorder did
     not see taken in, and Commit of the patch alone."""

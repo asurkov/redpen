@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked } from './editor.js';
+import { DiffView, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked, whoSaid } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, span } from './ui.js';
@@ -422,6 +422,7 @@ async function refresh() {
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
   byId('pushButton').hidden = !listing.toPush;
   byId('pushButton').textContent = `Push ${listing.toPush} to GitHub`;
+  drawGoogleDocs(listing.gdocs);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
@@ -2075,7 +2076,7 @@ function threadBox(thread, writing, on) {
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
-    head.appendChild(document.createElement('b')).textContent = entry.by === 'claude' ? state.agent : entry.by === 'github' ? `@${entry.author}` : 'You';
+    head.appendChild(document.createElement('b')).textContent = whoSaid(entry, state.agent);
     head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), span('spring', ''));
     if (entry.state === 'draft') {
       button(head, '✕', () => uncomment(entry.id), 'quiet').title = 'Delete the comment';
@@ -2335,7 +2336,7 @@ function drawWaiting() {
       : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
     // Its whole place on hover, where the row cuts it short.
     row.append(Object.assign(span('where', where), { title: where }));
-    row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : last.by === 'github' ? `@${last.author} on GitHub`
+    row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : thread.origin ? `${whoSaid(last, agent)} on ${thread.origin}`
       : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
         : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
@@ -2375,6 +2376,38 @@ function resolve(id) {
   return queued(async () => {
     try {
       await asked('/resolve', { id });
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+  });
+}
+
+// A review of Google Docs: Publish, while docs have accepted changes, and ↻ Google Docs, each while it has
+// its command, both waiting while one runs behind the page; how the last one went, said once as it ends.
+function drawGoogleDocs(gdocs) {
+  const { toPublish = 0, canPublish, canRefresh, busy, said } = gdocs || {};
+  const publishing = byId('publishButton');
+  publishing.hidden = !canPublish || !toPublish && busy !== 'publish';
+  publishing.disabled = Boolean(busy);
+  publishing.textContent = busy === 'publish' ? 'Publishing…' : `Publish ${toPublish} to Google Docs`;
+  const refreshing = byId('refreshButton');
+  refreshing.hidden = !canRefresh;
+  refreshing.disabled = Boolean(busy);
+  refreshing.textContent = busy === 'refresh' ? 'Reading Google Docs…' : '↻ Google Docs';
+  if (said && state.gdocsSaid !== undefined && said.time !== state.gdocsSaid) {
+    const done = said.done.length ? `Published ${said.done.join(', ')}` : '';
+    toast(said.error ? [done, `Failed: ${said.error}`].filter(Boolean).join('; ')
+      : said.what === 'publish' ? done : 'Read the Google Docs again');
+  }
+  state.gdocsSaid = said?.time ?? null;
+}
+
+// Publish or ↻ Google Docs, run behind the page: the list says when it is done.
+function runGoogleDocs(what) {
+  return queued(async () => {
+    try {
+      await asked(`/gdocs-${what}`, {});
     } catch (error) {
       toast(error.message);
     }
@@ -2508,6 +2541,8 @@ async function main() {
   byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
   byId('acceptAllButton').addEventListener('click', acceptAll);
   byId('pushButton').addEventListener('click', push);
+  byId('publishButton').addEventListener('click', () => runGoogleDocs('publish'));
+  byId('refreshButton').addEventListener('click', () => runGoogleDocs('refresh'));
   try {
     state.areUnchangedShown = localStorage.getItem(keptUnchangedShown) === 'yes';
   } catch {

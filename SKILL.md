@@ -162,6 +162,18 @@ drafts for GitHub, which reach no session: **Push N to GitHub** sends them as th
 never submitted, which they submit on GitHub. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
+### A review of Google Docs against their Markdown
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --gdocs EXPORT [--publish CMD] [--refresh CMD]
+```
+
+What a push would change in each Google Doc, from gdocsync's export (its tag `google` the Google Docs'
+text, its work tree the Markdown's). Accept marks a change to publish; **Publish N to Google Docs** runs
+`--publish` per doc (`{file}`, `{target}`: gdocsync's `push {file} --target {target} && export {file}`),
+**↻ Google Docs** runs `--refresh` (`export`). The docs' open comments show as threads, read only. Push to a
+Google Doc other people read only on the user's go: Publish is the user's click.
+
 ## In Cursor
 
 ```bash

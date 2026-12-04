@@ -14,7 +14,7 @@ PR was rebased), what was accepted is put into the new base's text where it fits
 carried over (rebased_text() in plugins/git.py).
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import json, os, pathlib, re, threading, time
+import difflib, json, os, pathlib, re, threading, time
 
 KIND = 'revisions'
 ORDER = 20
@@ -89,16 +89,18 @@ def revisions_review(folder, base, head, pr, owner):
     return name
 
 
-def read(record, info, old=None):
+def read(record, info, old=None, names=None, newer=None):
     """Writes into the record each file that differs between the base and the head: its base text as its
     orig, the head's in head/; a file it had keeps what was accepted of it, put into a new base's text
     where the base moved (old, what it was of before), and leaves it once the head is its base's again
-    with nothing accepted."""
+    with nothing accepted. Another kind's newer texts are no commit's: names, the files to compare, and
+    newer(name), a file's newer text (plugins/gdocs.py's)."""
     top = pathlib.Path(info['repo'])
-    listed = redpen.git(top, 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', info['base'], info['head'], '--')
-    if listed is None:
-        raise redpen.Refusal(404, f"git could not compare {info['base'][:10]} with {info['head'][:10]}.")
-    names = sorted({os.fsdecode(name) for name in listed.split(b'\0') if name})
+    if names is None:
+        listed = redpen.git(top, 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', info['base'], info['head'], '--')
+        if listed is None:
+            raise redpen.Refusal(404, f"git could not compare {info['base'][:10]} with {info['head'][:10]}.")
+        names = sorted({os.fsdecode(name) for name in listed.split(b'\0') if name})
     if len(names) > redpen.scanned_files:
         raise redpen.Refusal(413, f'{len(names)} files differ: not a change to review file by file.')
     kept = {}
@@ -110,7 +112,7 @@ def read(record, info, old=None):
         place = top / name
         k = redpen.key(str(place))
         orig = redpen.checked_out(top, info['base'], name)
-        head = redpen.checked_out(top, info['head'], name)
+        head = newer(name) if newer else redpen.checked_out(top, info['head'], name)
         places = {'orig': record / 'review/orig' / k, 'none': record / 'review/orig' / f'{k}.none',
                   'base': record / 'base' / k, 'head': record / 'head' / k}
         if name in kept:
@@ -138,7 +140,7 @@ def read(record, info, old=None):
             redpen.write_atomic(places['none'], b'')
         else:
             places['none'].unlink(missing_ok=True)
-        modes = {side: (redpen.git(top, 'ls-tree', info[side], '--', name) or b'').startswith(redpen.executable_mode + b' ')
+        modes = {side: (redpen.git(top, 'ls-tree', info.get(side) or info['base'], '--', name) or b'').startswith(redpen.executable_mode + b' ')
                  for side in ('base', 'head')}
         if head is not None:
             os.chmod(places['head'], 0o755 if modes['head'] else 0o644)
@@ -436,8 +438,12 @@ class Source:
                 if line[:1] in (('-', ' ') if side == 'orig' else ('+', ' '))]
         count = (end - start + 1) if end and start else 1
         quote = '\n'.join(line[1:] for line in hunk[-count:]) if hunk else ''
-        return {'key': redpen.key(path), 'path': path, 'side': side, 'start': start, 'end': end, 'quote': quote,
-                'isFile': not end, 'isOutdated': comment.get('line') is None}
+        k = redpen.key(path)
+        # On the base's lines: on the head's where they read the same there, else by the head's line they
+        # stood at, as the page shows a comment on removed lines.
+        place = (on_newer(redpen.read_bytes(self.review.record / 'review/orig' / k), redpen.read_bytes(self.review.record / 'head' / k),
+                          start, end) if side == 'orig' and end else {'side': side, 'start': start, 'end': end})
+        return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': comment.get('line') is None}
 
     def on_page_load(self, lock):
         """A PR's comments on GitHub are asked for again as its page loads, once they are older than
@@ -469,6 +475,19 @@ class Source:
 
     def on_poll(self, lock):
         pass
+
+
+def on_newer(orig, newer, start, end):
+    """Where lines start..end of the older text orig stand for the page, which shows the newer text: on the
+    newer text's lines where they read the same there (side disk); else on the older's, by the newer
+    line they stood at (anchor), as a comment on removed lines is. Texts as bytes, or None."""
+    lines = [(text or b'').decode('utf-8', 'replace').split('\n') for text in (orig, newer)]
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, *lines, autojunk=False).get_opcodes():
+        if i1 < start <= i2:
+            if op == 'equal' and end <= i2:
+                return {'side': 'disk', 'start': start + j1 - i1, 'end': end + j1 - i1}
+            return {'side': 'orig', 'start': start, 'end': end, 'anchor': max(1, j1 + 1 if j2 > j1 else j1), 'anchorSide': 'disk'}
+    return {'side': 'orig', 'start': start, 'end': end, 'anchor': 1, 'anchorSide': 'disk'}
 
 
 # The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.

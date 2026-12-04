@@ -3120,9 +3120,9 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/folders', path)
         if found:
             return send_json(h, listed_folders(top_of(h, found.group(1)), body.get('folders')))
-        found = re.fullmatch(r'/api/([\w-]+)/github-(push|resolve)', path)
+        found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-resolve|gdocs-publish|gdocs-refresh)', path)
         if found:
-            return send_json(h, to_github(h, found.group(1), found.group(2), body))
+            return send_json(h, elsewhere(h, found.group(1), found.group(2), body))
         with kept_lock(h):
             return post(h, path, body)
     except Refusal as e:
@@ -3208,17 +3208,22 @@ def top_of(h, session):
         return Review(session).top()
 
 
-def to_github(h, session, what, body):
-    """A PR review's Push of its drafts, or Resolve of a thread there: GitHub is asked without the lock,
-    which the record's reads and writes take, so no other review waits on it."""
+def elsewhere(h, session, what, body):
+    """What a review does in another place: a PR review's Push of its drafts or Resolve of a thread on
+    GitHub, a review of Google Docs' Publish or ↻ Google Docs. That place is asked without the lock, which
+    the record's reads and writes take, so no other review waits on it."""
     lock = kept_lock(h)
     with lock:
         review = Review(session)
-        if review.delivery() != 'github':
-            raise Refusal(400, 'Not a PR review: nothing goes to GitHub.')
-    if what == 'push':
+    kind = {'github-push': 'revisions', 'github-resolve': 'revisions', 'gdocs-publish': 'gdocs', 'gdocs-refresh': 'gdocs'}[what]
+    if review.source.kind != kind or kind == 'revisions' and review.delivery() != 'github':
+        raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
+                                                              else 'a review of Google Docs publishes to them.'))
+    if what == 'github-push':
         return review.source.push(lock)
-    return review.source.settle(body.get('id'), body.get('resolved') is True, lock)
+    if what == 'github-resolve':
+        return review.source.settle(body.get('id'), body.get('resolved') is True, lock)
+    return review.source.publish(lock) if what == 'gdocs-publish' else review.source.refresh(lock)
 
 
 def post(h, path, body):
@@ -3337,6 +3342,12 @@ def main():
     parser.add_argument('--pr', metavar='PR', help='with --head: the GitHub PR they are, its URL, owner/repo#N, or N'),
     parser.add_argument('--docs', action='store_true',
                         help='with --git: scope the review to its Markdown files and ReSpec specs, shown rendered')
+    parser.add_argument('--gdocs', metavar='EXPORT',
+                        help="the review of Google Docs against their Markdown, gdocsync's export (plugins/gdocs.py)")
+    parser.add_argument('--publish', metavar='CMD',
+                        help='with --gdocs: what Publish runs for each doc with accepted changes, {file} its name and '
+                             "{target} the Google Doc's text with them taken in (gdocsync's push --target, then export)")
+    parser.add_argument('--refresh', metavar='CMD', help="with --gdocs: what ↻ Google Docs runs (gdocsync's export)")
     args = parser.parse_args()
     # The hook reads the record alone, and no change to the server's code can fail it.
     if args.prompt_hook:
@@ -3369,7 +3380,12 @@ def main():
     if not server.running(port):
         server.start(port)
     session = args.session or next((s['session'] for s in sessions()), '')
-    if args.git:
+    if args.gdocs:
+        try:
+            session = KINDS['gdocs'].gdocs_review(args.gdocs, args.publish, args.refresh, args.session)
+        except Refusal as e:
+            sys.exit(str(e))
+    elif args.git:
         try:
             session = (KINDS['revisions'].revisions_review(args.git, args.base or 'HEAD', args.head, args.pr, args.session)
                        if args.head else git_review(args.git, args.base, args.session))
