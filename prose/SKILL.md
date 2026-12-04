@@ -120,6 +120,26 @@ Read them from the invocation, in any order:
 - file paths → limit to those, as pathspecs relative to the repo root, shown in that order; a named file
   with no changes shows too, unchanged.
 
+## A repo's docs on the code page
+
+A run of a repo's docs against a commit, uncommitted or since `--base`, opens on redpen's code page,
+not on docdiff's own: one with no second revision, no PR, no `--name`, `--out` or `--reviewed-at`, and
+none of the arguments of [Projects](#projects) and [Google Doc vs Markdown](#google-doc-vs-markdown). It
+is the git review of the work tree, scoped to its Markdown files and specs, the paths named its scope
+(`review.py --git REPO --base REV --docs [--scope PATH…]`); the command prints what it shows, then
+`URL: http://127.0.0.1:7878/code/s/git-<folder>-<hash>-<commit>/`.
+
+- **Opening it:** open the URL as step 3 below says. With "The review shows 0 files", there is nothing
+  to show: say so and stop.
+- **Its comments and answers:** from there on redpen's own skill holds
+  (`~/.claude/skills/redpen/SKILL.md`): its review page, `review.py --wait` kept running for the
+  comments made on it, `--answer` under each.
+- **What docdiff's own page offers it:** accepts and revisits, review rounds and the Copy control
+  (below) are docdiff's own page's. `--docdiff-page` opens such a run there, as do a second revision, a
+  PR and the arguments above.
+- **Older reviews:** an earlier docdiff review of the repo stays at its address,
+  `http://127.0.0.1:7878/<name>/`.
+
 ## Steps
 
 1. Build and serve; the command returns once the page is built:

@@ -9,6 +9,7 @@ argument-hint: "[cursor | --git [REPO] [--base REV]] [--session ID] [--workspace
 Review of what Claude changed, change by change. `code/` reviews a session's file edits on the review
 page (`/redpen`) and in Cursor (`/redpen cursor`). `prose/` is docdiff, a skill of its own (`/docdiff`,
 found through `~/.claude/skills/docdiff`, a link to `prose/`; its instructions are `prose/SKILL.md`).
+`/docdiff` on a repo's docs against a commit opens here, as a git review scoped to its docs (below).
 
 How the page, Cursor's part and the Claude Code mod behave, the record and the server, is in
 `README.md` beside this file: read it to answer the user's questions about them.

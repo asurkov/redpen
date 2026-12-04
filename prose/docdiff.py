@@ -40,7 +40,7 @@ respec.py diffs ReSpec specs, gdoc_comments.py shows a Google Doc's comments (--
 links changes to a GitHub PR (--pr), review.py keeps review comments and shows revisits' answers,
 git_remote.py links a doc to its copy on the repo's remote.
 """
-import argparse, base64, hashlib, html, http.server, importlib.util, itertools, json, mimetypes, os, pathlib, re, shlex
+import argparse, base64, glob, hashlib, html, http.server, importlib.util, itertools, json, mimetypes, os, pathlib, re, shlex
 import shutil, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, webbrowser
 
 # Every review's dir, <name>, and the clones of PRs' repos (clones/); the server's log. DOCDIFF_HOME
@@ -1550,7 +1550,43 @@ def listed_reviews():
             'note': f'Every review in {str(HOME).replace(str(pathlib.Path.home()), "~", 1)}, the last active first.'}
 
 
-def main():
+# The arguments of a run docdiff's own page serves: two revisions, a PR, a review named or kept apart, a
+# project's link and what it commits, publishes and shows from Google Docs, review rounds. A run with none
+# of them, of a repository's docs against a commit, is the code page's (is_code_page_run()).
+OWN_PAGE_ARGS = ('head', 'name', 'out', 'project', 'link', 'new_label', 'publish', 'commit', 'after_commit',
+                 'commit_into', 'reviewed_at', 'pr', 'pr_comments', 'comments', 'refresh', 'docs')
+# The code page's command, where such a run opens.
+CODE_REVIEW = pathlib.Path(__file__).resolve().parent.parent / 'code' / 'review.py'
+
+
+def is_code_page_run(a):
+    """Whether a run is the code page's: of a repository's docs against a commit, none of its arguments
+    one that only docdiff's own page serves (OWN_PAGE_ARGS), nor that page asked for (--docdiff-page)."""
+    return not a.docdiff_page and not any(getattr(a, name, None) for name in OWN_PAGE_ARGS)
+
+
+def code_page_command(a, repo):
+    """The command that opens a code-page run's review: the git review of the work tree against --base,
+    scoped to its docs, Markdown and specs, and to the paths named (from the repository's top; a glob's
+    matches there)."""
+    paths = [str(place) for path in a.paths
+             for place in (sorted(repo.glob(path)) if glob.has_magic(path) else [repo / path])]
+    return [sys.executable, '-I', str(CODE_REVIEW), '--git', str(repo), '--base', a.base, '--port', str(a.port),
+            '--docs', *(['--scope', *paths] if paths else [])]
+
+
+def code_page(a, repo):
+    """Opens a code-page run's review, and prints what it shows and its URL as a run of docdiff's own does."""
+    ran = subprocess.run(code_page_command(a, repo), capture_output=True, text=True)
+    if ran.returncode:
+        sys.exit((ran.stderr or ran.stdout).strip())
+    shown = ran.stderr.strip().splitlines()
+    print(f'{repo} vs {a.base}, on the code page (review.py --git --docs): {shown[-1] if shown else "its review"}', flush=True)
+    print(f'URL: {ran.stdout.strip().splitlines()[-1]}', flush=True)
+
+
+def arguments():
+    """The run's arguments, the plugins' among them."""
     server = shared('server')
     p = argparse.ArgumentParser()
     p.add_argument('--repo', default='.')
@@ -1574,11 +1610,18 @@ def main():
                    help='count what changed since REV as new since your last review (once: it is not kept for reruns)')
     p.add_argument('--serve', action='store_true')
     p.add_argument('--port', type=int, default=server.default_port, help="the server's port")
+    p.add_argument('--docdiff-page', action='store_true',
+                   help="a repository's docs against a commit on docdiff's own page, not the code page's review of them")
     p.add_argument('paths', nargs='*')
     for m in PLUGINS:
         if hasattr(m, 'add_args'):
             m.add_args(p)
-    a = p.parse_args()
+    return p.parse_args()
+
+
+def main():
+    server = shared('server')
+    a = arguments()
     if not shutil.which('pandoc'):
         sys.exit('pandoc not found: brew install pandoc')
     top = git(pathlib.Path(a.repo), 'rev-parse', '--show-toplevel').stdout.decode().strip()
@@ -1586,6 +1629,8 @@ def main():
     for rev in filter(None, (a.base, a.head)):
         if git(repo, 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}', check=False).returncode:
             sys.exit(f'unknown revision: {rev}')
+    if is_code_page_run(a):
+        return code_page(a, repo)
     if a.name and (not NAME.fullmatch(a.name) or a.name in RESERVED):
         sys.exit(f'--name {a.name}: letters, digits, _, . and -, starting with a letter, digit or _; not {" or ".join(RESERVED)}')
     name = a.name or re.sub(r'[^A-Za-z0-9_.-]+', '-', pathlib.Path(a.out).resolve().name if a.out else next(

@@ -639,7 +639,7 @@ reviews' addresses and its state.
 
 | File | What |
 |---|---|
-| `docdiff.py` | builds a review's page from two revisions of a repo (rendered with pandoc), and answers every review's requests |
+| `docdiff.py` | builds a review's page from two revisions of a repo (rendered with pandoc), and answers every review's requests; a run of a repo's docs against a commit alone (no second revision, PR, project or Google Docs) opens the code page's git review of them instead (`review.py --git --docs`), unless `--docdiff-page` |
 | `plugins/` | review comments and questions to Claude, ReSpec specs, a GitHub PR, Google Docs and their comments |
 | `page/` | the page's own style and script, docdiff's (`docdiff.css`, `docdiff.js`) and a plugin's (`<plugin>.css`, `.js`), read as each page is built and put in it, so its policy still allows its one script by hash; a plugin may still hold them as its `STYLE` and `SCRIPT` |
 
