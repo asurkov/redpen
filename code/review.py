@@ -812,7 +812,7 @@ class Review:
         for listed in files:
             listed['isGenerated'] = listed['path'] in marked
             # A file of a ReSpec spec, which shows rendered as the whole spec.
-            listed['isSpec'] = bool(spec_index(listed['path'], top))
+            listed['isSpec'] = bool(spec_index(listed['path'], top, self.spec_commits()))
         info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
@@ -880,10 +880,16 @@ class Review:
             return self.read(file, name, self.places(k, file)[name])
         return self.source.other_text(path, name)
 
+    def spec_commits(self):
+        """The commits a spec's files are read from where no work tree holds them, as in a review of two
+        revisions (its source's spec_commits()); None for a review of files on disk."""
+        return self.source.spec_commits() if hasattr(self.source, 'spec_commits') else None
+
     def spec_sources(self, index, name):
         """Names the sources of the spec at index as one of the review's texts has them, for its render to
         be kept by: a hash of the texts of the record's files in its folder, of the signatures of the
-        others, of the code that marks and renders them (../base/respec.py), and of the day. ReSpec dates
+        others (with no work tree, of the commits they are read from, spec_commits()), of the code that
+        marks and renders them (../base/respec.py), and of the day. ReSpec dates
         a spec with the day it renders it, so a render kept from the day before differs from one made
         today with no edit; both sides render anew each day."""
         folder = os.path.dirname(index)
@@ -892,7 +898,8 @@ class Review:
         for root, folders, names in os.walk(folder):
             folders[:] = [each for each in folders if not each.startswith('.') and each != 'node_modules']
             paths.update(os.path.join(root, each) for each in names)
-        hashed_sources = hashlib.sha1((here.parent / 'base/respec.py').read_bytes() + time.strftime('%Y-%m-%d').encode())
+        hashed_sources = hashlib.sha1((here.parent / 'base/respec.py').read_bytes() + time.strftime('%Y-%m-%d').encode()
+                                      + ''.join(self.spec_commits() or ()).encode())
         for path in sorted(paths):
             mark = sha(self.side_text(path, name)) if path in recorded else signature(pathlib.Path(path))
             hashed_sources.update(f'{path}\0{mark}\0'.encode())
@@ -1498,7 +1505,7 @@ class Review:
         places = [place for place in (listed['path'], listed['movedFrom']) if place]
         if paths and not any(place in paths or any(place.startswith(f'{path}/') for path in paths) for place in places):
             return False
-        return not is_docs or listed['path'].lower().endswith(rendered_endings) or bool(spec_index(listed['path'], top))
+        return not is_docs or listed['path'].lower().endswith(rendered_endings) or bool(spec_index(listed['path'], top, self.spec_commits()))
 
     def commit_files(self):
         """The session's work files a commit takes once they are reviewed, by the git work tree each is in:
@@ -2655,19 +2662,26 @@ def image_shown(place, data):
     return data if data and len(data) <= shown_bytes and (image_type(data) or place.lower().endswith('.svg')) else None
 
 
-def spec_index(path, top):
+def spec_index(path, top, commits=None):
     """The ReSpec spec an .html file is of: the nearest index.html at or above its folder, in the tree
-    from top (with its closing slash), that holds a respecConfig; None if there is none."""
+    from top (with its closing slash), that holds a respecConfig; None if there is none. Each index.html
+    is read from disk, or, where no work tree holds the review's files, from the first of the commits
+    named (commits, Review.spec_commits()) that has it."""
     if not path.lower().endswith('.html'):
         return None
     folder = os.path.dirname(path)
     while True:
         index = os.path.join(folder, 'index.html')
-        mark = signature(pathlib.Path(index))
+        mark = commits or signature(pathlib.Path(index))
         if (index, mark) not in spec_indexes:
             if len(spec_indexes) > 1000:
                 spec_indexes.clear()
-            spec_indexes[(index, mark)] = mark != '-' and b'respecConfig' in (read_bytes(pathlib.Path(index)) or b'')
+            if commits:
+                found = (checked_out(pathlib.Path(top), commit, os.path.relpath(index, top)) for commit in commits)
+                data = next((each for each in found if each is not None), None)
+            else:
+                data = read_bytes(pathlib.Path(index)) if mark != '-' else None
+            spec_indexes[(index, mark)] = b'respecConfig' in (data or b'')
         if spec_indexes[(index, mark)]:
             return index
         if not top or f'{folder}/' == top or not f'{folder}/'.startswith(top) or folder == os.path.dirname(folder):
@@ -3107,7 +3121,7 @@ def get(h, path):
             opened = review.opened(found.group(2))
             texts = [opened['texts'][name]['text'] for name in named]
             top = review.top()
-            index = spec_index(opened['path'], top)
+            index = spec_index(opened['path'], top, review.spec_commits())
             sources = [review.spec_sources(index, name) for name in named] if index else None
         # Each text's images as it has them, read without the lock as the renders are: written whole.
         images = [side_image(review, name) for name in named]

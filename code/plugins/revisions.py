@@ -185,6 +185,11 @@ class Source:
         return None if relative.startswith('..') else redpen.checked_out(
             pathlib.Path(self.of['repo']), self.of['base'] if name == 'orig' else self.of['head'], relative)
 
+    def spec_commits(self):
+        """The commits a spec's index.html is read from (review.py's spec_index()), the repository's work
+        tree being none of the revisions': the head's, then the base's, for a spec the head deleted."""
+        return self.of['head'], self.of['base']
+
     def is_other(self, path):
         return False
 

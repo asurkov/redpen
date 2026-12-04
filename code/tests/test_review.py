@@ -1572,6 +1572,24 @@ class RenderedSpec(unittest.TestCase):
         status, answer = self.asked(f'/api/{rv.session}/rendered/{listed(rv)["site/page.html"]["key"]}?left=base&right=disk')
         self.assertEqual((status, answer['error']), (400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.'))
 
+    def test_a_pr_s_spec_in_a_clone_with_no_files_checked_out_is_its_docs_and_renders_from_its_commits(self):
+        base = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, {'spec/section/a.html': '<h2>A</h2>\n<p>Alpha beta delta.</p>\n<p>Gamma.</p>\n', 'site/page.html': '<p>Changed.</p>\n'})
+        git(self.top, 'commit', '-qam', 'pr')
+        head = git(self.top, 'rev-parse', 'HEAD').strip()
+        clone = self.top.with_name(f'{self.top.name}-clone')
+        git(self.top, 'clone', '-q', '--no-checkout', '.', str(clone))
+        self.assertFalse((clone / 'spec/index.html').exists())
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(clone), base, head, 'me/spec#1', ''))
+        self.assertEqual({path: file['isSpec'] for path, file in listed(rv).items()}, {'spec/section/a.html': True, 'site/page.html': False})
+        rv.set_scope([], docs=True)
+        self.assertEqual(set(listed(rv)), {'spec/section/a.html'})
+        # Each side renders from its commit's texts, the spec's index.html and include among them.
+        pending = self.rendered(rv, 'left=orig&right=disk')['pending']
+        self.assertEqual([item['src'] for item in pending], ['src/orig/spec/index.html?render=1', 'src/disk/spec/index.html?render=1'])
+        rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('orig', 'disk'))])
+        self.assertEqual(self.rendered(rv, 'left=orig&right=disk')['changes'], 1)
+
     def test_its_sources_are_served_as_each_text_has_them_and_on_localhost_alone_these(self):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
         rv = reviewed(self.top)
