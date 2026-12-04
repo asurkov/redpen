@@ -519,7 +519,9 @@ body.listHidden #splitter {
 
 /* A bar too narrow to give the path 28 characters beside the buttons gives it a row of its own, and puts
    the counts under it, left, as the buttons are right: two rows, whatever the file, so the editor below
-   does not move from one file to the next. The counts a narrow page hides have room there. */
+   does not move from one file to the next. The counts a narrow page hides have room there. The buttons
+   take the rest of that row, and where it is short of them, go on as many rows as they need, right,
+   each button whole, not past the bar's edge. */
 @container fileBar (max-width: 590px) {
   #filePath {
     flex-basis: 100%;
@@ -528,6 +530,19 @@ body.listHidden #splitter {
 
   #fileBar #fileCounts {
     display: inline;
+    align-self: baseline;
+  }
+
+  #fileButtons {
+    align-self: baseline;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 6px;
+  }
+
+  #fileButtons #fileActions {
+    display: contents;
   }
 }
 

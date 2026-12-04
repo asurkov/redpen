@@ -127,7 +127,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - The file bar's path, where the bar is short, gives up its folder first, cut from its start, then
   where a moved file was, and its name last, cut in its middle (`security-dep…2026-11.md`). A bar too
   narrow to give it 28 characters beside the buttons puts it on a row of its own, over the counts
-  (left) and the buttons (right), for every file alike.
+  (left) and the buttons (right), for every file alike; short of room for the buttons, they go on as
+  many rows as they need, none past the bar's edge.
 - A symbolic link made, retargeted or deleted (in a git review, or by a session's shell command), or
   a file a link took the place of or gave its place to, is a "link" row: its text is
   `symbolic link → target`, accepted or rejected whole, and **Reject** puts the link back, or takes a
