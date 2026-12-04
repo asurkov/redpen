@@ -159,8 +159,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   through the changes, on into the files around it. Changes in one block of the source go together,
   and the bar says so ("with 1 more"); a removed block takes its old lines alone. A block added or
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff
-  could start an added paragraph with the closing `</p>` of the one before, it starts it after. A change on lines of
-  the source that did not change (a paragraph split by a blank line, or two joined) takes the change
+  could start an added paragraph with the closing `</p>` of the one before, it starts it after. A
+  change on lines of the source that did not change (a paragraph split by a blank line, or two joined) takes the change
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
@@ -181,7 +181,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
   in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
   rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
-  browser keeping it, until `v` again. Going to a line of it (a link into the page, the change an
+  browser keeping it, until `v` again. **Diff**, **Old** and **New** beside it show the doc with its
+  changes marked, or as the view's older text or its newer one reads, nothing marked, to read it whole
+  (in Pending, as accepted and as it is now); the choice holds from file to file till the page loads
+  again, and going to a place (a line, a thread, an overview block) shows the diff. In Old and New a
+  click on a block and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
 - An `.html` file of a ReSpec spec (under an `index.html` that holds a `respecConfig`) has **Rendered**

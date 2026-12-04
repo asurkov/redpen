@@ -735,7 +735,7 @@ async function show(key, place) {
     made.setAttribute('aria-pressed', shown === offer);
     made.title = offer.title;
   }
-  for (const mode of shown?.modes?.(ctx) || []) {
+  for (const mode of shown?.modes?.(ctx, place) || []) {
     button(byId('fileActions'), mode.label, mode.toggle, `quiet${mode.isOn ? ' chosen' : ''}`).title = mode.title;
   }
   if (isShown) {

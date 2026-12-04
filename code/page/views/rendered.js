@@ -13,6 +13,12 @@ import { byId, span } from '../ui.js';
 // what it does for the view.
 let shell, state, views, renderedView;
 let asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot;
+// What the doc shows: the changes marked in it (diff), or one of its two texts as it reads, nothing marked
+// (old, new); kept from file to file till the page loads again. A place named (a line, a thread, an
+// overview's place, a change) is the diff's: going there shows the changes again.
+let mode = 'diff';
+const modeNames = { diff: 'Diff', old: 'Old', new: 'New' };
+const sideWords = { orig: 'as it was', base: 'as accepted', disk: 'as it is now' };
 
 export const renderedFileView = {
   name: 'rendered',
@@ -47,6 +53,17 @@ export const renderedFileView = {
   },
   reviseFile: target => openRenderedBox(target),
   focusThread: thread => (focusThread(thread), true),
+  // Diff, Old, New: the doc with its changes marked, or as one of its two texts reads.
+  modes: (ctx, place) => Object.entries(modeNames).map(([name, label]) => ({
+    label,
+    isOn: modeFor(place) === name,
+    title: name === 'diff' ? 'Diff: the doc with its changes marked'
+      : `${label}: the doc ${sideWords[name === 'old' ? ctx.sides.left : ctx.sides.right]}, nothing marked, to read it whole`,
+    toggle: () => queued(() => {
+      mode = name;
+      return show(state.key, 'kept');
+    }),
+  })),
   redraw: () => drawRenderedBar(),
   // A file shown rendered opens rendered again, at its first change: a line would show its source.
   topLine: () => null,
@@ -95,7 +112,9 @@ const renderingWords = 'Rendering the spec with ReSpec…';
 async function drawRendered(key, view, place) {
   let diff;
   try {
-    const asking = `/rendered/${key}?left=${view.left}&right=${view.right}`;
+    modeFor(place);
+    const [left, right] = mode === 'old' ? [view.left, view.left] : mode === 'new' ? [view.right, view.right] : [view.left, view.right];
+    const asking = `/rendered/${key}?left=${left}&right=${right}`;
     diff = await asked(asking);
     if (diff.pending) {
       const rendering = renderedSpec(diff.pending);
@@ -232,7 +251,7 @@ function drawRenderedBar() {
   const change = renderedChange();
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.rendered, current, block, changes.length, state.agent]);
+  const drawing = JSON.stringify([state.view, mode, state.rendered, current, block, changes.length, state.agent]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
     drawRenderedButtons(view, bar, changes, current, change);
@@ -246,7 +265,9 @@ function drawRenderedBar() {
 }
 
 function drawRenderedButtons(view, bar, changes, current, change) {
-  bar.replaceChildren(span('where', renderedView.block ? 'Text shown unchanged' : !changes.length ? 'No change shows rendered'
+  bar.replaceChildren(span('where', renderedView.block ? 'Text shown unchanged'
+    : mode !== 'diff' ? `${modeNames[mode]}: the doc ${sideWords[shownSide(view)]}, nothing marked`
+    : !changes.length ? 'No change shows rendered'
     : change ? `Change ${current + 1} of ${changes.length}` : `${changes.length} change${changes.length === 1 ? '' : 's'}`));
   if (!state.rendered.lines) {
     bar.append(span('note', 'Its blocks could not be placed in the source: v shows the source, to accept and revise there'));
@@ -343,7 +364,7 @@ function threadSpots() {
   }
   const onChanges = new Set(renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })));
   for (const thread of state.threads) {
-    if (thread.key !== state.key || thread.isFile || thread.side !== view.right || onChanges.has(thread)) {
+    if (thread.key !== state.key || thread.isFile || thread.side !== shownSide(view) || onChanges.has(thread)) {
       continue;
     }
     const [start, end] = threadLines(thread);
@@ -407,7 +428,8 @@ function renderedTarget() {
     const text = (state.opened.texts[name].text || '').split('\n');
     return copyOf(quote(name, lines), lines[0], lines[1], line => text[line - 1] ?? '', text.length);
   };
-  const onRight = lines => lines && { side: view.right, start: lines[0], end: lines[1], quote: quote(view.right, lines), ...copy(view.right, lines) };
+  const shown = shownSide(view);
+  const onRight = lines => lines && { side: shown, start: lines[0], end: lines[1], quote: quote(shown, lines), ...copy(shown, lines) };
   const selected = renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
     return onRight([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
@@ -506,4 +528,17 @@ function commentRendered(body) {
     await refresh();
     drawRenderedBar();
   });
+}
+
+// The text whose blocks the doc shows: the left one in Old, else the right one.
+function shownSide(view) {
+  return mode === 'old' ? view.left : view.right;
+}
+
+// The mode for a file shown at place: a place named (not 'kept' nor 'last') is the diff's.
+function modeFor(place) {
+  if (place != null && typeof place !== 'string') {
+    mode = 'diff';
+  }
+  return mode;
 }

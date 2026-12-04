@@ -6,9 +6,10 @@
 // What the page asks of a view: rank(ctx), show(ctx, place), hide(); go(direction), current,
 // goTo(index) for n and p and after an action (afterAct); takeKey(key, event) for a, Space, r and d;
 // reviseFile() for the file bar's Revise; focusThread(thread), in place, where it can; redraw(), as a
-// poll finds new threads; topLine(), where the page loaded again goes back to; modes(ctx), its own
-// toggles in the file bar. A view's changes reach the page as source spans, its comments as lines of a
-// side with their quote: it calls the page's act() and comment endpoints with them (shell).
+// poll finds new threads; topLine(), where the page loaded again goes back to; modes(ctx, place), its
+// own toggles in the file bar (the rendered view's Diff, Old, New; the code view's Diff in All). A
+// view's changes reach the page as source spans, its comments as lines of a side with their quote: it
+// calls the page's act() and comment endpoints with them (shell).
 //
 // A choice is kept per view and per kind of review: one scoped to docs (review.py --docs) keeps its own,
 // on until turned off there where the view says so (isDefaultIn).
