@@ -62,14 +62,11 @@ orig → base: Unaccept puts orig's lines back into base, which makes the change
 A change is named by line ranges of the two texts it lies between, counted the way the page's editor
 counts lines: a text split at every "\\n", so a text that ends in a newline has an empty last line.
 
-A git review is a record of the same shape that no hook keeps, ~/.redpen/code/git-<name>/: git.json
-names the repository, the base commit and the session that made it, in place of session.json, and
-each file that differs from the base commit has that commit's text as its orig and as its first
-baseline. Its files are found when the command runs and each time its page loads; git is only read.
-The review of a branch against another commit than HEAD follows its base: when the branch was rebased,
-the record is carried over to the new base commit then too (carried()), under the name it has. One
-against HEAD on a branch follows HEAD wherever it moves, a commit made on top as an amend or a rebase
-(follows_head()): what a commit took leaves it, and what was accepted of the rest stays accepted.
+A review is of a kind, each a plugin, plugins/<kind>.py: a session's (plugins/session.py), the record
+above, and a git review (plugins/git.py), a record of the same shape that no hook keeps, of a git work
+tree's every change against a commit. A kind says what the record is of and decides what differs
+between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit,
+where the newer text is (see the Source in each, and load_kinds()).
 """
 import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, mimetypes, os, pathlib, re
 import subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
@@ -137,8 +134,6 @@ active_seconds = 12 * 3600
 # The git reviews whose files are being found now, and the lock that set is read and written under.
 scans = set()
 scans_lock = threading.Lock()
-# The HEAD of each git review's work tree as its page's poll found it last, by review (head_moved()).
-heads_seen = {}
 
 # What each action reads and writes: the two texts the change lies between, the one written, and
 # whether the left text's lines go into the right one (else the right one's into the left).
@@ -533,12 +528,29 @@ class Review:
             raise Refusal(404, 'No such session.')
         self.session = session
         self.record = store / session
-        # What a git review is of: {repo, base, spec, title, owner, updated}; None for a session.
-        self.git = git_info(self.record)
+        # What a git review is of ({repo, base, spec, title, owner, updated}, as its source keeps it); None
+        # for another kind's.
+        self.git = None
+        # What kind of review it is, and what the kind decides (plugins/<kind>.py).
+        self.source = next(source for kind in kinds() for source in [kind.opened(self)] if source)
         self.folder = self.record / 'review'
         # The log of the comments sent to Claude, kept by redpen's channel (../base/channel.py).
         self.sent = self.folder / 'sent.jsonl'
         self.twins = None
+
+    # What its kind does, asked of the review itself: a commit of a session's work counted as accepted, a
+    # change of someone else's taken in, the scope, the commit message asked with the overview.
+    def checkpoint(self):
+        return self.source.checkpoint()
+
+    def take_others_changes(self):
+        return self.source.take_others_changes()
+
+    def set_scope(self, paths, docs=False):
+        return self.source.set_scope(paths, docs)
+
+    def commit_asked(self):
+        return self.source.commit_asked()
 
     def entries(self):
         for entry in sorted((self.record / 'files').glob('*.json')):
@@ -560,7 +572,7 @@ class Review:
         return {
             'orig': self.folder / 'orig' / key,
             'base': self.record / 'base' / key,
-            'disk': pathlib.Path(file['path']),
+            'disk': self.source.disk_place(key, file),
         }
 
     def settle(self, key, file):
@@ -634,20 +646,6 @@ class Review:
             kept = {**file, 'executable': {**(file.get('executable') or {}), target: is_on}}
             write_atomic(self.record / 'files' / f'{key}.json', json.dumps(kept).encode())
 
-    def is_edited_elsewhere(self, key, file, disk, disk_signature):
-        """Whether a session's file was changed by someone or something else since the session's last
-        edit to it: now, or before an edit of the session's since (marked so by the recorder). A git
-        review's changes are anyone's."""
-        if self.git:
-            return False
-        if (self.record / 'outside' / key).exists():
-            return True
-        try:
-            after = (self.record / 'after' / key).read_text()
-        except OSError:
-            return False
-        return self.disk_hash(file, disk, disk_signature) != after
-
     def disk_hash(self, file, disk, disk_signature):
         """The hash of the file's text on disk, a link's its own: remembered until it changes."""
         slot = (str(disk), disk_signature, bool(file.get('link')))
@@ -656,29 +654,6 @@ class Review:
                 disk_hashes.clear()
             disk_hashes[slot] = sha(self.read(file, 'disk', disk))
         return disk_hashes[slot]
-
-    def take_others_changes(self):
-        """Of a session's review, a file with nothing of the session's left to review: the text its last
-        edit left (after/) is its baseline (all accepted), HEAD's (committed), or the one it was when
-        others' changes were taken before (review/taken/), the session not having edited it since. A change
-        since is someone else's (another session's, the user's), each time: the file's text now becomes its
-        baseline. Not in History, as nothing of the session's is to undo; it says edited elsewhere."""
-        if self.git:
-            return
-        heads = {}
-        for key, file, places, signatures in self.rows():
-            try:
-                after = (self.record / 'after' / key).read_text()
-            except OSError:
-                continue
-            disk = self.disk_hash(file, places['disk'], signatures['disk'])
-            base = hashed(places['base'], signatures['base'])
-            if disk == after or base == disk:
-                continue
-            taken = self.folder / 'taken' / key
-            if base == after or (read_bytes(taken) or b'').decode() == after or self.head_hash(file, heads) == after:
-                self.write(key, file, 'base', self.read(file, 'disk', places['disk']))
-                write_atomic(taken, after.encode())
 
     def head_hash(self, file, heads):
         """The hash of the file's text at HEAD, a link's as a link's; None outside a work tree or with no such
@@ -793,7 +768,7 @@ class Review:
                 # accepted: a third comparison only for a file with both.
                 'all': pending if accepted is None else accepted if pending is None else
                        compared(places['orig'], signatures['orig'], places['disk'], signatures['disk']),
-                'isOther': not self.git and is_other(file['path']),
+                'isOther': self.source.is_other(file['path']),
                 # The session's subagents that edited it, by their types.
                 'agents': file.get('agents') or [],
             })
@@ -817,7 +792,7 @@ class Review:
                 files[-1]['pending'] = files[-1]['pending'] or (None if is_kept else unchanged)
                 files[-1]['accepted'] = files[-1]['accepted'] or (unchanged if is_kept else None)
                 files[-1]['all'] = files[-1]['all'] or unchanged
-            files[-1]['isEditedElsewhere'] = self.is_edited_elsewhere(key, file, places['disk'], signatures['disk'])
+            files[-1]['isEditedElsewhere'] = self.source.is_edited_elsewhere(key, file, places['disk'], signatures['disk'])
             # What was accepted in it was lost to a rebase, and something of it is to look at.
             is_uncarried = file.get('uncarried') or moved_from and moved_from[1].get('uncarried')
             files[-1]['isUncarried'] = bool(is_uncarried) and files[-1]['pending'] is not None
@@ -833,7 +808,7 @@ class Review:
             listed['isGenerated'] = listed['path'] in marked
             # A file of a ReSpec spec, which shows rendered as the whole spec.
             listed['isSpec'] = bool(spec_index(listed['path'], top))
-        info = self.git or read_json(self.record / 'session.json', {})
+        info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
         gone_folders = set()
@@ -854,14 +829,13 @@ class Review:
                 'delivery': self.delivery(),
                 # Whether a git review's files are still being found.
                 'isScanning': self.session in scans,
-                # A git review, whose changes are anyone's: the page commits none of them.
-                'isGit': bool(self.git),
                 # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
                 'scope': len(files) if is_scoped else None,
                 # Scoped to its docs: the page shows them rendered.
                 'docs': is_docs,
-                # The last move of a git review to another base commit: {from, to, time}.
-                'rebased': (self.git or {}).get('rebased'),
+                # What its kind adds: whether it is a git review, whose changes are anyone's (isGit), and its
+                # last move to another base commit ({from, to, time, isAhead}, rebased).
+                **self.source.listing_extra(),
                 # Where the page's full tree starts.
                 'top': top,
                 # What the page's own code is now: a page made of other code loads itself again.
@@ -936,8 +910,9 @@ class Review:
         """The folder the page's full tree starts from, with its closing slash: a git review's work
         tree; for a session, the repository the work's files are in, else the folder they all are in.
         None with no such files."""
-        if self.git:
-            return self.git['repo'].rstrip('/') + '/'
+        top = self.source.top()
+        if top:
+            return top
         paths = [file['path'] for _, file in self.entries() if not is_other(file['path'])]
         if not paths:
             return None
@@ -1148,67 +1123,6 @@ class Review:
                 entries.append({**shown_entry(entry, members), 'canFlip': all(can_flip(member) for member in members)})
         return entries
 
-    def checkpoint(self):
-        """Of a session's review, what a commit took of the session's changes counts as accepted: for each
-        work tree the record's files are in, the HEAD seen last is kept (review/heads.json), and where it
-        moved since, each file of the record the new commits touched gets the committed text as its
-        baseline, as one History entry, which Undo takes back. The first look at a work tree, and once
-        each record's first look since redpen does so, take only a file whose text is HEAD's though its
-        baseline is not: committed as it is before HEAD was kept (review/settled marks that once). So a part
-        accepted is never taken back to an older commit. Returns that entry, or None."""
-        if self.git:
-            return None
-        place = self.folder / 'heads.json'
-        seen = read_json(place, {})
-        settled_mark = self.folder / 'settled'
-        is_settling = not settled_mark.exists()
-        trees = {}
-        for key, file in self.entries():
-            top = None if file.get('link') else repository_top(os.path.dirname(file['path']) or '/')
-            if top:
-                trees.setdefault(top, []).append((key, file))
-        heads, todo = {}, []
-        for top, files in trees.items():
-            head = (git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
-            if not head:
-                continue
-            heads[top] = head
-            settled = self.committed_as_is(top, head, files) if is_settling or not seen.get(top) else []
-            todo.extend(settled)
-            if not seen.get(top) or seen[top] == head:
-                continue
-            touched = set((git(top, 'diff', '--name-only', '-z', seen[top], head) or b'').decode().split('\0'))
-            for key, file in files:
-                name = os.path.relpath(file['path'], top)
-                if name not in touched or any(key == done[0] for done in settled):
-                    continue
-                base = read_bytes(self.places(key, file)['base'])
-                now_text = committed_text(top, head, name)
-                if now_text != base:
-                    todo.append((key, file, base, now_text, head))
-        entries = []
-        if todo:
-            group = f'commit-{time.time_ns():x}'
-            for key, file, base, now_text, head in todo:
-                entries.append(self.applied(key, file, 'accept', None, base, now_text, group,
-                                            {'commit': head[:10], 'files': len(todo)}))
-        if any(seen.get(top) != head for top, head in heads.items()):
-            write_atomic(place, json.dumps({**seen, **heads}, indent=1).encode())
-        if is_settling:
-            write_atomic(settled_mark, b'')
-        return shown_entry(entries[0], entries) if entries else None
-
-    def committed_as_is(self, top, head, files):
-        """Of the record's files in a work tree, each whose text is HEAD's while its baseline is not, a
-        deletion too: committed as it is. [(key, file, baseline, HEAD's text, head)]"""
-        found = []
-        for key, file in files:
-            now_text = committed_text(top, head, os.path.relpath(file['path'], top))
-            base = read_bytes(self.places(key, file)['base'])
-            if now_text != base and read_bytes(pathlib.Path(file['path'])) == now_text:
-                found.append((key, file, base, now_text, head))
-        return found
-
     def last_commit(self):
         """The newest commit's entry in History, as the page shows it, not undone; None with none: the
         page says so when it comes, whoever had it taken."""
@@ -1235,8 +1149,7 @@ class Review:
             if data is None:
                 self.remove_emptied(place)
             # What the review writes is not someone else's change: the session's hash follows it.
-            if not self.git and (self.record / 'after' / key).exists():
-                write_atomic(self.record / 'after' / key, sha(self.read(file, 'disk', place)).encode())
+            self.source.follow_write(key, file, place)
         elif data is None:
             # A deleted file kept as deleted: no baseline, and new.
             place.unlink(missing_ok=True)
@@ -1378,7 +1291,7 @@ class Review:
     def reached_session(self):
         """The session the review's comments reach: its own, or a git review's, the one that ran
         --git last ('' where none did)."""
-        return self.git.get('owner') or '' if self.git else self.session
+        return self.source.reached_session()
 
     def delivery(self):
         """When a comment made now reaches Claude (see delivery() in ../base/channel.py)."""
@@ -1496,47 +1409,20 @@ class Review:
         # One kept with the session's edited: asked anew once they made it old, not for the changes its
         # writer left out, at each look. A git review's, or one kept before: for those too.
         outline = read_json(self.folder / 'outline.json', {})
-        is_kept_with_edits = not self.git and isinstance(outline, dict) and 'edited' in outline
+        is_kept_with_edits = self.source.keeps_outline_with_edits and isinstance(outline, dict) and 'edited' in outline
         return shown['isOld'] or bool(shown['uncovered']) and not is_kept_with_edits
 
     def agent(self):
         """Whom the page names as the one its comments go to and its answers come from: the session's
         agent, Claude or Codex, as the recorder keeps it; a git review's, that of the session its comments
         reach; Claude where nothing says."""
-        session = self.git.get('owner') or '' if self.git else self.session
+        session = self.reached_session()
         info = read_json(store / session / 'session.json', {}) if re.fullmatch(r'[\w-]+', session) else {}
         return (info.get('agent') if isinstance(info, dict) else None) or 'Claude'
 
     def edited(self):
         """When the session's own edits last changed its work, as the recorder keeps it; '' before any."""
         return (read_bytes(self.record / 'edited') or b'').decode()
-
-    def is_outline_old(self, outline):
-        """Whether the work changed since the overview was asked for. A session's: its edits, the record's
-        edited not the one kept with it; one kept before edited was, by the times of the session's edits
-        (after/), which the review's Reject moves too. A git review's: any change, a work file's text not
-        the one it saw (seen; the review's own writes follow it); one kept before seen was never is."""
-        if self.git:
-            seen = outline.get('seen')
-            if not isinstance(seen, dict):
-                return False
-            now = self.texts_seen(is_kept=False)
-            # A file it saw that has no change left now (all of it rejected, say): its text as it reads.
-            for gone in set(seen) - set(now):
-                try:
-                    file = self.file(gone)
-                except Refusal:
-                    continue
-                place = self.places(gone, file)['disk']
-                now[gone] = self.disk_hash(file, place, signature(place))
-            return seen != now
-        if 'edited' in outline:
-            return outline['edited'] != self.edited()
-        try:
-            written = datetime.datetime.fromisoformat(str(outline.get('time'))).timestamp()
-        except ValueError:
-            return False
-        return any(after.stat().st_mtime > written for after in (self.record / 'after').glob('*'))
 
     def describe_by_fork(self):
         """Asks for the overview by a question over the session's own conversation, which the Claude Code
@@ -1561,7 +1447,7 @@ class Review:
         outline = read_json(self.folder / 'outline.json', {})
         outline = outline if isinstance(outline, dict) else {}
         titles = [item.get('title') for item in outline.get('items') or []]
-        changes = f"the changes in {self.git['repo']} against {self.git['spec']}" if self.git else 'your changes'
+        changes = self.source.changes_named()
         # Asked by itself, of one that saw the files: an update, the changes since and the items it had, which it
         # keeps by their numbers. The user's Describe: the whole anew.
         # With it, the commit message of the changes, for the page's Commit.
@@ -1569,8 +1455,8 @@ class Review:
         commit = f'\n\n{commit}' if commit else ''
         if not drafted and titles and isinstance(outline.get('seen'), dict):
             items = self.outline_shown(is_whole=True)['items']
-            return outline_update_asked(changes, items, self.git) + commit + '\n\n' + self.changes_since(outline['seen'])
-        return (outline_asked(changes, self.git, self.session, titles, is_forked=True, is_users=bool(drafted)) + commit +
+            return outline_update_asked(changes, items) + commit + '\n\n' + self.changes_since(outline['seen'])
+        return (outline_asked(changes, self.source, self.session, titles, is_forked=True, is_users=bool(drafted)) + commit +
                 '\n\n' + self.changes_shown())
 
     def drop_ask(self):
@@ -1599,70 +1485,6 @@ class Review:
         if paths and not any(place in paths or any(place.startswith(f'{path}/') for path in paths) for place in places):
             return False
         return not is_docs or listed['path'].lower().endswith(rendered_endings) or bool(spec_index(listed['path'], top))
-
-    def set_scope(self, paths, docs=False):
-        """Scopes the session's review, its overview and its Commit, to the paths given, absolute: a patch of
-        its work. One the record has not, a change of the session's the recorder did not see (a script's in a
-        large tree, say), is taken in as the recorder takes a shell command's: its text when the session began
-        (at the commit HEAD was at then) the one before the session, what a commit since took of it accepted, as
-        the recorded files' is; naming it says it is the patch's, and its whole diff shows. A git review's
-        paths are files or folders of its work tree, its changes there alone; docs, its Markdown files and its
-        specs' files alone, among the paths if any. No paths and no docs: the whole review again.
-        Returns the paths kept and those not, each with why."""
-        if self.git:
-            return self.set_git_scope(paths, docs)
-        if docs:
-            raise Refusal(400, "Only a git review is scoped to its docs: a session's is scoped to the files of a patch.")
-        kept, missed, starts = [], [], {}
-        # When the session began, as near as its record says: its first recorded edit's time.
-        began = int(min((entry.stat().st_mtime for entry in (self.record / 'files').glob('*.json')), default=time.time()))
-        for path in dict.fromkeys(os.path.realpath(path) for path in paths):
-            if (self.record / 'files' / f'{key(path)}.json').exists():
-                kept.append(path)
-                continue
-            top = repository_top(existing_folder(path))
-            if not top:
-                missed.append((path, 'in no git work tree'))
-                continue
-            # Its text when the session began, and at HEAD: what a commit since took of it is accepted, as the
-            # recorded files' is.
-            if top not in starts:
-                starts[top] = (git(top, 'rev-list', '-1', f'--before={began}', 'HEAD') or b'').decode().strip() or 'HEAD'
-            name = os.path.relpath(path, top)
-            then, at_head = committed_text(top, starts[top], name), committed_text(top, 'HEAD', name)
-            disk = (link_mark + os.readlink(path).encode() if os.path.islink(path) else
-                    read_bytes(pathlib.Path(path)) if os.path.exists(path) else None)
-            if then is None and disk is None:
-                missed.append((path, 'no file the session could have changed there'))
-                continue
-            if then == disk:
-                missed.append((path, 'no change since the session began'))
-                continue
-            recorder().record(self.session, path, then, os.path.islink(path) or (then or b'').startswith(link_mark))
-            k = key(path)
-            write_atomic(self.folder / 'orig' / (f'{k}.none' if then is None else k), then or b'')
-            if at_head != then:
-                self.write(k, self.file(k), 'base', at_head)
-            recorder().keep_after(self.session, path)
-            kept.append(path)
-        if kept:
-            write_atomic(self.folder / 'scope.json', json.dumps({'time': now(), 'paths': kept}, indent=1).encode())
-        else:
-            (self.folder / 'scope.json').unlink(missing_ok=True)
-        return kept, missed
-
-    def set_git_scope(self, paths, docs):
-        """set_scope() of a git review: the paths in its work tree kept, as given, those outside it not."""
-        top = self.git['repo'].rstrip('/')
-        kept, missed = [], []
-        for path in dict.fromkeys(os.path.realpath(path).rstrip('/') for path in paths):
-            (kept if path == top or path.startswith(f'{top}/') else missed).append(path)
-        missed = [(path, 'outside the work tree') for path in missed]
-        if kept or docs:
-            write_atomic(self.folder / 'scope.json', json.dumps({'time': now(), 'paths': kept, 'docs': bool(docs)}, indent=1).encode())
-        else:
-            (self.folder / 'scope.json').unlink(missing_ok=True)
-        return kept, missed
 
     def commit_files(self):
         """The session's work files a commit takes once they are reviewed, by the git work tree each is in:
@@ -1740,10 +1562,7 @@ class Review:
         if plan['drafter'] and (is_redrafted or any(tree['files'] and not tree['draft'] for tree in plan['trees'])):
             moment = now()
             write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': moment}).encode())
-            if self.git:
-                asks = shared('channel').session_record(self.reached_session()) / 'review' / 'git-commit-asks.json'
-                asks.parent.mkdir(parents=True, exist_ok=True)
-                write_atomic(asks, json.dumps({**(read_json(asks, {}) or {}), self.session: moment}).encode())
+            self.source.note_commit_ask(moment)
             plan = self.commit_plan()
         return plan
 
@@ -1757,7 +1576,7 @@ class Review:
         trees = [tree for tree in self.commit_plan()['trees'] if tree['files']]
         if not trees:
             return None
-        whose = 'the changes they accepted, whoever made them,' if self.git else 'the changes of yours they accepted,'
+        whose = self.source.whose_changes
         out = [f'The user is about to commit, from the redpen review page, {whose} in each git work tree below. Draft '
                f'the commit message of each {commit_style} Answer with JSON alone, no words and no fence around it: '
                '{"<work tree>": "<message>"}.', *commit_trees_told(trees)]
@@ -1765,25 +1584,6 @@ class Review:
         if items:
             out += ['', 'The overview of the changes:', *(f"- {item['title']}: {item['text']}" for item in items)]
         return '\n'.join(out)
-
-    def commit_asked(self):
-        """What asks, with the overview, for the commit message of the session's changes in each git work tree,
-        as the page's Commit offers it once they are reviewed; '' with none, and for a git review."""
-        if self.git:
-            return ''
-        trees = []
-        for top, entries in self.commit_files().items():
-            listed = [listed for listed, why, _ in entries if why in (None, still_to_review)]
-            if listed:
-                trees.append({'top': top, 'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
-                              'files': [{'path': file['path'], 'movedFrom': file['movedFrom'], 'isNew': file['isNew'],
-                                         'isGone': file['isGone'], 'all': file['all']} for file in listed]})
-        if not trees:
-            return ''
-        return '\n'.join([
-            f'With the overview, draft the commit message of these changes in each git work tree below {commit_style} '
-            'The user commits them from the review page once they are reviewed. Add it to the JSON: '
-            '"commit": {"<work tree>": "<message>"}.', *commit_trees_told(trees)])
 
     def set_commit_draft(self, data):
         """Keeps the drafted commit messages, {work tree: message}, for the page's Commit, each of the files to
@@ -1838,7 +1638,7 @@ class Review:
         tree = next((tree for tree in self.commit_plan()['trees'] if tree['top'] == top), None)
         committable = (tree['files'] + [left for left in tree['left'] if left['why'] == edited_elsewhere]) if tree else []
         if not committable:
-            raise Refusal(409, 'Nothing accepted is to commit there now.' if self.git else "Nothing of the session's is to commit there now.")
+            raise Refusal(409, self.source.nothing_to_commit)
         if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in committable}:
             raise Refusal(409, 'Those are not the files the page showed to commit: open Commit again.')
         if not isinstance(message, str) or not message.strip():
@@ -1856,8 +1656,7 @@ class Review:
         result = {'commit': (git(top, 'rev-parse', '--short=10', 'HEAD') or b'').decode().strip(),
                   'subject': message.strip().split('\n')[0]}
         # A git review against HEAD follows it at once: what the commit took leaves it.
-        if self.git:
-            followed(self)
+        self.source.after_commit()
         if is_pushed:
             try:
                 ran = subprocess.run(['git', '-C', top, 'push'], capture_output=True, text=True, timeout=push_seconds)
@@ -2107,7 +1906,7 @@ class Review:
             if answered:
                 channel.mark(self.sent, answered, 'outline')
         # With it, the commit message of the changes, for the page's Commit.
-        if not self.git:
+        if self.source.drafts_with_overview:
             self.keep_overview_commit(data.get('commit'), seen)
         return self.outline_shown()
 
@@ -2117,12 +1916,12 @@ class Review:
         pending blocks counted; the changes no block touches; and where an ask for it is. One the session's
         edits made old has no items: it would pass for one of the changes since (isOld)."""
         # isAskedAtTurnEnd: a session's is asked for anew as a turn that edited ends; a git review's on Describe.
-        shown = {'asked': self.asked_state(), 'time': None, 'isOld': False, 'isAskedAtTurnEnd': not self.git,
+        shown = {'asked': self.asked_state(), 'time': None, 'isOld': False, 'isAskedAtTurnEnd': self.source.asks_at_turn_end,
                  'items': [], 'uncovered': []}
         outline = read_json(self.folder / 'outline.json', None)
         if not isinstance(outline, dict):
             return shown
-        if not is_whole and self.is_outline_old(outline):
+        if not is_whole and self.source.is_outline_old(outline):
             return {**shown, 'time': outline.get('time'), 'isOld': True}
         listed = {file['key']: file for file in self.listing()['files']}
         # A moved file's blocks may name its old place: they are the file's at its new one.
@@ -2250,15 +2049,14 @@ def fenced(text):
     return f'{fence}\n{text}\n{fence}'
 
 
-def described(comments, git=None, name=None, review=None):
+def described(comments, review):
     """The comments as the model is told them, and an ask for an overview among them, with the commit
-    message of the changes where review is given (Review.commit_asked()); git is what a git review is of,
-    name the review's."""
-    changes = f"the changes in {git['repo']} against {git['spec']}" if git else 'your changes'
+    message of the changes (Review.commit_asked()): the review's, as its source names its changes."""
+    changes = review.source.changes_named()
     asks = [comment for comment in comments if comment.get('describe')]
     comments = [comment for comment in comments if not comment.get('describe')]
-    told = [outline_asked(changes, git, name)] if asks else []
-    commit = review.commit_asked() if asks and review else ''
+    told = [outline_asked(changes, review.source, review.session)] if asks else []
+    commit = review.commit_asked() if asks else ''
     if commit:
         told.append(commit)
     if not comments:
@@ -2301,13 +2099,14 @@ def described(comments, git=None, name=None, review=None):
     return '\n'.join(out + ['', *told] if told else out)
 
 
-def outline_asked(changes, git, name, titles=None, is_forked=False, is_users=False):
-    """What tells the model to write the overview the user asked for; with titles, the items of the one
-    written before, the ask the page's own, made when the review opened with changes it does not cover,
-    unless is_users, the user's Describe; is_forked, asked of a fork with no tools, which answers with the
-    overview and is shown the changes."""
-    diffed = f" (`git -C {git['repo']} diff {git['base']}`, and its untracked files)" if git and not is_forked else ''
-    before = ' at the base commit' if git else ' before your edits'
+def outline_asked(changes, source, name, titles=None, is_forked=False, is_users=False):
+    """What tells the model to write the overview the user asked for, of the review whose source names its
+    changes' older text and how to see them; with titles, the items of the one written before, the ask the
+    page's own, made when the review opened with changes it does not cover, unless is_users, the user's
+    Describe; is_forked, asked of a fork with no tools, which answers with the overview and is shown the
+    changes."""
+    diffed = '' if is_forked else source.diff_hint()
+    before = source.before_words
     asker = 'The user asked on the redpen review page' if titles is None or is_users else \
         'The redpen review page opened with changes no overview covers, and asks'
     again = [] if not titles else [
@@ -2348,7 +2147,7 @@ def commit_trees_told(trees):
     return out
 
 
-def outline_update_asked(changes, items, git=None):
+def outline_update_asked(changes, items):
     """What asks a fork with no tools to bring an overview of the changes up to date: the items it has, each
     numbered, with its blocks where their lines are now; it answers with the numbers of those to keep, as
     they are, and the items it writes anew, each new one or in the place of one (replaces)."""
@@ -2401,7 +2200,7 @@ def prompt_hook():
                 comments, asks = review.comments(), channel.waiting(review.sent)
                 told = [comment for ask in asks for comment in ask.get('comments') or []] + comments
                 if told:
-                    found.append((review, comments, asks, described(told, review.git, review.session, review)))
+                    found.append((review, comments, asks, described(told, review)))
         revisits = []
         for log, is_shared in owned_logs(session):
             with channel.locked(log):
@@ -2503,7 +2302,7 @@ def unwaited_reviews(session):
                  folder / 'sent.jsonl', folder / 'answers.jsonl']
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
         if time.time() - last < active_seconds and channel.watching(folder / 'sent.jsonl') != 'wait':
-            titles.append(git_info(store / name)['title'])
+            titles.append(info_of(store / name).get('title') or name)
     for folder in owned_docs(session) if is_unsent else []:
         marks = [folder / name for name in ('.run.json', 'review.json', 'revisit.jsonl', 'answers.jsonl')]
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
@@ -2545,7 +2344,7 @@ def wait(session):
             with channel.locked(review.sent):
                 review.post(channel)
             handed += channel.hand_over(review.sent, 'wait',
-                                        lambda ask: print(described(ask.get('comments') or [], review.git, review.session, review)))
+                                        lambda ask: print(described(ask.get('comments') or [], review)))
         for log, is_shared in owned_logs(session):
             # In a store, it takes the asks naming the session alone, and says so (see beat()).
             channel.beat(log, session if is_shared else None)
@@ -2627,14 +2426,7 @@ def scoped(session, paths, docs=False):
         sys.exit(str(e))
     for path, why in missed:
         print(f'Not in the review: {path}: {why}', file=sys.stderr)
-    if review.git:
-        shown = len(review.listing()['files'])
-        which = 'the docs in the paths named' if docs and kept else 'its docs' if docs else 'those in the paths named'
-        print(f"The review shows {shown} file{'s' if shown != 1 else ''}: {which}." if kept or docs else
-              "The review shows the work tree's every change.", file=sys.stderr)
-        return
-    print(f"The review shows {len(kept)} file{'s' if len(kept) != 1 else ''} of the session's." if kept else
-          "The review shows the session's whole work.", file=sys.stderr)
+    print(review.source.scope_said(kept, docs), file=sys.stderr)
 
 
 def commit_draft(session, is_kept, failed=None):
@@ -3157,309 +2949,10 @@ def is_other(path):
     return path.startswith(other_roots)
 
 
-def git_info(record):
-    """What the git review in the record is of; None for a session's record."""
-    info = read_json(record / 'git.json')
-    return info if isinstance(info, dict) and all(isinstance(info.get(n), str) for n in ('repo', 'base', 'spec')) else None
-
-
-def git_review(folder, spec, owner):
-    """Makes the git review of the folder's repository against the commit its work tree and spec both
-    come from, or refreshes the one there is, carried over to that commit if its branch was rebased,
-    and makes owner the session its comments reach. With no spec, it is the branch's upstream, else
-    HEAD. Returns the record's name."""
-    top = git(folder, 'rev-parse', '--show-toplevel')
-    if top is None:
-        raise Refusal(404, f'{folder} is in no git work tree.')
-    top = pathlib.Path(os.fsdecode(top).rstrip('\n'))
-    if spec is None:
-        upstream = git(top, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}')
-        spec = (upstream or b'').decode().strip() or 'HEAD'
-    base = git(top, 'merge-base', spec, 'HEAD')
-    if base is None:
-        raise Refusal(404, f'{spec} names no commit that HEAD comes from.')
-    base = base.decode().strip()
-    branch = (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip()
-    info = {
-        'repo': str(top),
-        'base': base,
-        'spec': spec,
-        'branch': branch,
-        'title': titled(top, branch, spec, base),
-        'owner': owner,
-        'updated': now(),
-    }
-    name = record_named(info)
-    old = git_info(store / name)
-    if old and old['base'] != base:
-        info = {**carried(store / name, base), 'owner': owner, 'updated': now()}
-    elif old and old.get('rebased'):
-        info['rebased'] = old['rebased']
-    scanned(store / name, info)
-    (store / name / 'files').mkdir(parents=True, exist_ok=True)
-    write_atomic(store / name / 'git.json', json.dumps(info, indent=1).encode())
-    return name
-
-
-def titled(top, branch, spec, base):
-    return f'{top.name}: {branch} against {spec} ({base[:10]})'
-
-
-def branch_of(info):
-    """The branch a git review is of; read out of the title of a record made before it was kept."""
-    if isinstance(info.get('branch'), str):
-        return info['branch']
-    title = info.get('title') if isinstance(info.get('title'), str) else ''
-    lead, tail = titled(pathlib.Path(info['repo']), '\0', info['spec'], info['base']).split('\0')
-    return title[len(lead):-len(tail)] if title.startswith(lead) and title.endswith(tail) else ''
-
-
-def is_against_head(info):
-    """Whether a git review is against HEAD, or a commit HEAD names (HEAD~1, @^)."""
-    return bool(re.fullmatch(r'(HEAD|@)([~^].*)?', info['spec']))
-
-
-def is_followed(info):
-    """Whether a git review follows its base: the review of a branch against another commit than its
-    own HEAD. One against HEAD follows HEAD instead (follows_head()); with no branch checked out (a
-    rebase half done is so) there is none to follow."""
-    return not is_against_head(info) and branch_of(info) not in ('', 'HEAD')
-
-
-def follows_head(info):
-    """Whether a review against HEAD follows it: one of a branch, carried over to the commit HEAD is at
-    wherever it moves, a commit made on top as an amend or a rebase, so that it is of the work not
-    committed yet. With no branch checked out (a rebase half done is so) there is none to follow, and
-    the review keeps its base."""
-    return is_against_head(info) and branch_of(info) not in ('', 'HEAD')
-
-
-def record_named(info):
-    """The name of the record of the git review info describes: the one there is of the repository
-    and the spec, of the same branch whatever its base when the review follows its base, else of the
-    same base, or, against HEAD, of the same branch, which it follows; the one refreshed last of
-    several. With none, a new name, of the base it starts from: a record keeps
-    its name, and its page's URL, when its base moves."""
-    def is_same(other):
-        if (other['repo'], other['spec'], is_followed(other)) != (info['repo'], info['spec'], is_followed(info)):
-            return False
-        if is_followed(info):
-            return branch_of(other) == info['branch']
-        return other['base'] == info['base'] or branch_of(other) == info['branch'] and follows_head(other)
-
-    found = [(str(other.get('updated') or ''), place.parent.name) for place in store.glob('git-*/git.json')
-             for other in [git_info(place.parent)] if other and is_same(other)]
-    if found:
-        return max(found)[1]
-    top = pathlib.Path(info['repo'])
-    first = f"git-{re.sub(r'[^A-Za-z0-9_-]', '_', top.name)}-{sha(str(top).encode())[:6]}-{info['base'][:10]}"
-    name, number = first, 1
-    # Another review's: of another branch or spec that started from the same commit.
-    while (store / name).exists():
-        number += 1
-        name = f'{first}-{number}'
-    return name
-
-
-def rebased_text(orig, accepted, new):
-    """The new base's text with what was accepted put in again, orig → accepted, as a three-way merge
-    does it, and whether it fit; where the two changed the same lines, or one of the three is no
-    text (None: no file), the new base's text as it is. git merges temporary copies: the repository
-    is not touched."""
-    if accepted in (orig, new):
-        return new, True
-    if None in (orig, accepted, new):
-        return new, False
-    with tempfile.TemporaryDirectory(prefix='redpen-') as folder:
-        for name, data in (('accepted', accepted), ('orig', orig), ('new', new)):
-            pathlib.Path(folder, name).write_bytes(data)
-        try:
-            ran = subprocess.run(['git', 'merge-file', '-p', 'accepted', 'orig', 'new'], capture_output=True, cwd=folder)
-        except OSError:
-            return new, False
-    return (new, False) if ran.returncode else (ran.stdout, True)
-
-
-def carried(record, base):
-    """Carries a git review's record over to another base commit, as its branch was rebased onto it.
-    A file whose text is the same at both commits stays as it is. Of another, the new commit's text is
-    the orig, and the baseline is that text with what was accepted put in again; where that does not
-    fit, nothing of the file is accepted and the file is marked (uncarried) for the page to say so. A
-    file that is the new commit's again, with nothing accepted, leaves the record. The comments and
-    the journal stay, and the journal says what was done. Returns what the review is of now, as it
-    wrote it to git.json. Under the channel's lock: the command and the server may both come here."""
-    with shared('channel').locked(record / 'review/sent.jsonl'):
-        info = git_info(record)
-        if info['base'] == base:
-            return info
-        top = pathlib.Path(info['repo'])
-        moved = git(top, 'diff', '--name-only', '-z', '--no-renames', '--ignore-submodules', info['base'], base, '--')
-        # Without the old commit (pruned since), every file is looked at.
-        moved = None if moved is None else {os.fsdecode(name) for name in moved.split(b'\0') if name}
-        uncarried = dropped = 0
-        for entry in sorted((record / 'files').glob('*.json')):
-            file = read_json(entry)
-            if not isinstance(file, dict) or not isinstance(file.get('path'), str):
-                continue
-            k, name = entry.stem, os.path.relpath(file['path'], top)
-            if name.startswith('..') or moved is not None and name not in moved:
-                continue
-            # A submodule's file is compared with a commit of its own: the work tree's moving leaves it.
-            if repository_top(os.path.dirname(file['path'])) not in (None, str(top)):
-                continue
-            places = {'orig': record / 'review/orig' / k, 'none': record / 'review/orig' / f'{k}.none',
-                      'base': record / 'base' / k}
-            orig, accepted = read_bytes(places['orig']), read_bytes(places['base'])
-            new = committed_text(top, base, name) if file.get('link') else checked_out(top, base, name)
-            # The record's own orig decides: a file carried before this was interrupted is not again.
-            if new == orig:
-                continue
-            merged, is_carried = rebased_text(orig, accepted, new)
-            on_disk = read_link_place(file['path']) if file.get('link') else read_bytes(pathlib.Path(file['path']))
-            if merged == new and on_disk == new:
-                for place in (entry, *places.values()):
-                    place.unlink(missing_ok=True)
-                dropped += 1
-                continue
-            for place, data in ((places['orig'], new), (places['base'], merged)):
-                if data is None:
-                    place.unlink(missing_ok=True)
-                else:
-                    write_atomic(place, data)
-            if new is None:
-                write_atomic(places['none'], b'')
-            else:
-                places['none'].unlink(missing_ok=True)
-            mark = ({} if is_carried else {'uncarried': base}) | ({'link': True} if file.get('link') else {})
-            if new is not None and not file.get('link'):
-                # Executable as the new commit has it, and as accepted where that was another bit.
-                was = file.get('executable') or {}
-                is_on = (git(top, 'ls-tree', base, '--', name) or b'').startswith(executable_mode + b' ')
-                mark['executable'] = {'orig': is_on, 'base': is_on if was.get('base') == was.get('orig') else was['base']}
-            write_atomic(entry, json.dumps({'path': file['path'], 'new': new is None, **mark}).encode())
-            uncarried += not is_carried
-        moment = now()
-        # Commits made on top (the new base comes from the old one), not a rebase: what they took left the review.
-        is_ahead = git(top, 'merge-base', '--is-ancestor', info['base'], base) is not None
-        line = {'id': f'{time.time_ns():x}', 'time': moment, 'action': 'rebase', 'key': None, 'path': '',
-                'change': None, 'from': info['base'], 'to': base, 'uncarried': uncarried, 'dropped': dropped,
-                'isAhead': is_ahead, 'isUndone': False}
-        journal = read_json(record / 'review/journal.json', [])
-        write_atomic(record / 'review/journal.json',
-                     json.dumps((journal if isinstance(journal, list) else []) + [line], indent=1).encode())
-        branch = branch_of(info)
-        info = {**info, 'base': base, 'branch': branch, 'title': titled(top, branch, info['spec'], base),
-                'updated': moment, 'rebased': {'from': info['base'], 'to': base, 'time': moment, 'isAhead': is_ahead}}
-        write_atomic(record / 'git.json', json.dumps(info, indent=1).encode())
-        return info
-
-
-def followed(review):
-    """Carries a git review that follows its base, or one against HEAD of a branch that moved (a commit
-    made on top, an amend, a rebase), over to the commit its branch and spec both come from now, if that
-    is another one. Says whether it was."""
-    info = review.git
-    if not info or not (is_followed(info) or follows_head(info)):
-        return False
-    branch = (git(info['repo'], 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip()
-    base = (git(info['repo'], 'merge-base', info['spec'], 'HEAD') or b'').decode().strip()
-    # Another branch is checked out, or none: its base is not this review's.
-    if branch != branch_of(info) or not base or base == info['base']:
-        return False
-    review.git = carried(review.record, base)
-    return True
-
-
-def scanned(record, info):
-    """Adds to a git review's record each file that differs from the base commit now, tracked or not
-    (ignored ones apart), with that commit's text as its orig and its baseline; and of each submodule
-    that differs, each of its files that differs from the commit the base keeps for it, with that
-    commit's text. A file the record has stays as it is, so what was accepted stays accepted. Returns
-    how many it added."""
-    top = pathlib.Path(info['repo'])
-    # The work tree and, under it, each submodule that differs, with the commit to compare it with:
-    # the one the base keeps for it.
-    found, trees = [], [(top, info['base'])]
-    while trees:
-        tree, base = trees.pop(0)
-        listed = changed_files(tree, base)
-        if listed is None:
-            if tree == top:
-                raise Refusal(404, f'git could not compare {top} with {info["base"][:10]}.')
-            continue
-        files, submodules = listed
-        found += [(tree, base, name, modes) for name, modes in sorted(files.items())]
-        # A submodule checked out, whose base commit it has: one added or taken away is not followed.
-        trees += [(tree / path, commit) for path, commit in submodules
-                  if (tree / path / '.git').exists() and git(tree / path, 'cat-file', '-e', f'{commit}^{{commit}}') is not None]
-        if len(found) > scanned_files:
-            raise Refusal(413, f'{len(found)} files differ from {info["spec"]}: not a change to review file by file.')
-    added = 0
-    for tree, base, name, modes in found:
-        place = tree / name
-        k = key(str(place))
-        entry = record / 'files' / f'{k}.json'
-        is_link = link_mode in modes or place.is_symlink()
-        if entry.exists() or place.is_dir() and not place.is_symlink():
-            continue
-        old_mode = modes[0] if modes else b''
-        old = checked_out(tree, base, name, old_mode == link_mode)
-        if old is not None and old_mode == link_mode:
-            old = link_mark + old
-        if old is None and not os.path.lexists(place):
-            continue
-        if old is None:
-            write_atomic(record / 'review/orig' / f'{k}.none', b'')
-        else:
-            write_atomic(record / 'review/orig' / k, old)
-            write_atomic(record / 'base' / k, old)
-        kept = {'path': str(place), 'new': old is None, **({'link': True} if is_link else {})}
-        if old is not None and not is_link:
-            # As it was at the base commit, whether git kept it executable.
-            kept['executable'] = {'orig': old_mode == executable_mode, 'base': old_mode == executable_mode}
-        write_atomic(entry, json.dumps(kept).encode())
-        added += 1
-    return added
-
-
-def changed_files(top, base):
-    """What differs under the work tree at top from the base commit: the files, tracked or not
-    (ignored ones apart), by their paths in it, each with its modes then and now, which say a link
-    (120000), () for an untracked one; and the submodules that differ, (path, the commit the base
-    keeps for it). None where git cannot compare."""
-    changed = git(top, 'diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, '--')
-    untracked = git(top, 'ls-files', '--others', '--exclude-standard', '-z')
-    if changed is None or untracked is None:
-        return None
-    parts = changed.split(b'\0')
-    files, submodules = {}, []
-    for header, name in zip(parts[0::2], parts[1::2]):
-        if not header.startswith(b':'):
-            continue
-        old_mode, new_mode, old_commit = header[1:].split(b' ')[:3]
-        if submodule_mode in (old_mode, new_mode):
-            if old_mode == new_mode:
-                submodules.append((os.fsdecode(name), old_commit.decode()))
-            continue
-        files[os.fsdecode(name)] = (old_mode, new_mode)
-    for name in untracked.split(b'\0'):
-        if name:
-            files.setdefault(os.fsdecode(name), ())
-    return files, submodules
-
-
 @functools.lru_cache(maxsize=512)
 def committed_hash(top, commit, name):
     """The hash of a file's text at the commit, as committed_text() reads it."""
     return sha(committed_text(top, commit, name))
-
-
-def committed_text(top, commit, name):
-    """A file's text at the commit, a link's as a link's text; None where there is none."""
-    listed = git(top, 'ls-tree', '-z', commit, '--', name)
-    is_link = bool(listed) and listed.startswith(link_mode + b' ')
-    data = checked_out(top, commit, name, is_link) if listed else None
-    return None if data is None else link_mark + data if is_link else data
 
 
 def checked_out(top, commit, name, is_link=False):
@@ -3471,52 +2964,27 @@ def checked_out(top, commit, name, is_link=False):
     return data if data is not None else git(top, 'cat-file', 'blob', spec)
 
 
-def head_moved(review):
-    """Whether the HEAD of a git review's work tree moved since its page's poll last asked: a commit, an
-    amend or a rebase made while the page is open. Not on the first ask, which its page's loading
-    follows already (rescan())."""
-    head = (git(review.git['repo'], 'rev-parse', 'HEAD') or b'').decode().strip()
-    was = heads_seen.get(review.session)
-    heads_seen[review.session] = head
-    return bool(was) and head != was
-
-
-def rescan(review, lock):
-    """Finds a git review's files anew behind the page, one search at a time, after carrying the
-    record over to its new base if the branch was rebased, under the records' lock; a failure
-    leaves those it has."""
-    def run():
-        try:
-            with lock:
-                followed(review)
-            scanned(review.record, review.git)
-        except (Refusal, OSError):
-            pass
-        finally:
-            with scans_lock:
-                scans.discard(review.session)
-
-    with scans_lock:
-        if review.session in scans:
-            return
-        scans.add(review.session)
-    threading.Thread(target=run, daemon=True).start()
+def committed_text(top, commit, name):
+    """A file's text at the commit, a link's as a link's text; None where there is none."""
+    listed = git(top, 'ls-tree', '-z', commit, '--', name)
+    is_link = bool(listed) and listed.startswith(link_mode + b' ')
+    data = checked_out(top, commit, name, is_link) if listed else None
+    return None if data is None else link_mark + data if is_link else data
 
 
 def owned(session):
-    """The git reviews made from the session: their comments reach it as its own do."""
-    return [info.parent.name for info in sorted(store.glob('git-*/git.json'))
-            if (git_info(info.parent) or {}).get('owner') == session]
+    """The reviews made from the session (a git review it ran, say): their comments reach it as its own do."""
+    return [name for kind in kinds() for name in kind.owned_by(session)]
 
 
 def sessions():
-    """Every session and git review with a record, the one edited last first."""
+    """Every review with a record, of every kind, the one edited last first."""
     found = []
-    for info in [*store.glob('*/session.json'), *store.glob('git-*/git.json')]:
-        data = read_json(info, {})
-        if (info.parent / 'files').is_dir():
-            found.append({'session': info.parent.name, 'title': data.get('title') or 'Claude session',
-                          'updated': data.get('updated') or '', 'files': len(list((info.parent / 'files').glob('*.json')))})
+    for kind in kinds():
+        for folder, data in kind.records():
+            if (folder / 'files').is_dir():
+                found.append({'session': folder.name, 'title': data.get('title') or 'Claude session',
+                              'updated': data.get('updated') or '', 'files': len(list((folder / 'files').glob('*.json')))})
     return sorted(found, key=lambda s: s['updated'], reverse=True)
 
 
@@ -3659,10 +3127,8 @@ def get(h, path):
             h.send_header('Content-Length', '0')
             h.end_headers()
             return
-        if review.git:
-            # A git review's files are found anew as its page loads: the page shows those it has
-            # at once, and the others as they are found.
-            rescan(review, kept_lock(h))
+        # What its kind does as its page loads (a git review finds its files anew behind the page).
+        review.source.on_page_load(kept_lock(h))
         # The page says what code it is made of: it knows its code changed even when it did not start.
         page = (here / 'page' / 'page.html').read_bytes().replace(
             b'<meta name="redpen-code" content="">', f'<meta name="redpen-code" content="{page_code()}">'.encode())
@@ -3702,10 +3168,9 @@ def get(h, path):
         if found.group(2) == 'files':
             # What a commit took of the session's changes is accepted before the list is read; a git review
             # whose HEAD moved while its page is open is carried over behind it, as its page loading does.
-            review.checkpoint()
-            if review.git and head_moved(review):
-                rescan(review, kept_lock(h))
-            review.take_others_changes()
+            review.source.checkpoint()
+            review.source.on_poll(kept_lock(h))
+            review.source.take_others_changes()
             return send_json(h, {**review.listing(), 'committed': review.last_commit()})
         if found.group(2) == 'journal':
             return send_json(h, review.journal_shown())
@@ -3761,6 +3226,49 @@ def post(h, path, body):
         return send_json(h, {})
     review.uncomment(body.get('id'))
     send_json(h, {})
+
+
+class Names:
+    """review.py's names, as its plugins read them (redpen.<name>), each looked up when it is read: a plugin
+    is loaded with this script, wherever this script was loaded from (the server, the command, a test)."""
+
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+def load_kinds():
+    """The kinds of review, plugins/<kind>.py, by their KIND, each with review.py's names in it as redpen.
+    A kind has: opened(review), its Source for the review if the record is its kind's, else None; and
+    info_of(record), records() and owned_by(session) (see plugins/git.py). The server loads them again
+    with this script whenever one changes (../base/server.py's sources())."""
+    found = {}
+    for place in sorted((here / 'plugins').glob('*.py')):
+        spec = importlib.util.spec_from_file_location(f'redpen_code_{place.stem}', place)
+        module = importlib.util.module_from_spec(spec)
+        module.redpen = Names()
+        spec.loader.exec_module(module)
+        found[module.KIND] = module
+    return found
+
+
+KINDS = load_kinds()
+
+
+def kinds():
+    """The kinds of review in the order they are tried: a session's, which takes any record, last."""
+    return sorted(KINDS.values(), key=lambda kind: kind.ORDER)
+
+
+def info_of(record):
+    """What the review in the record is of, as its kind keeps it: {title, updated, ...}."""
+    return next((info for kind in kinds() for info in [kind.info_of(record)] if info is not None), {})
+
+
+# The command's and the tests' way to a git review (plugins/git.py).
+git_review = KINDS['git'].git_review
 
 
 def main():

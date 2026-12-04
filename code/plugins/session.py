@@ -1,0 +1,269 @@
+"""A session's review: the files a Claude Code (or Codex) session edited, as redpen's recorder keeps them in
+~/.redpen/code/<session>/ (session.json, files/, base/, after/), each with its text before the session.
+The kind of review every record is that no other kind takes (ORDER, last).
+
+A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
+import datetime, json, os, pathlib, time
+
+KIND = 'session'
+ORDER = 100
+
+
+def opened(review):
+    """The source of any review no other kind took: a session's."""
+    return Source(review)
+
+
+def info_of(record):
+    """What the review in the record is of: its session.json, {title, updated, agent, ...}."""
+    return redpen.read_json(record / 'session.json', {})
+
+
+def records():
+    """The sessions' records, each with its session.json."""
+    return [(place.parent, redpen.read_json(place, {})) for place in sorted(redpen.store.glob('*/session.json'))]
+
+
+def owned_by(session):
+    """A session owns no other review."""
+    return []
+
+
+class Source:
+    """What a session's review is, for the review page: its changes are the session's own, its comments
+    reach the session, a commit of them counts as accepted (checkpoint()), and a change of someone
+    else's to a file of it is taken in as theirs (take_others_changes())."""
+    kind = 'session'
+    # The overview is asked for at the end of a turn that edited too, and drafts the commit message with it.
+    asks_at_turn_end = True
+    drafts_with_overview = True
+    keeps_outline_with_edits = True
+    whose_changes = 'the changes of yours they accepted,'
+    nothing_to_commit = "Nothing of the session's is to commit there now."
+    before_words = ' before your edits'
+
+    def __init__(self, review):
+        self.review = review
+
+    def info(self):
+        return redpen.read_json(self.review.record / 'session.json', {})
+
+    def reached_session(self):
+        return self.review.session
+
+    def top(self):
+        """None: the page's tree starts at the repository its files are in (Review.top())."""
+        return None
+
+    def disk_place(self, key, file):
+        return pathlib.Path(file['path'])
+
+    def is_other(self, path):
+        """Claude Code's own files and temporary ones are not the work's."""
+        return redpen.is_other(path)
+
+    def follow_write(self, key, file, place):
+        """What the review writes is not someone else's change: the session's hash follows it."""
+        review = self.review
+        if (review.record / 'after' / key).exists():
+            redpen.write_atomic(review.record / 'after' / key, redpen.sha(review.read(file, 'disk', place)).encode())
+
+    def listing_extra(self):
+        return {'isGit': False, 'rebased': None}
+
+    def changes_named(self):
+        return 'your changes'
+
+    def diff_hint(self):
+        return ''
+
+    def note_commit_ask(self, moment):
+        """Its own mod sees the ask in its own record (review/commit-ask.json)."""
+
+    def after_commit(self):
+        """A commit counts as accepted at the next look (checkpoint())."""
+
+    def scope_said(self, kept, docs):
+        return (f"The review shows {len(kept)} file{'s' if len(kept) != 1 else ''} of the session's." if kept else
+                "The review shows the session's whole work.")
+
+    def on_page_load(self, lock):
+        pass
+
+    def on_poll(self, lock):
+        pass
+
+    def is_edited_elsewhere(self, key, file, disk, disk_signature):
+        """Whether a session's file was changed by someone or something else since the session's last
+        edit to it: now, or before an edit of the session's since (marked so by the recorder)."""
+        review = self.review
+        if (review.record / 'outside' / key).exists():
+            return True
+        try:
+            after = (review.record / 'after' / key).read_text()
+        except OSError:
+            return False
+        return review.disk_hash(file, disk, disk_signature) != after
+
+    def take_others_changes(self):
+        """Of a session's review, a file with nothing of the session's left to review: the text its last
+        edit left (after/) is its baseline (all accepted), HEAD's (committed), or the one it was when
+        others' changes were taken before (review/taken/), the session not having edited it since. A change
+        since is someone else's (another session's, the user's), each time: the file's text now becomes its
+        baseline. Not in History, as nothing of the session's is to undo; it says edited elsewhere."""
+        review = self.review
+        heads = {}
+        for key, file, places, signatures in review.rows():
+            try:
+                after = (review.record / 'after' / key).read_text()
+            except OSError:
+                continue
+            disk = review.disk_hash(file, places['disk'], signatures['disk'])
+            base = redpen.hashed(places['base'], signatures['base'])
+            if disk == after or base == disk:
+                continue
+            taken = review.folder / 'taken' / key
+            if base == after or (redpen.read_bytes(taken) or b'').decode() == after or review.head_hash(file, heads) == after:
+                review.write(key, file, 'base', review.read(file, 'disk', places['disk']))
+                redpen.write_atomic(taken, after.encode())
+
+    def checkpoint(self):
+        """Of a session's review, what a commit took of the session's changes counts as accepted: for each
+        work tree the record's files are in, the HEAD seen last is kept (review/heads.json), and where it
+        moved since, each file of the record the new commits touched gets the committed text as its
+        baseline, as one History entry, which Undo takes back. The first look at a work tree, and once
+        each record's first look since redpen does so, take only a file whose text is HEAD's though its
+        baseline is not: committed as it is before HEAD was kept (review/settled marks that once). So a part
+        accepted is never taken back to an older commit. Returns that entry, or None."""
+        review = self.review
+        place = review.folder / 'heads.json'
+        seen = redpen.read_json(place, {})
+        settled_mark = review.folder / 'settled'
+        is_settling = not settled_mark.exists()
+        trees = {}
+        for key, file in review.entries():
+            top = None if file.get('link') else redpen.repository_top(os.path.dirname(file['path']) or '/')
+            if top:
+                trees.setdefault(top, []).append((key, file))
+        heads, todo = {}, []
+        for top, files in trees.items():
+            head = (redpen.git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+            if not head:
+                continue
+            heads[top] = head
+            settled = self.committed_as_is(top, head, files) if is_settling or not seen.get(top) else []
+            todo.extend(settled)
+            if not seen.get(top) or seen[top] == head:
+                continue
+            touched = set((redpen.git(top, 'diff', '--name-only', '-z', seen[top], head) or b'').decode().split('\0'))
+            for key, file in files:
+                name = os.path.relpath(file['path'], top)
+                if name not in touched or any(key == done[0] for done in settled):
+                    continue
+                base = redpen.read_bytes(review.places(key, file)['base'])
+                now_text = redpen.committed_text(top, head, name)
+                if now_text != base:
+                    todo.append((key, file, base, now_text, head))
+        entries = []
+        if todo:
+            group = f'commit-{time.time_ns():x}'
+            for key, file, base, now_text, head in todo:
+                entries.append(review.applied(key, file, 'accept', None, base, now_text, group,
+                                            {'commit': head[:10], 'files': len(todo)}))
+        if any(seen.get(top) != head for top, head in heads.items()):
+            redpen.write_atomic(place, json.dumps({**seen, **heads}, indent=1).encode())
+        if is_settling:
+            redpen.write_atomic(settled_mark, b'')
+        return redpen.shown_entry(entries[0], entries) if entries else None
+
+    def committed_as_is(self, top, head, files):
+        """Of the record's files in a work tree, each whose text is HEAD's while its baseline is not, a
+        deletion too: committed as it is. [(key, file, baseline, HEAD's text, head)]"""
+        review = self.review
+        found = []
+        for key, file in files:
+            now_text = redpen.committed_text(top, head, os.path.relpath(file['path'], top))
+            base = redpen.read_bytes(review.places(key, file)['base'])
+            if now_text != base and redpen.read_bytes(pathlib.Path(file['path'])) == now_text:
+                found.append((key, file, base, now_text, head))
+        return found
+
+    def commit_asked(self):
+        """What asks, with the overview, for the commit message of the session's changes in each git work tree,
+        as the page's Commit offers it once they are reviewed; '' with none."""
+        review = self.review
+        trees = []
+        for top, entries in review.commit_files().items():
+            listed = [listed for listed, why, _ in entries if why in (None, redpen.still_to_review)]
+            if listed:
+                trees.append({'top': top, 'branch': (redpen.git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
+                              'files': [{'path': file['path'], 'movedFrom': file['movedFrom'], 'isNew': file['isNew'],
+                                         'isGone': file['isGone'], 'all': file['all']} for file in listed]})
+        if not trees:
+            return ''
+        return '\n'.join([
+            f'With the overview, draft the commit message of these changes in each git work tree below {redpen.commit_style} '
+            'The user commits them from the review page once they are reviewed. Add it to the JSON: '
+            '"commit": {"<work tree>": "<message>"}.', *redpen.commit_trees_told(trees)])
+
+    def is_outline_old(self, outline):
+        """Whether the work changed since the overview was asked for. A session's: its edits, the record's
+        edited not the one kept with it; one kept before edited was, by the times of the session's edits
+        (after/), which the review's Reject moves too."""
+        review = self.review
+        if 'edited' in outline:
+            return outline['edited'] != review.edited()
+        try:
+            written = datetime.datetime.fromisoformat(str(outline.get('time'))).timestamp()
+        except ValueError:
+            return False
+        return any(after.stat().st_mtime > written for after in (review.record / 'after').glob('*'))
+
+    def set_scope(self, paths, docs):
+        """Scopes the session's review, its overview and its Commit, to the paths given, absolute: a patch of
+        its work. One the record has not, a change of the session's the recorder did not see (a script's in a
+        large tree, say), is taken in as the recorder takes a shell command's: its text when the session began
+        (at the commit HEAD was at then) the one before the session, what a commit since took of it accepted, as
+        the recorded files' is; naming it says it is the patch's, and its whole diff shows. No paths: the
+        whole review again; docs, refused.
+        Returns the paths kept and those not, each with why."""
+        review = self.review
+        if docs:
+            raise redpen.Refusal(400, "Only a git review is scoped to its docs: a session's is scoped to the files of a patch.")
+        kept, missed, starts = [], [], {}
+        # When the session began, as near as its record says: its first recorded edit's time.
+        began = int(min((entry.stat().st_mtime for entry in (review.record / 'files').glob('*.json')), default=time.time()))
+        for path in dict.fromkeys(os.path.realpath(path) for path in paths):
+            if (review.record / 'files' / f'{redpen.key(path)}.json').exists():
+                kept.append(path)
+                continue
+            top = redpen.repository_top(redpen.existing_folder(path))
+            if not top:
+                missed.append((path, 'in no git work tree'))
+                continue
+            # Its text when the session began, and at HEAD: what a commit since took of it is accepted, as the
+            # recorded files' is.
+            if top not in starts:
+                starts[top] = (redpen.git(top, 'rev-list', '-1', f'--before={began}', 'HEAD') or b'').decode().strip() or 'HEAD'
+            name = os.path.relpath(path, top)
+            then, at_head = redpen.committed_text(top, starts[top], name), redpen.committed_text(top, 'HEAD', name)
+            disk = (redpen.link_mark + os.readlink(path).encode() if os.path.islink(path) else
+                    redpen.read_bytes(pathlib.Path(path)) if os.path.exists(path) else None)
+            if then is None and disk is None:
+                missed.append((path, 'no file the session could have changed there'))
+                continue
+            if then == disk:
+                missed.append((path, 'no change since the session began'))
+                continue
+            redpen.recorder().record(review.session, path, then, os.path.islink(path) or (then or b'').startswith(redpen.link_mark))
+            k = redpen.key(path)
+            redpen.write_atomic(review.folder / 'orig' / (f'{k}.none' if then is None else k), then or b'')
+            if at_head != then:
+                review.write(k, review.file(k), 'base', at_head)
+            redpen.recorder().keep_after(review.session, path)
+            kept.append(path)
+        if kept:
+            redpen.write_atomic(review.folder / 'scope.json', json.dumps({'time': redpen.now(), 'paths': kept}, indent=1).encode())
+        else:
+            (review.folder / 'scope.json').unlink(missing_ok=True)
+        return kept, missed
