@@ -42,7 +42,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
 | `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
-| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys); `drawers.js` the drawer those three open in, one at a time at the right; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc and its own bar and threads), the images, the note; `places.js` where a thread stands in its text, for every view |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time at the right; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
 | `mod/` | redpen in Claude Code itself: a row above the prompt with Open review, and the edited files in a pane (`/edits`), a plugin read from this folder |
@@ -67,10 +67,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in it.
 - **Accepted** is what was accepted (the text before the session → accepted text). **Unaccept** makes
   a change pending again; the file is not touched. A file with changes still pending (an edit made after
-  an accept) has a line under its bar saying they are not shown, in the source and rendered alike (but
-  in Old), with **Show pending**, which opens it in Pending, a rendered doc's mode kept: New there reads
-  the file as it is now. A rendered doc's Old in Pending, the doc as accepted, has that line too, with
-  **Show New**.
+  an accept) has a line under its bar in the source saying they are not shown, with **Show pending**,
+  which opens it in Pending. A rendered doc needs none: its ends are the file before the review and as
+  it is now, whatever the tab.
 - **Accept all · N**, in Pending's header while anything is pending, is a rubber stamp: everything pending,
   accepted at once as one History line ("Accepted all · N files"), which one Undo or Cmd+Z takes back. The
   row above the prompt has it too (`review.py --accept-all`, through the server, under its lock); the
@@ -162,19 +161,37 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) shows its two versions side by side, each with its
   size in pixels and bytes; SVG is text, and diffed as text.
 - A Markdown file (`.md`) has **Rendered** in the file bar, an icon of a page with an eye (its name in
-  its tooltip and for screen readers), or `v`: the view's two texts rendered by pandoc and diffed block
-  by block (`base/rendered_diff.py`), words added and removed in a block (an
+  its tooltip and for screen readers), or `v`: the file before the review and as it is now, rendered by
+  pandoc and diffed block by block (`base/rendered_diff.py`), words added and removed in a block (an
   image changed in one shows as it was, faded, and as it is, each edged), blocks added, removed or
   rewritten whole, the old text folded above the new; its relative images are each
   text's own, an image the review has as that text has it, any other the work tree's (a spec's too).
-  The doc is in a frame that runs none of its own
-  scripts or handlers. A change's actions take the lines of the source it comes from, which pandoc's
-  `sourcepos` places: the bar over the doc has the current change's **Accept** (**Unaccept** in
-  Accepted), its **↓**, and **Revise**, with `a`, Space and `r` as in the source, and `n` and `p` step
+  The doc is in a frame that runs none of its own scripts or handlers. A doc has those two ends
+  whatever the tab: a patch is judged change by change, each on one side of Accept or the other, but a
+  doc is read as the text that results, so its changes' states show on that text, in place. **Before**,
+  **Diff** and **After**, one control in the bar, show the doc as it was, with its changes marked, or as
+  it is now, nothing marked, to read it whole (`d`: Diff or After; `b`: Before or Diff); each end is that
+  text's own render, and a switch keeps the reader's place (the first block shown unchanged at the top
+  stays where it stood) and comes back to Diff at the change that was current; the choice holds from
+  file to file till the page loads again, and going to a place (a line, a thread, an overview block)
+  shows the diff. In Diff a change says how far its review is (the server lays the accepted text
+  between the two ends, `reviewed_parts()`): one to review shows in its colours; one accepted is
+  *settled*, read as the doc does now, what it removed out of sight and what it added unmarked, with a
+  neutral bar in the margin beside its block (blocks removed alone: a tick there), till it is the
+  current one, by a click on its block, which shows its diff again. The tab picks which changes show
+  open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
+  accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
+  it is. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
+  accepted"). A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
+  places, and stand in the doc under the block it is in: **Accept** (**Unaccept** on an accepted one),
+  its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
   through the changes, on into the files around it. Changes in one block of the source go together,
-  and the bar says so ("with 1 more"); a removed block takes its old lines alone. A block added or
+  and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
+  line after it. A block added or
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff
-  could start an added paragraph with the closing `</p>` of the one before, it starts it after. A
+  could start an added paragraph with the closing `</p>` of the one before, it starts it after; one
+  added beside a paragraph wrapped anew, in one change of the source with it, takes none of that one's
+  old lines. A
   change on lines of the source that did not change (a paragraph split by a blank line, or two joined) takes the change
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
@@ -182,27 +199,48 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   is the current one, and in the source at its lines; a change with a thread is outlined. A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A click on a block
-  shown unchanged makes it the current one ("Text shown unchanged" in the bar), its threads under the
-  doc, and **Revise** (`r`) there starts a thread on the lines of the source it comes from; with text
+  shown unchanged makes it the current one, its threads under the
+  doc, and **Revise** (`r`) under it starts a thread on the lines of the source it comes from; with text
   selected, `r` starts one on the lines of the blocks the selection is in, a changed block's being its
-  change's new lines. A click elsewhere in a changed block picks its change. `t` and `Shift+t` step
-  through the threads there, on changes and blocks alike. What changed
-  in the source and renders the same (a paragraph wrapped anew, a list renumbered, a comment, a link's
-  target) is "N source changes that do not render", with **Accept them**, offered while taking them
+  change's new lines; **Copy source** copies those lines. A click elsewhere in a changed block picks its change. `t` and `Shift+t` step
+  through the threads there, on changes and blocks alike. What is pending in the source and no change
+  of the doc takes (a paragraph wrapped anew, a list renumbered, a comment, a link's
+  target; an accepted change the file no longer has) is "N source changes to accept that the doc does
+  not show", in a line over the doc, with **Accept them**, offered while taking them
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
-  rendered change: it is offered once that one is accepted). **Accept file**, **Reject file** and the
-  file's **Revise** act as ever. Where the blocks cannot be placed in the source, the bar says so and
+  rendered change: it is offered once that one is accepted), and whatever they render once every
+  change the doc shows is accepted: they are then all that is left. **Accept file**, **Reject file** and the
+  file's **Revise** act as ever. Where the blocks cannot be placed in the source, the line says so and
   the actions wait for the source. An overview block, or a change it leaves out, opens there at the
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
   in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
   rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
-  browser keeping it, until `v` again. **Diff**, **Old** and **New** beside it show the doc with its
-  changes marked, or as the view's older text or its newer one reads, nothing marked, to read it whole
-  (in Pending, as accepted and as it is now); the choice holds from file to file till the page loads
-  again, and going to a place (a line, a thread, an overview block) shows the diff. In Old and New a
+  browser keeping it, until `v` again. In Before and After a
   click on a block and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
+- **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to
+  its docs (`--docs`: a work tree's, a PR's, the Google Docs'), or any whose work files are all Markdown
+  or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
+  rendered until `v` there. The bar has the open doc's name (with several docs, a click on it lists
+  them, each with what waits of it, and the Files icon shows the list), how far its review is ("2 of
+  6 to review", and "4 accepted", a button that shows the accepted changes' diffs and has `n` and `p`
+  stop at them too), **Before**, **Diff** and **After**, ↑ and ↓, **Copy**, the review's own buttons
+  (the threads, Commit, Push, Publish) and **⋯**: the source (`v`), the whole doc's Revise, Accept all
+  of this doc, Reject, Unaccept, Accept all the docs, Overview, History, and the way out of the scope.
+  A doc stays open when all of it is accepted, its changes settled. Its source (`v`) compares what is
+  pending of it, where Accept is, else all of it.
+- **Copy**, in the file bar, copies the open file to share it, from a menu: its **Path** on this
+  machine; a Markdown doc's text as **Markdown** (its relative links to the repository's other files
+  pointing where readers elsewhere find those: the file on the remote, or else its Google Doc; a link
+  to a file that is nowhere else stays relative, and so does an image) or as **Formatted text** (the
+  same rendered: HTML, its images embedded, with the Markdown as its plain text, for mail, chat or a
+  Google Doc), of the text shown, the file before the review in Before, else as it is now; **Link on
+  GitHub** (GitLab, Bitbucket), where the remote has the file, read off the clone with no network, at
+  the branch's upstream or else the remote's default branch, saying when the file there differs from
+  this copy; **Link in the PR**, in a PR's review; **Link to its Google Doc**, where gdocsync keeps one
+  (`~/.gdocsync/<repository>/map.json`). The toast says what went ("Copied Markdown · 22 links →
+  GitHub · 1 left relative").
 - An `.html` file of a ReSpec spec (under an `index.html` that holds a `respecConfig`) has **Rendered**
   too, and shows the whole spec, at the file's first change. The page renders the view's two texts of
   the spec's sources with ReSpec, each in a hidden frame on `localhost`, another origin
@@ -328,7 +366,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - **Flat**, in the header, lists the changed files one under another instead, in the tree's order (the
   one `n` and `p` step in), each with its folder after its name, the full tree's unchanged files left
   out; a step to a folder's thread shows the tree again. The browser keeps the choice for a review, and
-  apart for one scoped to docs (`--docs`), which starts flat.
+  apart for the doc page's list, which starts flat.
 - The tree starts at the top of the repository (a git review's work tree; for a session, the
   repository its files are in, else the folder they all are in). Each folder shows its changed files
   and ends in "N more" for the rest, what git ignores left out; a folder name's tooltip says how much
@@ -375,10 +413,10 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
 `http://127.0.0.1:7878/code/s/git-<folder>-<path hash>-<commit>/`, which Claude opens in the Browser pane.
 
 - `--scope PATH…` shows the changes in those files and folders alone; `--docs`, its Markdown files and
-  ReSpec specs' files alone (among the paths, if any), which open rendered: such a review keeps
-  Rendered on, or off once turned off there, apart from the choice the other reviews share. The scope
-  stays with the review, through the next `--git`, till `--scope` with no paths, or the header's
-  "Docs · N files · show all", shows all of it again.
+  ReSpec specs' files alone (among the paths, if any), on the doc page, which shows them rendered: it
+  keeps Rendered on, or off once turned off there, apart from the choice the other reviews share. The
+  scope stays with the review, through the next `--git`, till `--scope` with no paths, or "Show all the
+  files" behind the doc page's ⋯ (the header's "Docs · N files · show all"), shows all of it again.
 
 - Pending, Accept, Reject, Accepted, Unaccept, History, comments and keys work as for a session, with
   the base commit's text in place of the text before the session. Reject writes into the work tree;
@@ -714,8 +752,8 @@ themselves are never touched. A session's own record is never deleted by its own
 `SKILL.md` alone: `/docdiff`, a skill of its own through the link `~/.claude/skills/docdiff`, which opens
 a repo's doc changes on the review page: a git review scoped to its docs (`review.py --git --docs`), a
 PR's review, or gdocsync's `browse`. docdiff, merged in here with its history, had a page of its own,
-removed on 2026-12-04 once the review page did what its reviews needed; `~/.docdiff/<name>/` keeps what
-they kept, and `~/.docdiff/clones/` the PR clones.
+removed on 2026-12-04; the review page lays a review of docs out as its own did, as a doc to read (the
+doc page). `~/.docdiff/<name>/` keeps what its reviews kept, and `~/.docdiff/clones/` the PR clones.
 
 ## base/
 

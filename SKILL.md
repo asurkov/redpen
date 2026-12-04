@@ -40,6 +40,17 @@ the link off its address, so the same link opens it again later. Where the page 
 ReSpec spec rendered (**Rendered**, the file bar's icon of a page with an eye, or `v`), a link to a line
 of such a file opens at the rendered change or block that holds the line; `v` there shows the source.
 
+**A review of docs.** A review of docs alone (`--docs`, or any whose work files are all Markdown or a
+spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. **Before**, **Diff** and
+**After** show the doc as it was before the review, with its changes marked, or as it is now; in Diff a
+change to review is in colour and an accepted one reads as the doc does now, a bar in the margin, a
+click on it showing its diff again. Under the current change stand **Accept**, **Revise** and **Copy
+source**; the bar counts what waits ("2 of 6 to review · 4 accepted"), its doc's name lists the other
+docs, and **⋯** has the source (`v`), the whole doc's actions, Overview and History. **Copy** there (and
+in any file's bar) copies the file's path, a doc as Markdown or formatted text with its links pointing at
+the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
+alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
+
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:
 
@@ -58,10 +69,10 @@ its comments on, the hook says so with the prompt: start the command then.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your
-edits" is on lines the file may no longer have. Where the page shows a file's text as accepted (Accepted,
-and a rendered doc's Old in Pending) and the file has changes still pending, a line over it says they are
-not shown, with **Show pending** or **Show New**: an edit you made after the user accepted part of the
-file is a click away there. A reply names the thread it is in. A comment on an
+edits" is on lines the file may no longer have. Where the page shows a file's text as accepted (the
+source, in Accepted) and the file has changes still pending, a line over it says they are not shown, with
+**Show pending**: an edit you made after the user accepted part of the file is a click away there; a
+rendered doc shows it where it is, to review again. A reply names the thread it is in. A comment on an
 item of the overview names the item and quotes it, its text and its blocks; one on a folder names
 the folder and lists its changed files. Answer them the same way.
 
@@ -141,7 +152,7 @@ for a whole change, such as a CL made over several sessions. `REPO` is a folder 
 session that ran the command last, through the same waiting command.
 
 `--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
-files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
+files alone, on the doc page: for a review of a repo's docs. The scope stays with the review through the
 next `--git` till `--scope` with no paths. Its **Commit** offers the files whose changes the user accepted
 all of, whoever made them, with a message the redpen plugin drafts by a fork of the session that ran it:
 never commit for them there. A review against `HEAD` follows it: after a commit what it took leaves the

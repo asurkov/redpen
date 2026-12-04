@@ -1512,8 +1512,67 @@ class Rendered(unittest.TestCase):
         write(self.top, {'docs/a.md': '# Notes\n\nAlpha, see [this](http://y).\n\n- one\n- two more\n\nGamma &amp; delta.\n'})
         rv = reviewed(self.top)
         diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
-        self.assertEqual(diff['blocks'], [[1, 1, 'Notes', True], [3, 3, 'Alpha see this', True], [5, 5, 'one', True],
-                                          [6, 6, 'two more', False], [8, 8, 'Gamma delta', True]])
+        self.assertEqual(diff['blocks'], [[1, 1, 'Notes', True, 1], [3, 3, 'Alpha see this', True, 3], [5, 5, 'one', True, 5],
+                                          [6, 6, 'two more', False, None], [8, 8, 'Gamma delta', True, 8]])
+
+    def reviewed_now(self, rv, key):
+        """The doc before the review against the file now, each change with how far its review is."""
+        opened = rv.opened(key)
+        texts = opened['texts']
+        return review.rendered(opened['path'], texts['orig']['text'], texts['disk']['text'], between=texts['base']['text'])
+
+    def test_a_doc_before_and_now_says_how_far_each_change_is_and_what_accept_and_unaccept_take(self):
+        old = ('# Guide\n\nNodes come from a fresh image.\n\n1. Order the node.\n2. Install the OS.\n3. Join it.\n\n'
+               'An old paragraph, removed.\n\nSee the notes, wrapped\non two lines.\n')
+        new = ('# Guide\n\nNodes come from a snapshot image.\n\n1. Order the node.\n2. Join it.\n\n'
+               'See the notes, wrapped on\ntwo lines.\n\nA paragraph added.\n')
+        write(self.top, {'docs/a.md': old})
+        git(self.top, 'commit', '-qam', 'old')
+        write(self.top, {'docs/a.md': new})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        states = lambda diff: [placed['state'] for placed in diff['lines'].values()]
+        act = lambda action, spans: rv.apply(key, action, spans, scratch.expected(rv, key, action))
+        diff = self.reviewed_now(rv, key)
+        keys = list(diff['lines'])
+        # Nothing accepted yet: each change is pending, and accepts what it takes of the source's changes.
+        self.assertEqual(states(diff), ['pending'] * 4)
+        self.assertTrue(all(placed['accept'] == placed['spans'] and not placed['unaccept'] for placed in diff['lines'].values()))
+        # Accepted one by one: the doc compared stays the one before the review, so the changes keep their
+        # keys, and each says it is accepted, with what Unaccept takes back.
+        for done, each in enumerate(keys):
+            act('accept', self.reviewed_now(rv, key)['lines'][each]['accept'])
+            after = self.reviewed_now(rv, key)
+            self.assertEqual(list(after['lines']), keys)
+            self.assertEqual(states(after), ['accepted'] * (done + 1) + ['pending'] * (3 - done))
+            self.assertEqual(after['lines'][each]['accept'], [])
+            self.assertTrue(after['lines'][each]['unaccept'])
+        # What is left pending renders the same, the list renumbered and the paragraph wrapped anew: offered
+        # once no rendered change shares a change of the source with it.
+        self.assertTrue(after['unrendered'])
+        act('accept', after['unrendered'])
+        self.assertIsNone(listed(rv)['docs/a.md']['pending'])
+        done = self.reviewed_now(rv, key)
+        self.assertEqual((states(done), done['unrendered']), (['accepted'] * 4, []))
+        # Unaccepted one by one, each pending again as it was; the last leaves nothing accepted that renders.
+        for undone, each in enumerate(keys):
+            act('unaccept', self.reviewed_now(rv, key)['lines'][each]['unaccept'])
+            self.assertEqual(states(self.reviewed_now(rv, key)), ['pending'] * (undone + 1) + ['accepted'] * (3 - undone))
+        accepted = rv.opened(key)['texts']['base']['text']
+        self.assertEqual(review.rendered(str(self.top / 'docs/a.md'), old, accepted)['changes'], 0)
+
+    def test_the_page_is_told_each_change_s_state_of_the_doc_before_against_the_file_now_alone(self):
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n\nA new paragraph.\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        diff = self.asked(f'/api/{rv.session}/rendered/{key}?left=orig&right=disk')[1]
+        self.assertEqual([placed['state'] for placed in diff['lines'].values()], ['pending', 'pending'])
+        rv.apply(key, 'accept', list(diff['lines'].values())[1]['accept'], scratch.expected(rv, key, 'accept'))
+        diff = self.asked(f'/api/{rv.session}/rendered/{key}?left=orig&right=disk')[1]
+        self.assertEqual([placed['state'] for placed in diff['lines'].values()], ['pending', 'accepted'])
+        # The accepted text against the file, as a change's Accept reads them, has the one still pending.
+        pending = self.asked(f'/api/{rv.session}/rendered/{key}?left=base&right=disk')[1]
+        self.assertEqual((pending['changes'], 'state' in next(iter(pending['lines'].values()))), (1, False))
 
     def test_a_changed_image_in_a_paragraph_shows_as_it_was_and_as_it_is(self):
         diff = review.shared('rendered_diff')
@@ -1550,6 +1609,64 @@ class Rendered(unittest.TestCase):
         diff = review.rendered(str(self.top / 'docs/a.md'), text, text)
         self.assertIn('src="data:image/png;base64,', diff['html'])
         self.assertIn('src="notes.txt"', diff['html'])
+
+
+class Copied(unittest.TestCase):
+    """What the page's Copy offers of a file: its path, a doc's text, plain and formatted, and its
+    addresses elsewhere."""
+
+    def setUp(self):
+        self.top = repo({'docs/a.md': '# Notes\n\nSee [the guide](guide.md#steps), [the web](https://example.com), '
+                                      '[nothing](gone.md) and `[code](guide.md)`.\n\n![a picture](pic.png)\n',
+                         'docs/guide.md': '# Guide\n'})
+        # The remote has the files, as the clone last saw it: nothing is asked of the network.
+        git(self.top, 'remote', 'add', 'origin', 'git@github.com:acme/notes.git')
+        git(self.top, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        write(self.top, {'docs/a.md': (self.top / 'docs/a.md').read_text() + '\nMore.\n'})
+        self.rv = reviewed(self.top)
+        self.key = listed(self.rv)['docs/a.md']['key']
+
+    def asked(self, path):
+        answer = io.BytesIO()
+        h = mock.Mock(path=path, command='GET', wfile=answer, server=mock.Mock(locks={}))
+        review.respond(h, 'GET')
+        return h.send_response.call_args.args[0], json.loads(answer.getvalue())
+
+    def test_a_doc_offers_its_path_its_text_and_its_link_on_the_remote(self):
+        status, answer = self.asked(f'/api/{self.rv.session}/copy/{self.key}')
+        options = {option['id']: option for option in answer['options']}
+        self.assertEqual((status, list(options)), (200, ['path', 'md', 'rich', 'remote']))
+        self.assertEqual(options['path']['text'], str(self.top / 'docs/a.md'))
+        self.assertEqual((options['md'].get('get'), options['rich'].get('get')), ('md', 'rich'))
+        self.assertEqual(options['remote']['text'], 'https://github.com/acme/notes/blob/main/docs/a.md')
+        self.assertEqual(options['remote']['note'], 'acme/notes · main · differs from this copy')
+
+    def test_a_doc_copied_has_its_links_to_the_repository_s_files_on_the_remote(self):
+        status, copied = self.asked(f'/api/{self.rv.session}/copy/{self.key}?as=md')
+        self.assertEqual(status, 200)
+        # A link to a file the remote has, with its anchor; the web's, a file that is nowhere, a code
+        # span's and an image stay as they are.
+        self.assertIn('[the guide](https://github.com/acme/notes/blob/main/docs/guide.md#steps)', copied['text'])
+        for kept in ('[the web](https://example.com)', '[nothing](gone.md)', '`[code](guide.md)`', '![a picture](pic.png)', 'More.'):
+            self.assertIn(kept, copied['text'])
+        self.assertEqual(copied['said'], 'Markdown · 1 link → GitHub · 1 left relative')
+        # The doc before the review, as Before shows it, has not the line added since.
+        self.assertNotIn('More.', self.asked(f'/api/{self.rv.session}/copy/{self.key}?as=md&side=orig')[1]['text'])
+
+    def test_formatted_it_is_the_text_rendered_with_the_markdown_beside_it(self):
+        copied = self.asked(f'/api/{self.rv.session}/copy/{self.key}?as=rich')[1]
+        self.assertIn('href="https://github.com/acme/notes/blob/main/docs/guide.md#steps"', copied['html'])
+        self.assertIn('<h1', copied['html'])
+        self.assertIn('[the guide](https://github.com/acme/notes/blob/main/docs/guide.md#steps)', copied['text'])
+        self.assertTrue(copied['said'].startswith('formatted text'))
+
+    def test_a_file_that_is_no_doc_has_no_text_to_copy_and_one_with_no_remote_no_link(self):
+        top = repo({'a.py': 'x\n'})
+        write(top, {'a.py': 'y\n'})
+        rv = reviewed(top)
+        key = listed(rv)['a.py']['key']
+        self.assertEqual([option['id'] for option in self.asked(f'/api/{rv.session}/copy/{key}')[1]['options']], ['path'])
+        self.assertEqual(self.asked(f'/api/{rv.session}/copy/{key}?as=md')[0], 400)
 
 
 class RenderedSpec(unittest.TestCase):

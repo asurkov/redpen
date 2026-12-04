@@ -2,11 +2,13 @@
 // rendered and diffed block by block (the server's /rendered, base/rendered_diff.py; a spec rendered by
 // renderedSpecs() first), in a frame that runs none of the doc's own scripts or handlers,
 // its changes stepped through as the editor's are. What is done to a change is done to the lines of
-// the source it comes from: the page's bar over the frame has its buttons.
+// the source it comes from: its buttons stand in the doc, under the block it is in (the chip). A change
+// accepted reads as the doc does now, a bar in the margin where it is, till it is the current one.
 export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
   // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
-  // the current one.
+  // the current one; reviewOf(key), how a change's review is: {isAccepted, isOpen: shown with its diff
+  // though accepted, isStepped: one n and p stop at}.
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
@@ -20,6 +22,8 @@ export class RenderedView {
     this.block = null;
     // The doc's blocks shown unchanged, each with its words (see reading()), once read.
     this.stillBlocks = null;
+    // The current change's, or block's, buttons, in the doc under its block.
+    this.chip = null;
   }
 
   // Shows the server's diff, a page's HTML: at the first change, at the last one ('last'), or where it
@@ -48,25 +52,36 @@ export class RenderedView {
     this.threadedBlocks = [];
     this.block = null;
     this.stillBlocks = null;
+    this.chip = null;
     if (was) {
       this.frame.contentWindow.scrollTo(0, was.top);
       const kept = this.changes.findIndex(change => change.key === was.key);
       this.pick(kept >= 0 ? kept : was.index < this.changes.length ? was.index : -1);
     } else {
-      this.goTo(place === 'last' ? this.changes.length - 1 : 0);
+      // At the first change n stops at, or the last: one accepted is passed while others wait.
+      const stepped = this.changes.map((change, index) => index).filter(index => this.isStepped(index));
+      this.goTo((place === 'last' ? stepped.at(-1) : stepped[0]) ?? -1);
     }
   }
 
-  // Steps to the next or previous change: from the current one, or with none from the top of the view.
-  // Says whether there was one that way.
+  isStepped(index) {
+    return Boolean(this.changes[index]) && this.handlers.reviewOf(this.changes[index].key).isStepped;
+  }
+
+  // Steps to the next or previous change n and p stop at (reviewOf()): from the current one, or with
+  // none from the top of the view. Says whether there was one that way.
   go(direction) {
+    const turn = direction === 'next' ? 1 : -1;
     let index;
     if (this.current >= 0) {
-      index = this.current + (direction === 'next' ? 1 : -1);
+      index = this.current + turn;
     } else if (direction === 'next') {
       index = this.changes.findIndex(change => change.marks.at(-1).getBoundingClientRect().bottom > 0);
     } else {
       index = this.changes.findLastIndex(change => change.marks[0].getBoundingClientRect().top < 0);
+    }
+    while (this.changes[index] && !this.isStepped(index)) {
+      index += turn;
     }
     if (!this.changes[index]) {
       return false;
@@ -91,7 +106,48 @@ export class RenderedView {
     this.block = null;
     this.current = index;
     this.changes[index]?.marks.forEach(mark => mark.classList.add('current'));
+    this.settle();
     this.handlers.picked();
+  }
+
+  // Draws each change as its review has it: one accepted reads as the doc does now (settled: what it
+  // removed out of sight, what it added unmarked), its block barred in the margin, unless it is the
+  // current one or shown open; one that removed blocks alone is a tick there.
+  settle() {
+    const doc = this.frame.contentDocument;
+    doc?.querySelectorAll('.reviewed').forEach(block => block.classList.remove('reviewed'));
+    for (const [index, change] of this.changes.entries()) {
+      const { isAccepted, isOpen } = this.handlers.reviewOf(change.key);
+      for (const mark of change.marks) {
+        mark.classList.toggle('accepted', isAccepted);
+        mark.classList.toggle('settled', isAccepted && !isOpen && index !== this.current);
+        if (isAccepted) {
+          blockOf(mark).classList.add('reviewed');
+        }
+      }
+    }
+  }
+
+  // Stands the current change's buttons, or the current block's, in the doc under the block it is in:
+  // fill(chip) puts them there and says whether there are any. The block stays where it was on the
+  // screen, whatever the buttons taken away above it gave back.
+  placeChip(fill) {
+    const doc = this.frame.contentDocument;
+    const marks = this.changes[this.current]?.marks;
+    const anchor = marks ? this.items().find(item => item.contains(marks.at(-1))) || marks.at(-1) : this.block;
+    const top = anchor?.getBoundingClientRect().top;
+    this.chip?.remove();
+    this.chip = null;
+    if (!doc || !anchor) {
+      return;
+    }
+    const chip = doc.createElement('div');
+    chip.className = 'chip';
+    if (fill(chip)) {
+      anchor.after(chip);
+      this.chip = chip;
+    }
+    this.frame.contentWindow.scrollBy(0, anchor.getBoundingClientRect().top - top);
   }
 
   // Makes a block shown unchanged the current one, for its threads and to revise it, and brings it into
@@ -111,7 +167,8 @@ export class RenderedView {
   // definition list's terms and definitions.
   items() {
     const main = this.frame.contentDocument?.querySelector('main');
-    return [...main?.children || []].flatMap(child => (/^(UL|OL|DL)$/.test(child.tagName) ? [...child.children] : [child]));
+    return [...main?.children || []].flatMap(child => (/^(UL|OL|DL)$/.test(child.tagName) ? [...child.children] : [child]))
+      .filter(item => item !== this.chip);
   }
 
   // The doc's blocks shown unchanged, none in a change, each with its words, in the doc's order.
@@ -151,11 +208,7 @@ export class RenderedView {
     this.frame.contentDocument?.querySelectorAll('.outlined').forEach(node => node.classList.remove('outlined'));
     for (const index of indices) {
       for (const mark of this.changes[index]?.marks || []) {
-        // A table's row by its first cell: one bar to a row.
-        const cell = mark.closest('td, th');
-        const block = cell ? cell.parentElement.firstElementChild
-          : mark.closest('.blk, li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt') || mark;
-        block.classList.add('outlined');
+        blockOf(mark).classList.add('outlined');
       }
     }
   }
@@ -164,6 +217,9 @@ export class RenderedView {
   // unchanged picks that. A link in the doc to a place in it scrolls there; one to the web opens apart from
   // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
+    if (this.chip?.contains(event.target)) {
+      return;
+    }
     const item = this.items().find(candidate => candidate.contains(event.target));
     const mark = event.target.closest('[data-g]') || item?.querySelector('[data-g]');
     if (mark) {
@@ -228,6 +284,14 @@ function inert(markup) {
     }
   }
   return doc.body.innerHTML;
+}
+
+// The block a mark of a change is in, which a bar in the margin stands beside: a table's row by its
+// first cell, one bar to a row.
+function blockOf(mark) {
+  const cell = mark.closest('td, th');
+  return cell ? cell.parentElement.firstElementChild
+    : mark.closest('.blk, li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt') || mark;
 }
 
 // An element's words as the server reads them from its HTML (block_words() in review.py): letters,

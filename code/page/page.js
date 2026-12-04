@@ -2,7 +2,7 @@
 import { DiffView, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked, whoSaid } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
-import { byId, span } from './ui.js';
+import { byId, copied, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
 import { createRenderedView } from './views/rendered.js';
@@ -40,6 +40,9 @@ const views = {
   },
 };
 const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
+// The two texts each action reads, whatever view it is asked from (review.py's actions): a rendered doc
+// accepts and unaccepts from one view, its ends not the tab's.
+const actionSides = { accept: ['base', 'disk'], reject: ['base', 'disk'], unaccept: ['orig', 'base'] };
 // The icons buttons show in place of their words where the room is short, and the Rendered toggle's and the
 // commit message's Redraft and Edit at all times: Icons8's iOS line icons (https://icons8.com), each a path on a 50 by 50 grid.
 const iconPaths = {
@@ -87,13 +90,16 @@ const state = {
   canReject: true,
   hasTree: true,
   // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
-  // as kept for every review's page and apart for those scoped to docs; whether the review is scoped so;
-  // the views the switch offers for the open file, and the one it shows in (views/); whether the rendered
-  // view shows (its own, views/rendered.js).
+  // as kept for every review's page and apart for the doc page; whether the page is the doc page, a
+  // review of docs alone laid out as a doc to read (layPage()); the views the switch offers for the open
+  // file, and the one it shows in (views/); whether the rendered view shows (its own, views/rendered.js).
   chosen: new Set(),
-  isDocs: false,
+  isDocPage: false,
+  // The view whose two texts the open file's source compares: the tab's; on the doc page, which has no
+  // tabs, what is pending of the file, else all of it.
+  sourceView: 'pending',
   // Whether the list shows the changed files flat, one under another with their folders, not in their tree:
-  // kept per kind of review, flat in one scoped to docs until turned off there.
+  // kept per kind of page, flat on the doc page until turned off there.
   isFlat: false,
   offered: [],
   shown: null,
@@ -386,17 +392,21 @@ async function refresh() {
   const order = listed().map(file => file.key);
   const listing = await asked('/files');
   state.files = listing.files.sort(treeOrder);
-  // Scoped to its docs, or no longer: the Rendered choice kept for such a review, or for the others, and
-  // the open file shown so.
-  if (Boolean(listing.docs) !== state.isDocs) {
-    state.isDocs = Boolean(listing.docs);
-    state.chosen = keptChoices(fileViews, state.isDocs);
+  // A review of docs alone, or no longer: the page laid out for it, the Rendered choice and the list's
+  // kept for such a page, or for the others, and the open file shown so.
+  if (isDocReview(listing) !== state.isDocPage) {
+    state.isDocPage = !state.isDocPage;
+    state.view = state.isDocPage ? 'all' : 'pending';
+    state.chosen = keptChoices(fileViews, state.isDocPage);
     state.isFlat = keptFlatChoice();
+    layPage();
     drawFlatButton();
     if (state.key) {
       await show(state.key);
     }
   }
+  // The doc page's way to its list, with more docs than the one.
+  byId('listButton').hidden = state.isDocPage && state.files.filter(file => !file.isGenerated).length < 2;
   // A commit took some of the session's changes since the page last read: they count as accepted now. The
   // page says so once, not for one there before it loaded.
   if ((listing.committed?.id ?? null) !== state.committedId) {
@@ -580,7 +590,7 @@ function showFlat(isOn) {
     state.isFlat = isOn;
     drawFlatButton();
     try {
-      localStorage.setItem(keptFlat[state.isDocs ? 'docs' : 'review'], isOn ? 'yes' : '');
+      localStorage.setItem(keptFlat[state.isDocPage ? 'docs' : 'review'], isOn ? 'yes' : '');
     } catch {
       // A browser that keeps nothing: the choice lasts until the page is loaded again.
     }
@@ -588,13 +598,13 @@ function showFlat(isOn) {
   });
 }
 
-// Whether the list is flat, as kept for this kind of review: a review scoped to docs is, until turned off there.
+// Whether the list is flat, as kept for this kind of page: the doc page's is, until turned off there.
 function keptFlatChoice() {
   try {
-    const kept = localStorage.getItem(keptFlat[state.isDocs ? 'docs' : 'review']);
-    return kept === null ? state.isDocs : kept === 'yes';
+    const kept = localStorage.getItem(keptFlat[state.isDocPage ? 'docs' : 'review']);
+    return kept === null ? state.isDocPage : kept === 'yes';
   } catch {
-    return state.isDocs;
+    return state.isDocPage;
   }
 }
 
@@ -691,7 +701,14 @@ function tellRebase(rebased) {
 
 async function show(key, place) {
   const file = state.files.find(candidate => candidate.key === key);
-  const view = views[state.view];
+  // The doc page lists every changed doc, and has no tab to say which of a file's texts its source
+  // compares: what is pending of it, where it can be accepted, else all of it.
+  if (state.isDocPage) {
+    state.view = 'all';
+  }
+  const viewName = state.isDocPage && file?.pending ? 'pending' : state.view;
+  state.sourceView = viewName;
+  const view = views[viewName];
   // A file stepped to opens the folders it is in.
   if (file && key !== state.key) {
     unfold(file.path);
@@ -701,9 +718,9 @@ async function show(key, place) {
   // Past so many changed lines the editor stalls the page comparing the texts, or gives up and calls
   // all of them one change: such a file is counted, not compared, and its texts are not even sent,
   // unless its diff was asked for.
-  const count = file?.[state.view];
+  const count = file?.[viewName];
   const changedLines = count && !count.isBinary ? count.added + count.removed : 0;
-  const hasGivenUp = state.givenUpFiles.has(`${key} ${state.view} ${file?.signature}`);
+  const hasGivenUp = state.givenUpFiles.has(`${key} ${viewName} ${file?.signature}`);
   const isTooChanged = Boolean(file) && !state.forcedDiffs.has(key) && (changedLines > comparedLines || hasGivenUp);
   state.opened = file ? await asked(`/file/${key}${isTooChanged ? '?texts=none' : ''}`) : null;
   state.signature = file?.signature;
@@ -740,25 +757,39 @@ async function show(key, place) {
   byId('filePath').replaceChildren(...pathParts(shortened(file, root), file));
   byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
+  // The doc page's way to its other docs: the open one's name lists them all.
+  if (state.isDocPage && listed().length > 1) {
+    byId('filePath').append(span('others', ' ▾'));
+    byId('filePath').classList.add('switch');
+    byId('filePath').title = `${file.path}\nClick for the review's other docs`;
+  }
   const endingsChange = endings.every(Boolean) && endings[0] !== endings[1] && !isEndingsOnly
     ? [Object.assign(span('state mode', `${endings[0]} → ${endings[1]}`), { title: 'The line endings changed too: the diff compares lines, not how they end' })]
     : [];
-  byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, state.view), ...editedElsewhere(file, state.view), ...committed(file), ...counts(file[state.view]));
+  // A doc shown rendered on the doc page counts its changes, not the source's lines (the rendered view's).
+  const lineCounts = state.isDocPage && shown?.name === 'rendered' ? [] : counts(file[viewName]);
+  byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, viewName), ...editedElsewhere(file, viewName), ...committed(file), ...lineCounts);
   byId('fileActions').replaceChildren();
-  // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes.
-  for (const offer of offered) {
+  // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes, those
+  // of one choice among several as one control. The doc page keeps its one bar to those, and to the way
+  // back from the source: the switch, the whole file's Revise and its actions are behind its ⋯ (docMenu()).
+  for (const offer of state.isDocPage ? offered.filter(other => other !== shown) : offered) {
     const made = iconed(button(byId('fileActions'), offer.label, () => toggleView(offer), `quiet iconOnly${shown === offer ? ' chosen' : ''}`), offer.icon);
     made.setAttribute('aria-pressed', shown === offer);
     made.title = offer.title;
   }
-  for (const mode of shown?.modes?.(ctx, place) || []) {
-    button(byId('fileActions'), mode.label, mode.toggle, `quiet${mode.isOn ? ' chosen' : ''}`).title = mode.title;
+  const modes = shown?.modes?.(ctx, place) || [];
+  const modeHome = modes.length > 1 ? byId('fileActions').appendChild(span('modes', '')) : byId('fileActions');
+  for (const mode of modes) {
+    const made = button(modeHome, mode.label, mode.toggle, `quiet${mode.isOn ? ' chosen' : ''}`);
+    made.setAttribute('aria-pressed', mode.isOn);
+    made.title = mode.title;
   }
-  if (isShown) {
+  if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), 'Revise', revise).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
   }
-  for (const [action, label, kind] of fileActionsOf(view)) {
+  for (const [action, label, kind] of state.isDocPage ? [] : fileActionsOf(view)) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
     if (file.movedFrom) {
       made.title = { accept: 'Keep the move', reject: `Put the file back at ${file.movedFrom}`, unaccept: 'Make the move pending again' }[action];
@@ -777,20 +808,124 @@ async function show(key, place) {
   drawOmittedChanges();
 }
 
+// Whether the review is of docs alone, which the page lays out as a doc to read (the doc page): scoped to
+// its docs, or every file of the work it has is one the rendered view shows.
+function isDocReview(listing) {
+  const work = listing.files.filter(file => !file.isOther && !file.isGenerated);
+  return work.length > 0 && (Boolean(listing.docs) || work.every(file => renderedView.isFor(file)));
+}
+
+// Lays the page out as its review needs. A patch's: the header with its tabs, the list, and under them the
+// file's bar. A doc's (the doc page): one bar over the doc, the file's, with the review's own buttons moved
+// into it from the header, which goes with its tabs (a doc has two ends, and its changes' states show on
+// them); the list folded away till asked for.
+function layPage() {
+  const isDoc = state.isDocPage;
+  document.body.classList.toggle('docPage', isDoc);
+  document.body.classList.toggle('listHidden', isDoc);
+  byId('listButton').classList.toggle('iconOnly', isDoc);
+  if (isDoc) {
+    byId('fileBar').prepend(byId('listButton'));
+    byId('moreButton').before(byId('threadsButton'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+  } else {
+    byId('top').prepend(byId('listButton'));
+    byId('views').before(byId('threadsButton'));
+    byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+  }
+}
+
+// Opens what Copy offers of the open file (the server's /copy): its path on this machine, a doc's text as
+// Markdown or formatted, its links elsewhere. A doc's text is the one shown, the file before the review
+// where the doc shows that. A text the server makes is asked for as the menu opens, so that the copy on
+// its click need not wait.
+async function openCopy() {
+  const key = state.key;
+  let options = [];
+  try {
+    ({ options } = key ? await asked(`/copy/${key}`) : { options });
+  } catch (error) {
+    return toast(error.message);
+  }
+  if (!options.length) {
+    return toast('There is nothing of this file to copy.');
+  }
+  const side = state.shown?.shownSide?.() === 'orig' ? 'orig' : 'disk';
+  toggleMenu(byId('copyButton'), options.map(option => {
+    const got = option.get ? asked(`/copy/${key}?as=${option.get}&side=${side}`)
+      : Promise.resolve({ text: option.text, said: option.label[0].toLowerCase() + option.label.slice(1) });
+    got.catch(() => {});
+    return {
+      label: option.label,
+      note: option.note,
+      act: async () => {
+        try {
+          const { text, html, said } = await got;
+          const was = option.get && side === 'orig' ? ', as the doc was before' : '';
+          toast(await copied(text, html) ? `Copied ${said}${was}` : 'Copying failed: the page could not reach the clipboard');
+        } catch (error) {
+          toast(error.message);
+        }
+      },
+    };
+  }));
+}
+
+// The review's docs, for the doc page's bar to switch among: each with what waits of it.
+function docSwitch() {
+  const root = workRoot();
+  return listed().map(file => ({
+    label: shortened(file, root),
+    note: !file.pending ? 'reviewed' : file.pending.isBinary ? 'to review' : `+${file.pending.added} −${file.pending.removed} to review`,
+    isChosen: file.key === state.key,
+    act: () => queued(() => show(file.key)),
+  }));
+}
+
+// What the doc page's ⋯ offers: what a patch's page has in its file bar and its header, and the doc page
+// keeps out of its one bar. The source, the whole doc's Revise and its actions; all the docs' Accept; the
+// overview and History; and the way out of a scope.
+function docMenu() {
+  const file = state.files.find(candidate => candidate.key === state.key);
+  const items = state.offered.map(offer => ({
+    label: state.shown === offer ? 'Show the source' : `Show it ${offer.label.toLowerCase()}`,
+    note: 'v',
+    title: offer.title,
+    act: () => toggleView(offer),
+  }));
+  if (file && state.isText) {
+    items.push({
+      label: 'Revise the whole doc',
+      title: `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`,
+      act: () => state.shown.reviseFile(diffView.fileTarget()),
+    });
+  }
+  const words = { accept: 'Accept all of this doc', reject: 'Reject this doc’s changes', unaccept: 'Unaccept all of this doc' };
+  const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
+  const pending = state.files.filter(other => other.pending).length;
+  items.push(...(actions.length || pending > 1 ? [null] : []),
+    ...Object.keys(words).filter(action => actions.some(([offered]) => offered === action)).map(action => ({ label: words[action], act: () => act(action, null) })),
+    ...(pending > 1 ? [{ label: `Accept all the docs · ${pending}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
+    null,
+    { label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() },
+    { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
+  if (!byId('scopeButton').hidden) {
+    items.push(null, { label: 'Show all the files', note: byId('scopeButton').textContent.replace(' · show all', ''), title: byId('scopeButton').title, act: () => byId('scopeButton').click() });
+  }
+  return items;
+}
+
 // Under the file bar, where the file shows its text as accepted and has changes still pending: in
-// Accepted, whose newer text it is (but the rendered view's Old, the text as it was), and in the rendered
-// view's Old in Pending. Says they are not shown, with a way to them: Pending, or there New. Without it the
+// Accepted, whose newer text it is in the source (a rendered doc's ends are the file before the review and
+// as it is now, whatever the tab). Says they are not shown, with the way to them, Pending. Without it the
 // file reads as if it were so on disk, and an edit made after an accept, one a comment asked for, seems
 // not made.
 function drawOmittedChanges() {
   const omitted = byId('omittedChanges');
   const file = state.files.find(candidate => candidate.key === state.key);
-  const view = views[state.view];
-  const isAcceptedShown = (state.shown?.shownSide?.(view) ?? view.right) === 'base';
+  const isAcceptedShown = (state.shown?.shownSide?.() ?? views[state.view].right) === 'base';
   const pending = isAcceptedShown ? file?.pending : null;
-  const isAcceptedView = view.right === 'base';
   // Drawn anew only as it changes: a button drawn anew under a click loses it.
-  const drawing = JSON.stringify([state.key, isAcceptedView, pending]);
+  const drawing = JSON.stringify([state.key, pending]);
   if (drawing === omitted.dataset.drawn) {
     return;
   }
@@ -800,11 +935,8 @@ function drawOmittedChanges() {
     return omitted.replaceChildren();
   }
   const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
-  const [shower, label, title, go] = isAcceptedView
-    ? ['Accepted shows the file', 'Show pending', 'Show this file in Pending, which compares the text as accepted with the file as it is now', () => showView('pending')]
-    : ['Old shows the doc', 'Show New', 'Show the doc as it is now, nothing marked (New)', () => state.shown.showMode('new')];
-  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: ${shower} as accepted, not as it is now`));
-  button(omitted, label, go).title = title;
+  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: Accepted shows the file as accepted, not as it is now`));
+  button(omitted, 'Show pending', () => showView('pending')).title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
 }
 
 // Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they
@@ -873,7 +1005,7 @@ function toggleView(view) {
 
 function keepView(view, isOn) {
   state.chosen[isOn ? 'add' : 'delete'](view.name);
-  keepChoice(view, isOn, state.isDocs);
+  keepChoice(view, isOn, state.isDocPage);
 }
 
 // The editor gave up comparing the open file's texts: the file is shown counted instead, unless its
@@ -883,7 +1015,7 @@ function gaveUp() {
   if (!file || state.forcedDiffs.has(file.key)) {
     return;
   }
-  state.givenUpFiles.add(`${file.key} ${state.view} ${file.signature}`);
+  state.givenUpFiles.add(`${file.key} ${state.sourceView} ${file.signature}`);
   queued(() => show(file.key));
 }
 
@@ -909,7 +1041,7 @@ function whatOf(change) {
 // place, or the next one down, or into the next file. A file left with nothing more in the view opens the
 // next anyway.
 function act(action, change, isGoingOn = false) {
-  const view = views[state.view];
+  const [left, right] = actionSides[action];
   const { key, opened } = state;
   return queued(async () => {
     // Shown anew since it was asked for, after an earlier action say: the change's lines were read
@@ -919,7 +1051,7 @@ function act(action, change, isGoingOn = false) {
     }
     const name = nameOf(opened.path);
     try {
-      const expected = { left: opened.texts[view.left].sha, right: opened.texts[view.right].sha };
+      const expected = { left: opened.texts[left].sha, right: opened.texts[right].sha };
       const entry = await asked('/apply', { key, action, change, expected });
       toast(`${doneWords[action]} ${change ? `${whatOf(change)} in` : ''} ${name}`, 'Undo', () => flip(entry.id));
     } catch (error) {
@@ -1123,7 +1255,8 @@ async function showThread(thread) {
   }
   const shownView = state.view;
   const isShown = side => side === views[state.view].right && file[state.view];
-  if (!isShown(thread.side) && !isShown(thread.anchorSide)) {
+  // The doc page has one view of a file, which shows it as it is now.
+  if (!state.isDocPage && !isShown(thread.side) && !isShown(thread.anchorSide)) {
     // A thread on removed lines stands in the text they were removed from.
     const side = thread.side === 'orig' ? thread.anchorSide : thread.side;
     state.view = side === 'base' ? 'accepted' : diskView(file);
@@ -1208,8 +1341,8 @@ function takeKey(event) {
     if (state.offered.length) {
       toggleView(state.offered[0]);
     }
-  } else if (key === 'a' || key === ' ' || key === 'r' || key === 'd') {
-    // The view shown takes its keys: a and Space its current change's action, r a comment, d its mode.
+  } else if (key === 'a' || key === ' ' || key === 'r' || key === 'd' || key === 'b') {
+    // The view shown takes its keys: a and Space its current change's action, r a comment, d and b its modes.
     if (state.shown?.takeKey) {
       state.shown.takeKey(key, event);
     } else if (key === 'r') {
@@ -2277,6 +2410,10 @@ function hideTip() {
 // measured as they go, so they come back only when it is there.
 let wordsRoom = 0;
 function fitHeader() {
+  // The doc page has no header to fit.
+  if (state.isDocPage) {
+    return;
+  }
   const top = byId('top');
   const style = getComputedStyle(top);
   const needed = () => [...top.children]
@@ -2578,6 +2715,8 @@ async function main() {
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView,
+    // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
+    drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
@@ -2587,9 +2726,16 @@ async function main() {
   codeView = createCodeView(diffView, shell);
   renderedView = createRenderedView(shell);
   fileViews = [codeView, renderedView, imagesView, createNoteView(shell)];
-  state.chosen = keptChoices(fileViews, state.isDocs);
+  state.chosen = keptChoices(fileViews, state.isDocPage);
   state.isFlat = keptFlatChoice();
   byId('flatButton').addEventListener('click', () => showFlat(!state.isFlat));
+  byId('moreButton').addEventListener('click', () => toggleMenu(byId('moreButton'), docMenu()));
+  byId('copyButton').addEventListener('click', openCopy);
+  byId('filePath').addEventListener('click', () => {
+    if (byId('filePath').classList.contains('switch')) {
+      toggleMenu(byId('filePath'), docSwitch());
+    }
+  });
   byId('threadsButton').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);

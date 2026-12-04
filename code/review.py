@@ -2625,7 +2625,7 @@ def unchanged_text(top, path):
     return {'path': path, 'sha': sha(data), 'text': shown(data)}
 
 
-def rendered(path, left, right, images=(None, None)):
+def rendered(path, left, right, images=(None, None), between=None):
     """A Markdown file's two texts as the page's Rendered view shows them: rendered and diffed block by
     block (../base/rendered_diff.py), {html, changes, lines, unrendered}. Their
     relative images are each text's own (images: a reader of each, side_image()), else the work tree's.
@@ -2635,22 +2635,169 @@ def rendered(path, left, right, images=(None, None)):
     as the page's actions name them (spliced()): what accepting it accepts. unrendered: the source's
     changes no rendered change takes (a paragraph wrapped anew, a comment, a link's reference), whole.
     blocks: each block of the right text, for the page to stand a thread on its lines at: [first, last,
-    its words, whether it shows unchanged in the doc], or None where pandoc places it nowhere. All three
-    are None where the blocks cannot be placed in the source."""
+    its words, whether it shows unchanged in the doc, its first line in the left text where it does], or
+    None where pandoc places it nowhere. All three are None where the blocks cannot be placed in the
+    source.
+
+    between: the accepted text, where the two are the file before the review and as it is now. Each
+    change then has how far its review is (reviewed_parts()): its state, and what Accept and Unaccept
+    take; and unrendered is what is still pending of the changes that do not render."""
     if not path.lower().endswith(rendered_endings):
         raise Refusal(400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.')
     if left is None or right is None:
         raise Refusal(422, 'The file is not text.')
     diff = shared('rendered_diff')
     try:
-        raws = [diff.render(text.encode()) if text else '' for text in (left, right)]
+        raws = [rendered_page(diff, text) for text in (left, right)]
         page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), read or work_tree_image)
                                                   for raw, read in zip(raws, images)), 'r')
-        return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces, page)}
+        return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces, page, between=between)}
     except FileNotFoundError:
         raise Refusal(500, 'pandoc is not installed: brew install pandoc')
     except SystemExit as e:
         raise Refusal(500, str(e))
+
+
+# A doc shown again, after an accept say, has two of its three texts as they were: their renders, and
+# where pandoc places their blocks, are kept by the text, and by the module that made them, which the
+# server loads anew when its file changes.
+@functools.lru_cache(maxsize=24)
+def rendered_page(diff, text):
+    """A Markdown text as pandoc renders it (rendered_diff's render()); nothing of no text."""
+    return diff.render(text.encode()) if text else ''
+
+
+@functools.lru_cache(maxsize=24)
+def placed_blocks(diff, text):
+    """block_lines() of a Markdown text and its render, kept: its callers only read them."""
+    return block_lines(diff, text, rendered_page(diff, text))
+
+
+# A git remote's host by a word of its name: what it is called, and its address of a file at a ref of a
+# repository. GitHub, GitLab and Bitbucket each address a file their own way; another host's is not guessed.
+remote_hosts = (('github', 'GitHub', '{}/blob/{}/{}'), ('gitlab', 'GitLab', '{}/-/blob/{}/{}'), ('bitbucket', 'Bitbucket', '{}/src/{}/{}'))
+# A remote's URL, over ssh (git@host:owner/repo.git, ssh://git@host:22/owner/repo) or https: its host and
+# the repository's path there.
+remote_url = re.compile(r'(?:\w+://)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?/?$')
+# In Markdown, a fenced block or a code span, which hold no links; or a link's target, inline
+# ([words](target), found by the bracket that closes its words) or in a reference's definition
+# ([name]: target; a footnote's, [^name]:, is none).
+markdown_link = re.compile(r'^ {0,3}(?P<fence>```+|~~~+).*?^ {0,3}(?P=fence)[^\n]*$|`+[^`\n]*`+|'
+                           r'(?P<lead>\]\(\s*<?|^ {0,3}\[[^\]\n^][^\]\n]*\]:[ \t]*<?)(?P<to>[^\s<>()]+)', re.M | re.S)
+
+
+def copy_options(path, extra):
+    """What the page's Copy offers of a file, in its order: [{id, label, note, text}], the text to copy;
+    or, with get in its place, what to ask copied_text() for. Its path on this machine, where the review's
+    files are on disk; a Markdown doc's text, plain and formatted; and its addresses elsewhere
+    (addresses()). extra: what the review's kind says of it (its Source's listing_extra())."""
+    options = []
+    if extra.get('hasTree') is not False and os.path.exists(path):
+        options.append({'id': 'path', 'label': 'Path', 'note': path.replace(str(home), '~', 1), 'text': path})
+    if path.lower().endswith(rendered_endings):
+        options += [{'id': 'md', 'label': 'Markdown', 'note': 'its links to other docs pointing where those are published', 'get': 'md'},
+                    {'id': 'rich', 'label': 'Formatted text', 'note': 'for mail, chat, a Google Doc', 'get': 'rich'}]
+    return options + addresses(path, extra, {})
+
+
+def addresses(path, extra, memo):
+    """Where readers elsewhere find a file: [{id, label, note, text, place, hasAnchors}], text the address,
+    place what it is called, hasAnchors whether a Markdown doc's own anchors hold there. A PR's file in
+    the PR (extra's pr); else the file on its repository's remote, where the remote has it (published()),
+    its note saying when the file there reads otherwise than this one; and its Google Doc, where gdocsync
+    keeps one (~/.gdocsync/<repository>/map.json). All read off the clone, nothing asked of the network.
+    memo: what is known of each repository, for one answer."""
+    repo = repository_top(existing_folder(path))
+    if not repo:
+        return []
+    name = os.path.relpath(path, repo)
+    found = []
+    if extra.get('pr'):
+        slug, number = extra['pr'].split('#')
+        found.append({'id': 'pr', 'label': 'Link in the PR', 'place': 'the PR', 'hasAnchors': False, 'note': extra['pr'],
+                      'text': f"{shared('github').files_url(slug, number)}#diff-{hashlib.sha256(name.encode()).hexdigest()}"})
+    elif extra.get('hasTree') is not False:
+        if repo not in memo:
+            memo[repo] = published(repo)
+        if memo[repo] and git(repo, 'ls-tree', memo[repo][3], '--', name):
+            place, base, shape, ref, at = memo[repo]
+            is_other = git(repo, 'diff', '--quiet', ref, '--', name) is None
+            found.append({'id': 'remote', 'label': f'Link on {place}', 'place': place, 'hasAnchors': True,
+                          'note': ' · '.join([urllib.parse.urlsplit(base).path[1:], at, *(['differs from this copy'] if is_other else [])]),
+                          'text': shape.format(base, urllib.parse.quote(at), urllib.parse.quote(name))})
+    # gdocsync's export of a repository <name> is <name>-google: its docs' Google Docs are that one's.
+    docs = read_json(home / '.gdocsync' / os.path.basename(repo).removesuffix('-google') / 'map.json', {})
+    if isinstance(docs, dict) and isinstance(docs.get(name), str):
+        found.append({'id': 'gdoc', 'label': 'Link to its Google Doc', 'place': 'Google Docs', 'hasAnchors': False,
+                      'note': 'the doc gdocsync keeps of it', 'text': f'https://docs.google.com/document/d/{docs[name]}/edit'})
+    return found
+
+
+def published(repo):
+    """Where the remote has a work tree's files: (the host's name, the repository's address there, its
+    address of a file, the clone's ref that holds what the remote has, that ref as an address names it):
+    the branch's upstream, or else the default branch of origin, or of the only remote. None with no
+    remote, or on a host whose addresses are not known."""
+    said = lambda *args: (git(repo, *args) or b'').decode().rstrip('\n')
+    remotes = said('remote').split()
+    branch = said('symbolic-ref', '--quiet', 'HEAD')
+    upstream = said('for-each-ref', '--format=%(upstream:remotename)\t%(upstream:remoteref)\t%(upstream)', branch) if branch else ''
+    remote, at, ref = (upstream.split('\t') + ['', ''])[:3]
+    at = at.removeprefix('refs/heads/')
+    if remote not in remotes:
+        remote = 'origin' if 'origin' in remotes else remotes[0] if len(remotes) == 1 else None
+        refs = (said('rev-parse', '--verify', '--quiet', '--symbolic-full-name', f'refs/remotes/{remote}/{each}')
+                for each in ('HEAD', 'main', 'master'))
+        ref = remote and next(filter(None, refs), None)
+        at = (ref or '').removeprefix(f'refs/remotes/{remote}/')
+    found = remote_url.match(said('remote', 'get-url', remote)) if remote and ref else None
+    # A host is a name with a dot: an ssh alias or a path says nothing of where the repository is.
+    host = found and '.' in found.group(1) and next((each for each in remote_hosts if each[0] in found.group(1).lower()), None)
+    return (host[1], f'https://{found.group(1)}/{found.group(2)}', host[2], ref, at) if host else None
+
+
+def copied_text(path, text, extra, is_rich, images=None):
+    """A Markdown doc's text for the clipboard: {text, said}, and with is_rich also html, the text rendered,
+    for a paste that keeps the formatting, its images embedded (images, a reader of them as rendered()
+    takes one). Its relative links to the repository's other files point where readers elsewhere find
+    those: the file on the remote, or else its Google Doc, with the link's anchor where the place has the
+    Markdown's (addresses(); not a PR's, which has the PR's files alone). A link to a file with no address
+    stays as it is, and so does an image. said: what to say was copied, with where its links went and how
+    many stayed relative."""
+    if not path.lower().endswith(rendered_endings) or text is None:
+        raise Refusal(400, 'Only a Markdown file is copied as text.')
+    went, stayed, known, memo = {}, [], {}, {}
+    folder = os.path.dirname(path)
+
+    def pointed(m):
+        to = m.group('to')
+        if to is None or re.match(r'[A-Za-z][A-Za-z0-9+.-]*:|/|#', to):
+            return m.group(0)
+        name, _, anchor = to.partition('#')
+        target = os.path.normpath(os.path.join(folder, urllib.parse.unquote(name.partition('?')[0])))
+        if (mimetypes.guess_type(target)[0] or '').startswith('image/'):
+            return m.group(0)
+        if target not in known:
+            known[target] = next((each for each in addresses(target, extra, memo) if each['id'] != 'pr'), None)
+        there = known[target]
+        if not there:
+            stayed.append(to)
+            return m.group(0)
+        went[there['place']] = went.get(there['place'], 0) + 1
+        return m.group('lead') + there['text'] + (f'#{anchor}' if anchor and there['hasAnchors'] else '')
+    copied = markdown_link.sub(pointed, text)
+    links = [f'{count} link{"s" if count > 1 else ""} → {place}' for place, count in went.items()]
+    links += [f'{len(stayed)} left relative'] if stayed else []
+    got = {'text': copied, 'said': ' · '.join(['formatted text' if is_rich else 'Markdown', *links])}
+    if is_rich:
+        diff = shared('rendered_diff')
+        try:
+            got['html'] = '<meta charset="utf-8">' + diff.embed_images(diff.render(copied.encode()), folder, images or work_tree_image)
+        except FileNotFoundError:
+            raise Refusal(500, 'pandoc is not installed: brew install pandoc')
+        except SystemExit as e:
+            raise Refusal(500, str(e))
+    return got
 
 
 def work_tree_image(place):
@@ -2696,7 +2843,7 @@ def spec_index(path, top, commits=None):
         folder = os.path.dirname(folder)
 
 
-def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, None)):
+def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, None), between=None):
     """An .html file of a ReSpec spec (index, its entry file) as the page's Rendered view shows it: the
     whole spec, as the view's two texts (sides) have its sources, rendered by the page and diffed as
     rendered() diffs Markdown, its blocks placed in the file's source by the marks they come with
@@ -2706,7 +2853,8 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
 
     A change of the spec's other files names that file (elsewhere), where it is accepted. The source's
     changes no rendered change takes are counted (unrenderedCount) and not offered: whether taking them
-    leaves the spec rendering as it does would take another render."""
+    leaves the spec rendering as it does would take another render. between, the file's accepted text,
+    as rendered() takes it."""
     if texts[0] is None or texts[1] is None:
         raise Refusal(422, 'The file is not text.')
     got = [kept / 'rendered' / f'{name}.html' for name in sources]
@@ -2721,7 +2869,7 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
     page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(index), read or work_tree_image)
                                               for raw, read in zip(raws, images)), 'r')
     blocks, elsewhere = zip(*(spec_block_lines(diff, respec, marked, os.path.relpath(path, top), top) for marked in pages))
-    return {'html': page, 'changes': changes, **placed_in_source(diff, texts, raws, pieces, page, blocks, elsewhere)}
+    return {'html': page, 'changes': changes, **placed_in_source(diff, texts, raws, pieces, page, blocks, elsewhere, between)}
 
 
 def spec_block_lines(diff, respec, page, name, top):
@@ -2739,14 +2887,16 @@ def spec_block_lines(diff, respec, page, name, top):
     return (lines, others) if any(lines) or any(others) else (None, None)
 
 
-def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=None):
+def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=None, between=None):
     """Where the rendered changes of block_diff()'s pieces lie in the two source texts (raws, their
     renders; page, the diff shown), the source's changes none of them takes, and where the right text's
     blocks lie: rendered()'s lines, unrendered and blocks. blocks: each text's blocks' lines as
     block_lines() finds them; for a spec, as spec_block_lines() does, with elsewhere, the other file each
-    block comes from, and rendered_spec()'s elsewhere and unrenderedCount."""
+    block comes from, and rendered_spec()'s elsewhere and unrenderedCount. between: the accepted text,
+    which gives each change its state (reviewed_parts())."""
+    is_spec = blocks is not None
     if blocks is None:
-        blocks = [block_lines(diff, text, raw) for text, raw in zip(texts, raws)]
+        blocks = [placed_blocks(diff, text) for text in texts]
     # Each piece is of an old block, a new block or both, in both texts' order.
     sides, counted = [], [0, 0]
     for _, _, parts in pieces:
@@ -2766,36 +2916,123 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
                     spans[n].append(blocks[n][places[n]])
                 elif places[n] is not None and elsewhere and elsewhere[n][places[n]]:
                     others.setdefault(key, elsewhere[n][places[n]])
-    lines = {}
+    lines, beside = {}, set()
     for key, (olds, news) in found.items():
         left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
         right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
-        parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right, split))]
+        parts = parts_taken(ops, left, right, split, False)
         # One on lines of the source that did not change, a paragraph split by a blank line or two joined,
         # comes of the change beside them.
         if not parts:
-            parts = [(at, op[1:]) for at, op in enumerate(ops) if is_beside(op, (left, right), split)]
+            parts = parts_taken(ops, left, right, split, True)
+            beside.add(key)
         taken.update(at for at, _ in parts)
         lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts]}
         # A change of a spec's other file alone is accepted there.
         if not olds and not news and key in others:
             lines[key]['elsewhere'] = others[key]
     unrendered = [span_of(op[1:]) for at, op in enumerate(ops) if at not in taken]
+    older = raws[0]
+    if between is not None:
+        # A spec's accepted text has no render of its own to place its blocks by.
+        between_blocks = None if is_spec else placed_blocks(diff, between)
+        unrendered = reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrendered)
+        older = older if is_spec or between == texts[0] else rendered_page(diff, between)
     # Offered only while taking them leaves the doc rendering as it does: half of a paragraph wrapped anew
     # can be in a change of the source a rendered change takes, and its other half is not, till that one is.
-    if elsewhere is None and unrendered and diff.block_diff(raws[0], diff.render(spliced(texts[0].encode(), texts[1].encode(), unrendered, False)), 'u')[1]:
+    # But with every change the doc shows accepted, they are all that is left, and taking them makes the
+    # accepted text the file's: offered whatever they render, or nothing in the doc would accept them (an
+    # accepted change the file no longer has, say).
+    accepted_text = texts[0] if between is None else between
+    is_all_left = between is not None and not any(placed['state'] == 'pending' for placed in lines.values())
+    if (elsewhere is None and unrendered and not is_all_left
+            and diff.block_diff(older, diff.render(spliced(accepted_text.encode(), texts[1].encode(), unrendered, False)), 'u')[1]):
         unrendered = []
     # A block shows unchanged where no change of it is marked in the doc: a link's target alone changed
     # is none.
-    marked, still = set(re.findall(r'data-k="(\w+)"', page)), [False] * len(blocks[1])
+    marked, still, was = set(re.findall(r'data-k="(\w+)"', page)), [False] * len(blocks[1]), [None] * len(blocks[1])
     for places, (_, _, parts) in zip(sides, pieces):
         if places[1] is not None:
             still[places[1]] = not any(key in marked for key, _, _ in parts)
-    shown = [[*place, block_words(diff, block), still[n]] if place else None
+            was[places[1]] = blocks[0][places[0]] if places[0] is not None else None
+    shown = [[*place, block_words(diff, block), still[n], was[n][0] if still[n] and was[n] else None] if place else None
              for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]
     if elsewhere is not None:
         return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown}
     return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
+
+
+def parts_taken(ops, left, right, texts, is_beside_taken):
+    """The parts of the source's changes (ops) a rendered change takes, its lines left and right as
+    part_taken() has them: [(the change's place among ops, the part)]. is_beside_taken: the changes
+    beside its lines instead, whole (is_beside()), for one on lines of the source that did not change."""
+    if is_beside_taken:
+        return [(at, op[1:]) for at, op in enumerate(ops) if is_beside(op, (left, right), texts)]
+    return [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right, texts))]
+
+
+def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrendered):
+    """How far the review of each rendered change is (lines, placed_in_source()'s, each given its share
+    here), of a doc shown as it was before the review and as it is now (texts): the accepted text
+    (between) lies between the two, and a change is pending while that text differs from the file on the
+    change's lines, else accepted.
+
+    accept: the parts it takes of the changes from the accepted text to the file, as the page's Accept
+    names them (spliced()); unaccept: of the changes from the text before to the accepted one, as
+    Unaccept does; state: 'pending' with anything to accept, else 'accepted', None where it takes none.
+    beside: the changes placed by the changes beside their lines (parts_taken()); blocks, between_blocks:
+    each text's blocks' lines, or None. Returns what is pending and no rendered change takes: unrendered
+    as it is still to accept."""
+    if between in texts:
+        # Nothing accepted yet, or all of it: each change's own spans are what it accepts, or unaccepts.
+        is_pending = between == texts[0] != texts[1]
+        for placed in lines.values():
+            mine = placed['spans'] if not placed.get('elsewhere') else []
+            placed.update(accept=mine if is_pending else [], unaccept=[] if is_pending else mine,
+                          state=None if not mine else 'pending' if is_pending else 'accepted')
+        return unrendered if is_pending else []
+    before, accepted, now = (text.split('\n') for text in (texts[0], between, texts[1]))
+    opcodes = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    done, todo = opcodes(before, accepted), opcodes(accepted, now)
+    changes = lambda ops: [op for op in ops if op[0] != 'equal']
+    done_ops = slid(changes(done), [before, accepted], [blocks[0], between_blocks or []])
+    todo_ops = slid(changes(todo), [accepted, now], [between_blocks or [], blocks[1]])
+    taken = set()
+    for key, placed in lines.items():
+        if placed.get('elsewhere'):
+            placed.update(accept=[], unaccept=[], state=None)
+            continue
+        # The change's lines in the accepted text: its old ones carried forward, its new ones back.
+        left, right = carried(placed['left'], done), carried(placed['right'], todo, True)
+        accept = parts_taken(todo_ops, left, placed['right'], [accepted, now], key in beside)
+        unaccept = parts_taken(done_ops, placed['left'], right, [before, accepted], key in beside)
+        taken.update(at for at, _ in accept)
+        placed.update(accept=[span_of(part) for _, part in accept], unaccept=[span_of(part) for _, part in unaccept],
+                      state='pending' if accept else 'accepted' if unaccept else None)
+    return [span_of(op[1:]) for at, op in enumerate(todo_ops) if at not in taken]
+
+
+def carried(lines, ops, is_back=False):
+    """Where lines [first, last] (from 1) of one text lie in another, by difflib's opcodes between the
+    two (ops, the equal stretches among them; is_back: from the newer text to the older): [first, last],
+    or None where none of them is there. Lines in a change go with the lines at their places on its
+    other side, as part_taken() pairs them."""
+    if not lines:
+        return None
+    start, end = lines[0] - 1, lines[1]
+    found = []
+    for tag, a0, a1, b0, b1 in ops:
+        if is_back:
+            a0, a1, b0, b1 = b0, b1, a0, a1
+        low, high = max(start, a0), min(end, a1)
+        if low >= high:
+            continue
+        if tag == 'equal':
+            found.append((b0 + low - a0, b0 + high - a0))
+        else:
+            found.append((min(b0 + low - a0, b1), b1 if high == a1 else min(b0 + high - a0, b1)))
+    first, last = min((a for a, _ in found), default=0), max((b for _, b in found), default=0)
+    return [first + 1, last] if last > first else None
 
 
 def block_words(diff, block):
@@ -2868,7 +3105,9 @@ def part_taken(op, left, right, texts):
     render in (a removed paragraph's lines and the next one's, rewrapped, can be one change of the
     source). Of a change that only adds lines or only takes lines away, the blank lines beside the
     part taken go with it (texts, each split into its lines): they render nothing, and left behind
-    they would be a change no rendered one takes."""
+    they would be a change no rendered one takes. So do they of blocks added alone (no left) in a change
+    that also replaces lines, and no old line goes with those: the lines replaced are another block's, a
+    paragraph wrapped anew beside the added one, and taken they would leave the older text without it."""
     _, a0, a1, b0, b1 = op
     if right:
         start, end = right[0] - 1, right[1]
@@ -2876,6 +3115,8 @@ def part_taken(op, left, right, texts):
             first, last = max(b0, start), min(b1, end)
             if a0 == a1:
                 first, last = with_blanks(texts[1], first, last, b0, b1)
+            elif not left:
+                return added_alone(texts[1], op, first, last)
             return min(a0 + first - b0, a1), a1 if last == b1 else min(a0 + last - b0, a1), first, last
         if b1 == b0 and start < b0 < end:
             return a0, a1, b0, b1
@@ -2883,8 +3124,32 @@ def part_taken(op, left, right, texts):
         first, last = max(a0, left[0] - 1), min(a1, left[1])
         if b0 == b1:
             first, last = with_blanks(texts[0], first, last, a0, a1)
+        elif not right:
+            # Blocks removed alone stand before the lines put in their change's place, another block's: the
+            # blank lines after them go with them, one right outside the change if need be, but the text's
+            # last, so that put back (Unaccept) they do not run into those.
+            while last < min(a1 + 1, len(texts[0]) - 1) and not texts[0][last].strip():
+                last += 1
         return first, last, b0, b0
     return None
+
+
+def added_alone(lines, op, first, last):
+    """The part blocks added alone take of a change of the source that also replaces lines (op; their
+    new lines first..last, as part_taken() counts them, lines the new text's): those lines and no old
+    one, put after the lines replaced where they end the change, else before the ones at their place. The
+    blank lines that part them from those go with them: after the lines replaced, the ones before them,
+    one of them right outside the change if need be (the line there is in no change); else the ones
+    after them, within the change."""
+    _, a0, a1, b0, b1 = op
+    if last == b1:
+        while first > max(b0 - 1, 0) and not lines[first - 1].strip():
+            first -= 1
+        return a1, a1, first, last
+    while last < b1 and not lines[last].strip():
+        last += 1
+    at = min(a0 + first - b0, a1)
+    return at, at, first, last
 
 
 def with_blanks(lines, first, last, start, end):
@@ -3128,14 +3393,30 @@ def get(h, path):
             review = Review(found.group(1))
             opened = review.opened(found.group(2))
             texts = [opened['texts'][name]['text'] for name in named]
+            # The doc before the review against the file now: the accepted text says how far each change is.
+            between = opened['texts']['base']['text'] if named == ['orig', 'disk'] else None
             top = review.top()
             index = spec_index(opened['path'], top, review.spec_commits())
             sources = [review.spec_sources(index, name) for name in named] if index else None
         # Each text's images as it has them, read without the lock as the renders are: written whole.
         images = [side_image(review, name) for name in named]
         if index:
-            return send_json(h, rendered_spec(review.folder, opened['path'], texts, top, index, sources, named, images))
-        return send_json(h, rendered(opened['path'], *texts, images))
+            return send_json(h, rendered_spec(review.folder, opened['path'], texts, top, index, sources, named, images, between))
+        return send_json(h, rendered(opened['path'], *texts, images, between))
+    found = re.fullmatch(r'/api/([\w-]+)/copy/([0-9a-f]{16})', path)
+    if found:
+        # What Copy offers of the file; or, asked as=md or as=rich, its text as one of its sides has it.
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
+        kind, side = (query.get('as') or [None])[0], (query.get('side') or ['disk'])[0]
+        if kind not in (None, 'md', 'rich') or side not in sides:
+            raise Refusal(400, 'No such copy.')
+        with kept_lock(h):
+            review = Review(found.group(1))
+            opened = review.opened(found.group(2))
+            extra = review.source.listing_extra()
+        if not kind:
+            return send_json(h, {'options': copy_options(opened['path'], extra)})
+        return send_json(h, copied_text(opened['path'], opened['texts'][side]['text'], extra, kind == 'rich', side_image(review, side)))
     found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk)/(.+)', path)
     if found:
         return send_source(h, *found.groups())

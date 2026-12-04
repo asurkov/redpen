@@ -35,6 +35,17 @@ tree; a git review (below) shows a work tree's every change, whoever made it.
 that has it (the path from the repository's top, or absolute; `:<line>` and a range's `-<line>` may be
 left out); a file of the tree with no change opens as it is.
 
+**A review of docs.** A review of docs alone (`--docs`, or any whose work files are all Markdown or a
+spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. **Before**, **Diff** and
+**After** show the doc as it was before the review, with its changes marked, or as it is now; in Diff a
+change to review is in colour and an accepted one reads as the doc does now, a bar in the margin, a
+click on it showing its diff again. Under the current change stand **Accept**, **Revise** and **Copy
+source**; the bar counts what waits ("2 of 6 to review · 4 accepted"), its doc's name lists the other
+docs, and **⋯** has the source (`v`), the whole doc's actions, Overview and History. **Copy** there (and
+in any file's bar) copies the file's path, a doc as Markdown or formatted text with its links pointing at
+the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
+alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
+
 **Comments.** The comments the user sends from the page reach you with their next message: the
 `UserPromptSubmit` hook adds them. When the user asks you to wait for their comments, run
 
@@ -96,7 +107,7 @@ for a whole change, such as a CL made over several sessions. `REPO` is a folder 
 thread that ran the command last, the same ways.
 
 `--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
-files alone, opened rendered: for a review of a repo's docs. The scope stays with the review through the
+files alone, on the doc page: for a review of a repo's docs. The scope stays with the review through the
 next `--git` till `--scope` with no paths. Its **Commit** offers the files whose changes the user accepted
 all of, whoever made them, with a message the redpen plugin drafts by a fork of the session that ran it:
 never commit for them there. A review against `HEAD` follows it: after a commit what it took leaves the

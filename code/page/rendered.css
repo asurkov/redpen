@@ -169,6 +169,115 @@ dd.blk {
   margin-top: 0;
 }
 
+/* A change accepted reads as the doc does now (settled): what it removed out of sight, what it added
+   unmarked, a rewritten block's old text gone. The block it is in has a bar in the margin, neutral, where a
+   change to review has its colours: a click on the block shows the change again. */
+del.settled,
+.blk.settled > .was {
+  display: none;
+}
+
+ins.settled {
+  background: none;
+  box-shadow: none;
+}
+
+ins.settled img {
+  outline: none;
+}
+
+.reviewed {
+  box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--dim);
+}
+
+li.reviewed,
+td.reviewed,
+th.reviewed {
+  box-shadow: inset 3px 0 var(--dim);
+}
+
+.blk.reviewed {
+  border-color: var(--dim);
+  box-shadow: none;
+}
+
+/* Blocks removed alone, accepted: a tick in the margin where they were. */
+.blk.settled[data-kind=del] {
+  height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  position: relative;
+}
+
+.blk.settled[data-kind=del]::before {
+  content: '▸';
+  position: absolute;
+  top: -1.1em;
+  left: -4px;
+  color: var(--dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* The current change's buttons, or the current block's, under the block it is in (placeChip() in
+   rendered.js): the page's own words, not the doc's. */
+.chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 12px;
+  list-style: none;
+  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+.chip button {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.chip button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chip button.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ground);
+}
+
+.chip button.goOn {
+  margin-left: -4px;
+  padding: 0 5px;
+}
+
+.chip button[data-key]::after {
+  content: ' ' attr(data-key);
+  opacity: 0.55;
+}
+
+/* Not .note, a ReSpec spec's own, boxed. */
+.chip .said {
+  color: var(--dim);
+  font-size: 11px;
+}
+
 /* A change with a thread, in the colour a commented line has in the source; its thread shows under
    the doc while it is the current one. */
 .threaded {

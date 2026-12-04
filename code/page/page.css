@@ -1630,3 +1630,136 @@ button.commitFile.out:hover:not(:disabled) {
 .thread .said .suggested pre.added {
   background: var(--added-wash);
 }
+
+/* A view's modes of one choice among several (the rendered doc's Before, Diff, After): one control. */
+.modes {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.modes button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--dim);
+}
+
+/* A menu under a button (toggleMenu() in ui.js): the doc page's ⋯ and its docs, what Copy offers. */
+.menu {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  max-width: min(460px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--ground);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+}
+
+.menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.menu button.chosen {
+  background: var(--chosen);
+}
+
+.menu .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu .note {
+  flex: none;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The doc page: a review of docs alone, laid out as a doc to read (layPage() in page.js). One bar over the
+   doc, the file's, with the review's own buttons in it; no header, and with it no tabs: a doc has two
+   ends, and its changes' states show on them. */
+body.docPage #top,
+body:not(.docPage) #docCounts,
+body:not(.docPage) #reviewButtons {
+  display: none;
+}
+
+body.docPage #fileBar {
+  background: var(--panel);
+}
+
+#reviewButtons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+#docCounts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#docCounts button {
+  padding: 1px 6px;
+}
+
+#docCounts button.chosen {
+  background: var(--chosen);
+  color: var(--ink);
+}
+
+/* With the focus outside the page, the keys do nothing: the doc page's bar says so, as the current
+   change's bar does elsewhere. */
+body.unfocused.docPage #docCounts::after {
+  content: '· Click the page to use the keys';
+  margin-left: 6px;
+  font-size: 11px;
+}
+
+/* The open doc's name, a way to the review's other docs. */
+#filePath.switch {
+  cursor: pointer;
+}
+
+#filePath .others {
+  flex: none;
+  color: var(--dim);
+}
+
+/* The line over a rendered doc, where the bar has the counts: there while it has more to say. */
+#renderedBar[hidden] {
+  display: none;
+}
+
+/* The doc page's bar says it already. */
+body.unfocused.docPage #renderedBar::after {
+  content: none;
+}

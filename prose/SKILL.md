@@ -11,6 +11,13 @@ and runs `~/.claude/skills/redpen/code/review.py`. From the page on, redpen's sk
 (`~/.claude/skills/redpen/SKILL.md`): opening the URL, `review.py --wait` kept running for the comments
 made on it, `--answer` under each.
 
+The page lays such a review out as a doc to read (the doc page): one bar over the doc, with **Before**,
+**Diff** and **After** (the doc as it was, with its changes marked, as it is now), how many changes wait
+and how many are accepted, and **Copy** (the doc's path, its Markdown or formatted text, its link on
+GitHub or to its Google Doc). An accepted change reads as the doc does now, a bar in the margin; the
+current change has **Accept**, **Revise** and **Copy source** under it. With several docs the bar's
+name lists them.
+
 ## Arguments
 
 Read them from the invocation, in any order:
@@ -49,8 +56,9 @@ open the address as redpen's skill says, and tell the user the files and change 
 ## Proposing wording with it
 
 When proposing edits to docs, apply them to the real files (uncommitted), open the work tree's review,
-and let the user review the rendered page; Reject there takes an edit back. Never commit or stage as part
-of this skill.
+and let the user review the rendered page; Revise under a change asks for another wording, and "Reject
+this doc's changes", behind the bar's ⋯, takes the edits back. Never commit or stage as part of this
+skill.
 
 ## Older reviews
 

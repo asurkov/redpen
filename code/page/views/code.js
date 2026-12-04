@@ -21,7 +21,7 @@ export function createCodeView(diffView, shell) {
         threads: state.threads.filter(thread => thread.key === ctx.key),
         // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any.
         place: place && typeof place === 'object' ? place.line : place,
-        isDiffHidden: state.view === 'all' && !state.isAllDiffShown,
+        isDiffHidden: state.sourceView === 'all' && !state.isAllDiffShown,
       });
     },
     hide() {},
@@ -44,7 +44,7 @@ export function createCodeView(diffView, shell) {
           diffView.actByKey('a', key === ' ');
         }
       } else if (key === 'd') {
-        if (state.view === 'all' && state.key && state.isText) {
+        if (state.sourceView === 'all' && state.key && state.isText) {
           shell.toggleAllDiff();
         }
       } else if (key === 'r') {

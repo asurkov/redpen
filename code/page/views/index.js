@@ -13,8 +13,8 @@
 // view's changes reach the page as source spans, its comments as lines of a side with their quote: it
 // calls the page's act() and comment endpoints with them (shell).
 //
-// A choice is kept per view and per kind of review: one scoped to docs (review.py --docs) keeps its own,
-// on until turned off there where the view says so (isDefaultIn).
+// A choice is kept per view and per kind of page: the doc page, a review of docs alone, keeps its own, on
+// until turned off there where the view says so (isDefaultIn).
 
 export function pickView(views, ctx, chosen) {
   const applying = views.filter(view => view.rank(ctx) > 0);
@@ -24,7 +24,7 @@ export function pickView(views, ctx, chosen) {
   return { shown, offered };
 }
 
-// The views chosen, by name, as kept for this kind of review (isDocs: scoped to docs).
+// The views chosen, by name, as kept for this kind of page (isDocs: the doc page).
 export function keptChoices(views, isDocs) {
   return new Set(views.filter(view => view.isChoice && keptChoice(view, isDocs)).map(view => view.name));
 }
