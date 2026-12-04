@@ -57,11 +57,13 @@
     <div id="fileBar" hidden>
       <span id="filePath"></span>
       <span id="fileCounts"></span>
-      <span class="spring"></span>
-      <span id="fileActions"></span>
-      <!-- Last, so they stand in one place whatever the view's actions are. -->
-      <button id="previousChange" class="quiet" title="Previous change (p)">↑</button>
-      <button id="nextChange" class="quiet" title="Next change (n)">↓</button>
+      <!-- One group, at the right end of the bar, or of its second row where the bar is narrow. -->
+      <span id="fileButtons">
+        <span id="fileActions"></span>
+        <!-- Last, so they stand in one place whatever the view's actions are. -->
+        <button id="previousChange" class="quiet" title="Previous change (p)">↑</button>
+        <button id="nextChange" class="quiet" title="Next change (n)">↓</button>
+      </span>
     </div>
     <div id="editor"></div>
     <div id="images" hidden></div>

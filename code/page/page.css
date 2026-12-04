@@ -438,12 +438,22 @@ body.listHidden #splitter {
   flex-direction: column;
 }
 
+/* One row; where it is narrow (see the @container fileBar below), two. */
 #fileBar {
+  container: fileBar / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#fileButtons {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--line);
+  margin-left: auto;
 }
 
 #fileBar[hidden],
@@ -455,14 +465,70 @@ body.listHidden #splitter {
   display: none;
 }
 
+/* The file bar's path, where the bar is short, gives up its parts one after the other (pathParts() in
+   page.js): first its folder, cut from its start so its nearest folders stay; then where a moved file
+   was, so too; last its name, cut in its middle, its end kept whole. A part shrinks only once the one
+   before it is gone, as each next one is held to the room there is (max-width) and does not shrink. */
 #filePath {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+}
+
+#filePath .folder,
+#filePath .from,
+#filePath .head {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+#filePath .folder,
+#filePath .from {
   direction: rtl;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+}
+
+#filePath .named,
+#filePath .name {
+  display: flex;
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* A move's arrow stays beside the name, its old place in the tooltip where the bar has no room for it. */
+#filePath .moved .name {
+  max-width: calc(100% - 3ch);
+}
+
+#filePath .arrow {
+  flex: none;
+  white-space: pre;
+  color: var(--dim);
+}
+
+#filePath .from {
+  color: var(--dim);
+}
+
+/* A bar too narrow to give the path 28 characters beside the buttons gives it a row of its own, and puts
+   the counts under it, left, as the buttons are right: two rows, whatever the file, so the editor below
+   does not move from one file to the next. The counts a narrow page hides have room there. */
+@container fileBar (max-width: 590px) {
+  #filePath {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+
+  #fileBar #fileCounts {
+    display: inline;
+  }
 }
 
 .spring {

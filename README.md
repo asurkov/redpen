@@ -116,13 +116,18 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   renames: the same text first, then the same name, then any; in a refactor of thousands, only files
   of one extension are compared) is one row at its new place, `old → new` when renamed in its
   folder, else its name and, quietly, `←` its old folder (its old path when its name changed too),
-  its diff against its old text. Its changes
+  its diff against its old text; the file bar says it so too, after the folder
+  (`roadmap/archive/2026/12/a.md ← roadmap/active/`), the whole paths in its tooltip. Its changes
   are accepted and rejected one by one as any file's, at its new place; the move itself goes whole,
   with the file's: **Accept file** keeps the move, **Reject file** puts the file back at its old
   place, the new one to the Trash; History has one line for it, and one Undo. A file renamed by its
   case alone (`git mv Foo.js foo.js`), which macOS's file system finds under either name, is such a
   rename, `Foo.js → foo.js`; its Reject takes the new name away first, then puts the old one back. A
   case rename git does not see (a plain `mv`) is not shown.
+- The file bar's path, where the bar is short, gives up its folder first, cut from its start, then
+  where a moved file was, and its name last, cut in its middle (`security-dep…2026-11.md`). A bar too
+  narrow to give it 28 characters beside the buttons puts it on a row of its own, over the counts
+  (left) and the buttons (right), for every file alike.
 - A symbolic link made, retargeted or deleted (in a git review, or by a session's shell command), or
   a file a link took the place of or gave its place to, is a "link" row: its text is
   `symbolic link → target`, accepted or rejected whole, and **Reject** puts the link back, or takes a

@@ -176,6 +176,8 @@ const isReviewed = file => !file.pending && Boolean(file.all);
 // faded; the keys step through the view's alone.
 const shownInList = () => state.files.filter(file => file[state.view] || state.view === 'pending' && state.areReviewedShown && isReviewed(file));
 const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
+// A file moved within its folder: renamed, said as its old name, then its new one.
+const isRenamedInFolder = file => Boolean(file.movedFrom) && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
 
 // The folder all the work's files are under, with its closing slash.
 function workRoot() {
@@ -565,7 +567,7 @@ async function openPlain(path, place) {
   state.isText = opened.text !== null;
   drawList();
   byId('fileBar').hidden = false;
-  byId('filePath').textContent = `‎${path.startsWith(state.top) ? path.slice(state.top.length) : path}`;
+  byId('filePath').replaceChildren(...pathParts(path.startsWith(state.top) ? path.slice(state.top.length) : path));
   byId('filePath').title = path;
   byId('filePath').className = '';
   byId('fileCounts').replaceChildren(span('state', 'unchanged'));
@@ -657,8 +659,7 @@ async function show(key, place) {
   // An image, or none on one side: the two side by side.
   const areImages = !isTooChanged && !isText && [left, right].some(side => side.image) && [left, right].every(side => side.image || !side.exists);
   drawImages(areImages ? [[view.left, left], [view.right, right]] : null);
-  const shownPath = file.movedFrom ? moveShown(shortened({ ...file, path: file.movedFrom }, root), shortened(file, root)) : shortened(file, root);
-  byId('filePath').textContent = `‎${shownPath}`;
+  byId('filePath').replaceChildren(...pathParts(shortened(file, root), file));
   byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
   const endingsChange = endings.every(Boolean) && endings[0] !== endings[1] && !isEndingsOnly
@@ -1655,32 +1656,54 @@ function bytesShown(size) {
   return size < 1024 ? `${size} B` : size < 1 << 20 ? `${(size / 1024).toFixed(1)} KB` : `${(size / (1 << 20)).toFixed(1)} MB`;
 }
 
-// Where a file moved to another folder was: from the tree's top, or, for a file outside the work's
-// tree, from the folder it is in now (../util.js).
+// Where a file moved to another folder was, as the list and the file bar say it: its old folder, or
+// its old path where its name changed too or it was at the top; from the tree's top, or, for a file
+// outside the work's tree, from the folder it is in now (../util.js).
 function movedFromShown(file) {
   const root = file.isOther ? '' : state.top || workRoot();
+  let from;
   if (root && file.movedFrom.startsWith(root)) {
-    return file.movedFrom.slice(root.length);
+    from = file.movedFrom.slice(root.length);
+  } else {
+    const here = file.path.split('/').slice(0, -1);
+    const there = file.movedFrom.split('/');
+    let shared = 0;
+    while (shared < here.length && shared < there.length - 1 && here[shared] === there[shared]) {
+      shared++;
+    }
+    from = [...Array(here.length - shared).fill('..'), ...there.slice(shared)].join('/');
   }
-  const here = file.path.split('/').slice(0, -1);
-  const there = file.movedFrom.split('/');
-  let shared = 0;
-  while (shared < here.length && shared < there.length - 1 && here[shared] === there[shared]) {
-    shared++;
-  }
-  return [...Array(here.length - shared).fill('..'), ...there.slice(shared)].join('/');
+  const folder = from.slice(0, from.lastIndexOf('/') + 1);
+  return folder && nameOf(file.movedFrom) === nameOf(file.path) ? folder : from;
 }
 
-// A move as git shows a rename: the folders both paths share, then {old → new} of the rest, so the
-// end of it, what a narrow bar keeps, says both.
-function moveShown(from, to) {
-  let shared = 0;
-  for (let at = 0; at < Math.min(from.length, to.length) && from[at] === to[at]; at++) {
-    if (from[at] === '/') {
-      shared = at + 1;
-    }
+// The file bar's path (path, as it shows it), in parts the bar cuts one after the other where it is
+// short (page.css): the folder, from its start; then where a moved file was, so too; then the name, in
+// its middle, its end (nameEnd) kept whole. A file moved within its folder says its old name, then its
+// new one; one moved to another folder, its name, then ← where it was, as the list does. The marks
+// keep a path's slashes in their places in a part cut from its start.
+function pathParts(path, file) {
+  const named = span('named', '');
+  const name = nameOf(path);
+  const end = nameEnd(name);
+  const nameShown = named.appendChild(span('name', ''));
+  nameShown.append(span('head', name.slice(0, name.length - end.length)), span('tail', end));
+  if (file && isRenamedInFolder(file)) {
+    named.prepend(span('from', `‎${nameOf(file.movedFrom)}‎`), span('arrow', ' → '));
+  } else if (file?.movedFrom) {
+    named.append(span('arrow', ' ← '), span('from', `‎${movedFromShown(file)}‎`));
   }
-  return `${to.slice(0, shared)}{${from.slice(shared)} → ${to.slice(shared)}}`;
+  named.classList.toggle('moved', Boolean(file?.movedFrom));
+  const folder = path.slice(0, path.length - name.length);
+  return folder ? [span('folder', `‎${folder}‎`), named] : [named];
+}
+
+// The end of a file's name the file bar keeps whole when it cuts the name: its last 14 characters, from
+// the first word that starts among them where that leaves 6 or more (2026-11.md, not s-2026-11.md).
+function nameEnd(name) {
+  const end = name.slice(-14);
+  const word = end.search(/(?<=[-_. ])[^-_. ]/);
+  return word > 0 && end.length - word >= 6 ? end.slice(word) : end;
 }
 
 function counts(count) {
@@ -1785,15 +1808,13 @@ function drawList() {
     // A file moved within its folder: its old name, then its new one; moved to another folder: its
     // name, then ← its old folder (its old path, when its name changed too or it was at the top), and
     // its whole old path in the tooltip.
-    const isRenamed = file.movedFrom && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
+    const isRenamed = isRenamedInFolder(file);
     // A file deleted is struck through, one made is in the added lines' colour.
     made.append(span(`name${file.isGone ? ' gone' : file.isNew ? ' new' : ''}`, isRenamed ? `${nameOf(file.movedFrom)} → ${nameOf(file.path)}` : nameOf(file.path)));
     if (file.movedFrom) {
       made.title = `${made.title}\nMoved from ${file.movedFrom}`;
       if (!isRenamed) {
-        const from = movedFromShown(file);
-        const folder = from.slice(0, from.lastIndexOf('/') + 1);
-        made.append(span('from', `← ${folder && nameOf(file.movedFrom) === nameOf(file.path) ? folder : from}`));
+        made.append(span('from', `← ${movedFromShown(file)}`));
       }
     }
     made.append(span('spring', ''));
