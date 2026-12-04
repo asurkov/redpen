@@ -2025,23 +2025,31 @@ async function drawJournal() {
 }
 
 // Commit: a popover hanging from its button, over the editor: what of the session's changes is accepted, by
-// git work tree, the files ticked, those left out and why, and the message. The session's agent drafts it
-// with the overview, as a turn that edited ends, so it is there at once while it is of the files to commit as
-// they read; else the popover asks for one (review.py --ask-commit), which the Claude Code mod drafts by a fork
-// of the session, and says so while it waits; Redraft asks anew. With no mod to draft it, nothing is
-// promised. Commit commits the ticked files alone, with the message as it reads; Commit and push pushes the
-// branch too. The user's click is the commit's go-ahead: nothing commits without it.
+// git work tree, the files to commit, ticked, those left out, by why, and the message. The session's agent
+// drafts it with the overview, as a turn that edited ends, so it is there at once while it is of the files to
+// commit as they read; else the popover asks for one (review.py --ask-commit), which the Claude Code mod
+// drafts by a fork of the session, and says so while the server says the ask waits (three minutes at most,
+// or till the mod says it brought none); Redraft asks anew. With no mod to draft it, nothing is promised.
+// Commit and push, the main button, commits the ticked files alone, with the message as it reads, and pushes
+// the branch; Commit only leaves the push out. The user's click is the commit's go-ahead: nothing commits
+// without it.
 // texts: what was typed in each work tree's box, which a draft never replaces; parts: each box and the line
-// over it that says who drafts it, by work tree; waits: the round of waiting for drafts, one at a time.
-const commitState = { plan: null, texts: {}, unticked: new Set(), results: {}, askedAt: 0, parts: {}, waits: 0 };
-// How long the popover waits for a drafted message before it says none came.
-const commitDraftMs = 180_000;
+// over it that says who drafts it, by work tree; waits: the round of waiting for drafts, one at a time;
+// isRedrafted: Redraft asked since the popover opened.
+const commitState = { plan: null, texts: {}, unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
+// Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
+// of one file or of several.
+const leftOutMeanings = {
+  'still to review': isMany => `Not all reviewed: accept or reject what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
+  'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Commit ${isMany ? 'them' : 'it'} yourself.`,
+};
 
 async function openCommit() {
   byId('commit').hidden = false;
   byId('commitButton').classList.add('chosen');
   placeCommit();
   commitState.results = {};
+  commitState.isRedrafted = false;
   await askCommit(false);
 }
 
@@ -2071,13 +2079,9 @@ async function askCommit(isRedrafted) {
     byId('commitBody').replaceChildren(Object.assign(document.createElement('p'), { className: 'none', textContent: error.message }));
     return;
   }
-  if (commitState.plan.isDrafting) {
-    commitState.askedAt = Date.now();
-  }
   renderCommit();
   const round = ++commitState.waits;
-  while (!byId('commit').hidden && round === commitState.waits && commitState.plan.isDrafting &&
-         Date.now() - commitState.askedAt < commitDraftMs) {
+  while (!byId('commit').hidden && round === commitState.waits && commitState.plan.isDrafting) {
     await new Promise(resolve => setTimeout(resolve, 1500));
     if (byId('commit').hidden || round !== commitState.waits) {
       return;
@@ -2097,6 +2101,7 @@ async function askCommit(isRedrafted) {
 // Redraft: a new draft goes into the box, whatever was typed there.
 function redraft(tree) {
   delete commitState.texts[tree.top];
+  commitState.isRedrafted = true;
   return askCommit(true);
 }
 
@@ -2110,25 +2115,85 @@ function renderCommit() {
   for (const tree of plan.trees) {
     const section = document.createElement('section');
     section.className = 'commitTree';
+    // The work tree's name, its branch and where a push goes.
     const head = section.appendChild(document.createElement('div'));
     head.className = 'head';
     head.title = tree.top;
-    const count = tree.files.length ? ` · ${tree.files.length} file${tree.files.length === 1 ? '' : 's'}` : '';
-    head.append(nameOf(tree.top), span('dim', ` · ${tree.branch}${count}`));
+    head.append(span('repo', nameOf(tree.top)), span('dim', tree.upstream ? `${tree.branch} → ${tree.upstream}` : tree.branch));
     const shown = path => path.startsWith(`${tree.top}/`) ? path.slice(tree.top.length + 1) : path;
-    for (const file of tree.files) {
-      const label = section.appendChild(document.createElement('label'));
-      label.className = 'commitFile';
-      const box = label.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !commitState.unticked.has(file.path) }));
-      box.addEventListener('change', () => (box.checked ? commitState.unticked.delete(file.path) : commitState.unticked.add(file.path)));
-      const note = file.movedFrom ? ` (from ${shown(file.movedFrom)})` : file.isNew ? ' (new)' : file.isGone ? ' (deleted)' : '';
-      label.append(`${shown(file.path)}${note}`, span('dim', ` +${file.all.added} −${file.all.removed}`));
-    }
-    if (!tree.files.length) {
+    // A file's row: its name, its folder, what became of it, its lines added and removed.
+    const fileRow = (row, file) => {
+      const folder = shown(file.path).slice(0, -nameOf(file.path).length).replace(/\/$/, '');
+      row.append(span(`name${file.isGone ? ' gone' : file.isNew ? ' new' : ''}`, nameOf(file.path)), span('dir', folder));
+      if (file.movedFrom) {
+        row.append(span('dir', `← ${shown(file.movedFrom)}`));
+      }
+      row.append(span('spring', ''));
+      if (file.isNew || file.isGone) {
+        row.append(span('state', file.isGone ? 'deleted' : 'new'));
+      }
+      row.append(...counts(file.all));
+      row.title = file.movedFrom ? `${file.path}\nMoved from ${file.movedFrom}` : file.path;
+      return row;
+    };
+    if (tree.files.length) {
+      const group = section.appendChild(document.createElement('div'));
+      group.className = 'commitGroup';
+      const label = group.appendChild(span('groupLabel', ''));
+      const countTicked = () => {
+        const ticked = tree.files.filter(file => !commitState.unticked.has(file.path)).length;
+        label.textContent = `To commit · ${ticked === tree.files.length ? ticked : `${ticked} of ${tree.files.length}`}`;
+      };
+      countTicked();
+      for (const file of tree.files) {
+        const row = group.appendChild(document.createElement('label'));
+        row.className = 'commitFile';
+        const box = row.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !commitState.unticked.has(file.path) }));
+        box.addEventListener('change', () => {
+          if (box.checked) {
+            commitState.unticked.delete(file.path);
+          } else {
+            commitState.unticked.add(file.path);
+          }
+          countTicked();
+        });
+        fileRow(row, file);
+      }
+    } else {
       section.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'Nothing accepted here differs from the last commit.' }));
     }
-    for (const left of tree.left) {
-      section.append(Object.assign(document.createElement('div'), { className: 'commitLeft', textContent: `Not ${shown(left.path)}: ${left.why}` }));
+    // Those left out, by why, each why said once over its files; a file's name opens it in the review.
+    if (tree.left.length) {
+      const group = section.appendChild(document.createElement('div'));
+      group.className = 'commitGroup commitLeft';
+      group.append(span('groupLabel', `Left out · ${tree.left.length}`));
+      for (const why of [...new Set(tree.left.map(left => left.why))]) {
+        const files = tree.left.filter(left => left.why === why);
+        const reason = group.appendChild(document.createElement('div'));
+        reason.className = 'leftReason';
+        reason.append(span(`state${why === 'edited elsewhere' ? ' again' : ''}`, why), ' ', leftOutMeanings[why]?.(files.length > 1) ?? '');
+        for (const left of files) {
+          const row = fileRow(group.appendChild(document.createElement('button')), left);
+          row.className = 'commitFile out';
+          row.title = `${row.title}\nOpen it in the review`;
+          row.addEventListener('click', () => {
+            const file = state.files.find(candidate => candidate.path === left.path);
+            if (!file) {
+              return;
+            }
+            closeCommit();
+            // One still to review in Pending, where its changes are; else where what was done to it shows.
+            queued(() => {
+              if (!file.pending) {
+                return openReviewed(file);
+              }
+              state.view = 'pending';
+              drawViews();
+              return show(file.key);
+            });
+          });
+        }
+      }
     }
     if (tree.files.length) {
       const status = section.appendChild(document.createElement('div'));
@@ -2144,8 +2209,12 @@ function renderCommit() {
       const foot = section.appendChild(document.createElement('div'));
       foot.className = 'commitFoot';
       const busy = commitState.results[tree.top]?.isBusy;
-      button(foot, 'Commit and push', () => commitTree(tree, input, true), 'quiet').disabled = busy;
-      button(foot, 'Commit', () => commitTree(tree, input, false), 'main').disabled = busy;
+      const only = button(foot, 'Commit only', () => commitTree(tree, input, false), 'quiet');
+      only.disabled = busy;
+      only.title = 'Commit the ticked files, and push nothing';
+      const pushed = button(foot, 'Commit and push', () => commitTree(tree, input, true), 'main');
+      pushed.disabled = busy;
+      pushed.title = `Commit the ticked files, then push ${tree.branch}${tree.upstream ? ` to ${tree.upstream}` : ' (it has no upstream branch: git push says where it would go)'}`;
     }
     const result = commitState.results[tree.top];
     if (result) {
@@ -2173,7 +2242,8 @@ function fillDrafts() {
 }
 
 // The line over a work tree's message: who drafts it and whether it is drafting, or drafted, with Redraft;
-// with a draft and other words typed, Use draft. Nothing where nobody drafts it and there is no draft.
+// with a draft and other words typed, Use draft; none came, and why. Nothing where nobody drafts it and
+// there is no draft.
 function drawDraftStatus(top) {
   const { plan } = commitState;
   const tree = plan.trees.find(tree => tree.top === top);
@@ -2182,15 +2252,16 @@ function drawDraftStatus(top) {
     return;
   }
   const { status, input } = part;
-  const isWaiting = plan.isDrafting && Date.now() - commitState.askedAt < commitDraftMs;
+  const isWaiting = plan.isDrafting;
   status.className = `draftStatus${isWaiting ? ' busy' : ''}`;
   // While it drafts, the empty box shows nothing that would pass for a message.
   input.placeholder = isWaiting ? '' : 'Write the commit message';
   const typed = commitState.texts[top] !== undefined && input.value.trim();
   const said = isWaiting ? (typed ? `${state.agent} is drafting a message; what you typed stays` :
     input.value.trim() ? `${state.agent} is redrafting the message…` : `${state.agent} is drafting the message…`) :
-    tree.draft ? `Drafted by ${state.agent}` :
-    plan.isDrafting ? `No draft came from ${state.agent}: write the message` :
+    // A Redraft that brought none leaves the draft there was, and says so.
+    tree.draft ? (plan.failedDraft && commitState.isRedrafted ? `No new draft came from ${state.agent} (${plan.failedDraft})` : `Drafted by ${state.agent}`) :
+    plan.failedDraft ? `No draft came from ${state.agent} (${plan.failedDraft}): write the message` :
     plan.drafter ? 'No draft yet' : '';
   status.replaceChildren(said);
   status.hidden = !said;
@@ -2206,7 +2277,7 @@ function drawDraftStatus(top) {
     }, 'quiet').title = `Put ${state.agent}'s draft in the box, in place of what is there`;
   }
   if (plan.drafter) {
-    button(status, tree.draft || plan.isDrafting ? 'Redraft' : 'Draft', () => redraft(tree), 'quiet').title =
+    button(status, tree.draft || plan.failedDraft ? 'Redraft' : 'Draft', () => redraft(tree), 'quiet').title =
       `Ask ${state.agent} for a new draft of the message`;
   }
 }

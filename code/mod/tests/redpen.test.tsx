@@ -61,9 +61,11 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
   // refusals, in turn; how many comments review.py --count-comments says wait; and the files' times, by
   // path, for those a test rewrites.
   const asking = { text: '' }
-  // The question review.py --ask-commit prints, and what review.py --commit-message was given, in turn.
+  // The question review.py --ask-commit prints, and what review.py --commit-message was given, and its
+  // refusals, in turn.
   const committing = { text: '' }
   const commitDrafts: string[] = []
+  const commitRefusals: string[] = []
   const waiting = { count: 0 }
   const forked: string[] = []
   const replies: string[] = []
@@ -129,7 +131,8 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     if (e.argv[2] === '--ask-commit') return done(0, committing.text)
     if (e.argv[2] === '--commit-message') {
       commitDrafts.push(e.init?.stdin ?? '')
-      return done(0)
+      const refusal = commitRefusals.shift()
+      return refusal ? { value: { exitCode: 1, stdout: '', stderr: `${refusal}\n`, isStdoutTruncated: false, isStderrTruncated: false } } : done(0)
     }
     if (e.argv[2] === '--count-comments') return done(0, `${waiting.count}\n`)
     if (e.argv[2] === '--outline') {
@@ -160,7 +163,7 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     written(`${record}/review/commit-ask.json`, { time: 'now' })
   }
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
-    markComments, watcher, repos, committing, commitDrafts, askCommit, toasts, logs }
+    markComments, watcher, repos, committing, commitDrafts, commitRefusals, askCommit, toasts, logs }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -206,6 +209,18 @@ test("the page's Commit asks, and a fork drafts the commit messages for it, noth
   await clock.advance(1500)
   await clock.settle()
   expect(forked.length).toBe(1)
+})
+
+test("a draft review.py refuses tells it so, and the page's ask waits no more", async ($, on) => {
+  const { clock, ran, replies, committing, commitRefusals, askCommit } = session(on, [{ path: file, numstat: '2\t1' }])
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  committing.text = 'Draft the commit message of each work tree.\n'
+  replies.push('{"/nowhere": "x"}')
+  commitRefusals.push("No work tree of the session's to commit there: /nowhere")
+  askCommit()
+  await clock.advance(1500)
+  await clock.settle()
+  expect(ran).toContain("python3 /h/.claude/skills/redpen/code/review.py --commit-message-failed its draft was refused: No work tree of the session's to commit there: /nowhere --session s1")
 })
 
 test("the page's Describe, waiting for the next message, is answered by a fork at once", async ($, on) => {

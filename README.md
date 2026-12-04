@@ -75,20 +75,28 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
 - **Commit**, in the header of a session's review, opens a popover under it, over the editor (Esc or a
-  click outside closes it): by git work tree, the session's files to commit, ticked (nothing of them
-  pending, their text not HEAD's; a moved file with its old place), those left out and why (still to
-  review, edited elsewhere), and the message, in the style of the tree's last 10 subjects, a subject line
-  alone, no attribution. The agent drafts it with the overview, as a turn that edited ends (the answer's
-  `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are reviewed, as they
-  read then): it is there at once while those are the files to commit and read so. Else the popover asks,
-  and the Claude Code mod drafts it by a fork of the session (`review.py --ask-commit`,
-  `--commit-message`); the line over the box says "Claude is drafting the message…" while it waits, then
-  "Drafted by Claude" with **Redraft**, or **Use draft** where you typed other words, which a draft never
-  replaces. With no mod running (Codex, a session closed), nothing is promised: the draft comes with the
-  overview, or you write it. **Commit** commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m …
-  -- <paths>`), whatever else is staged; **Commit and push** pushes the branch too (60 seconds at most). A
-  commit git refuses (a hook, say) leaves staged only what was, and says why; your click is the go-ahead,
-  nothing commits without it. A git review has none: its changes are anyone's.
+  click outside closes it): by git work tree, its name, its branch and the upstream a push goes to; the
+  session's files to commit, ticked, a row each with its name, folder and lines added and removed, as
+  the list has them (nothing of them pending, their text not HEAD's; a moved file with its old place);
+  those left out, by why, each why said once over its files: **still to review** (accept or reject
+  what is pending, and it goes in) or **edited elsewhere** (changed outside the session too, by another
+  session, you or a tool, so it holds changes that are not the session's: yours to commit), a file's
+  row opening it in the review; and the message, in the style of the tree's last 10 subjects, a subject
+  line alone, no attribution. The agent drafts it with the overview, as a turn that edited ends (the
+  answer's `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are
+  reviewed, as they read then): it is there at once while those are the files to commit and read so.
+  Else the popover asks, and the Claude Code mod drafts it by a fork of the session (`review.py
+  --ask-commit`, `--commit-message`); the line over the box says "Claude is drafting the message…" while
+  the ask waits, three minutes at most, or till the mod says its fork brought none
+  (`--commit-message-failed`): then "No draft came from Claude (why)", or, after a Redraft, "No new
+  draft came" over the draft there was. Else "Drafted by Claude" with **Redraft**, or **Use draft** where
+  you typed other words, which a draft never replaces. With no mod running (Codex, a session closed),
+  nothing is promised: the draft comes with the overview, or you write it. **Commit and push**, the main
+  button, commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m … --
+  <paths>`), whatever else is staged, then pushes the branch (60 seconds at most); **Commit only**
+  leaves the push out. A commit git refuses (a hook, say) leaves staged only what was, and says why;
+  your click is the go-ahead, nothing commits without it. A git review has none: its changes are
+  anyone's.
 - A commit is a checkpoint: what it took of the session's changes counts as accepted, as one History
   line, "Committed in <sha> · N files", with Undo, and a toast says so on the open page. So after a
   commit Pending holds only what came after it, and All still everything since the session began.

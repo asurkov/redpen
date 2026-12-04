@@ -332,8 +332,14 @@ uncovered_shown = 300
 taken_minutes = 20
 # The subjects of a repository's last commits a commit message is drafted after, for their style.
 style_subjects = 10
-# Why a file is left out of a commit while some of it is pending.
+# Why a file is left out of a commit: some of it is pending; or someone or something else changed it too
+# (isEditedElsewhere), so it holds changes that are not the session's.
 still_to_review = 'still to review'
+edited_elsewhere = 'edited elsewhere'
+# How long the page's ask for a commit message waits for the draft: past it, or once the mod's fork brought
+# none, the page says that none came, as a mod that never answers (an old one, one stopped) would leave it
+# waiting each time Commit opens.
+commit_draft_seconds = 180
 # How a commit message is drafted, after "the commit message of each work tree".
 commit_style = ('in the style of its recent subjects: a subject line alone, unless a later reader needs more than it '
                 'can say, then a blank line and a short body; no attribution line (no Co-Authored-By). Say what the '
@@ -1647,36 +1653,49 @@ class Review:
             if not listed['movedFrom'] and self.head_hash(file, heads) == hashed:
                 continue
             why = (still_to_review if listed['pending'] else
-                   "edited elsewhere: it may hold changes not the session's" if listed.get('isEditedElsewhere') else None)
+                   edited_elsewhere if listed.get('isEditedElsewhere') else None)
             entries.append((listed, why, hashed))
         return trees
 
     def commit_plan(self):
         """What Commit on the page takes, by the git work tree each file is in: the session's work files with
         nothing pending and a text other than HEAD's, to commit (a moved file with its old place); the ones
-        left out, each with why; the branch; and the message drafted for just those files as they read
-        (review/commit-draft.json), with the overview or as the page asked. drafter: who drafts the message the
-        page asks for, the session's agent while its Claude Code mod runs, else None; isDrafting: an ask of
-        the page's waits for it (review/commit-ask.json)."""
+        left out, each with why; the branch, and the one a push goes to (None with no upstream); and the
+        message drafted for just those files as they read (review/commit-draft.json), with the overview or
+        as the page asked. drafter: who drafts the message the page asks for, the session's agent while its
+        Claude Code mod runs, else None; isDrafting: an ask of the page's waits for it
+        (review/commit-ask.json), commit_draft_seconds at most; failedDraft: why the last ask brought no
+        draft, once it waits no more for one, else None."""
         if self.git:
             raise Refusal(400, "A git review's changes are anyone's: commit them in the repository.")
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
         trees = []
         for top, entries in self.commit_files().items():
-            files = [{'path': listed['path'], 'movedFrom': listed['movedFrom'], 'isNew': listed['isNew'],
-                      'isGone': listed['isGone'], 'all': listed['all']} for listed, why, _ in entries if not why]
-            left = [{'path': listed['path'], 'why': why} for listed, why, _ in entries if why]
+            shown = [{'path': listed['path'], 'movedFrom': listed['movedFrom'], 'isNew': listed['isNew'],
+                      'isGone': listed['isGone'], 'all': listed['all'], 'why': why} for listed, why, _ in entries]
+            files = [{key: value for key, value in file.items() if key != 'why'} for file in shown if not file['why']]
+            left = [file for file in shown if file['why']]
             if not files and not left:
                 continue
             covered = {listed['key']: hashed for listed, why, hashed in entries if not why}
             is_covered = bool(files) and (draft.get('covers') or {}).get(top) == covered
             trees.append({'top': top, 'files': files, 'left': left,
                           'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
+                          'upstream': (git(top, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}') or b'').decode().strip() or None,
                           'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         drafter = self.agent() if shared('channel').mod_state(self.session) else None
+        is_waiting = bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])
+        failed = None
+        if is_waiting:
+            try:
+                waited = time.time() - datetime.datetime.fromisoformat(asked['time']).timestamp()
+            except (TypeError, ValueError):
+                waited = commit_draft_seconds
+            failed = asked.get('failed') or (f'no answer in {commit_draft_seconds // 60} minutes'
+                                             if waited >= commit_draft_seconds else None)
         return {'asked': asked.get('time'), 'drafter': drafter, 'trees': trees,
-                'isDrafting': bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])}
+                'isDrafting': is_waiting and not failed, 'failedDraft': failed}
 
     def ask_commit(self, is_redrafted=False):
         """The page's Commit opened, or its Redraft: a message is asked for, where no draft is of the files to
@@ -1693,7 +1712,7 @@ class Review:
         files to commit: its recent subjects, for their style, its files, and the overview; None with none."""
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         draft = read_json(self.folder / 'commit-draft.json', {}) or {}
-        if not asked.get('time') or str(draft.get('answered') or '') >= asked['time']:
+        if not asked.get('time') or asked.get('failed') or str(draft.get('answered') or '') >= asked['time']:
             return None
         trees = [tree for tree in self.commit_plan()['trees'] if tree['files']]
         if not trees:
@@ -1737,6 +1756,13 @@ class Review:
             raise Refusal(400, "No work tree of the session's to commit there: " + ', '.join(sorted(unknown)))
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         self.keep_commit_draft(data, covers, asked.get('time'))
+
+    def fail_commit_draft(self, why):
+        """The mod's fork brought no commit message for the page's ask (it failed, or its answer was
+        refused): the ask waits no more, the page says why, and the mod does not ask the fork again."""
+        asked = read_json(self.folder / 'commit-ask.json', {}) or {}
+        if asked.get('time'):
+            write_atomic(self.folder / 'commit-ask.json', json.dumps({**asked, 'failed': why.strip() or 'no draft'}).encode())
 
     def keep_overview_commit(self, messages, seen):
         """The commit messages the overview's answer drafted, {work tree: message}, each kept for the files a
@@ -2558,11 +2584,13 @@ def scoped(session, paths):
           "The review shows the session's whole work.", file=sys.stderr)
 
 
-def commit_draft(session, is_kept):
+def commit_draft(session, is_kept, failed=None):
     """Prints the question that drafts the commit messages while the page asks for them, else nothing; or,
-    is_kept, keeps the drafted messages, JSON on stdin, for the page."""
+    is_kept, keeps the drafted messages, JSON on stdin, for the page; or, failed, says why none came."""
     try:
         review = Review(session)
+        if failed is not None:
+            return review.fail_commit_draft(failed)
         if not is_kept:
             return print(review.commit_question() or '', end='')
         try:
@@ -3626,6 +3654,8 @@ def main():
                         help='print the question that drafts the commit messages, while the page asks for them')
     parser.add_argument('--commit-message', action='store_true',
                         help='keep the drafted commit messages, JSON {work tree: message} from stdin, for the page')
+    parser.add_argument('--commit-message-failed', metavar='WHY',
+                        help="the question for the commit messages brought none: the page's ask waits no more, and says why")
     parser.add_argument('--drop-ask', action='store_true',
                         help='the question for an overview brought none: the ask waits no more')
     parser.add_argument('--change', metavar='PATH[:LINE]')
@@ -3654,8 +3684,8 @@ def main():
         return print(f"Accepted {entry['files']} file{'s' if entry['files'] != 1 else ''}.")
     if args.drop_ask:
         return Review(args.session).drop_ask()
-    if args.ask_commit or args.commit_message:
-        return commit_draft(args.session, args.commit_message)
+    if args.ask_commit or args.commit_message or args.commit_message_failed is not None:
+        return commit_draft(args.session, args.commit_message, args.commit_message_failed)
     if args.scope is not None:
         scoped(args.session, args.scope)
     server = shared('server')

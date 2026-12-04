@@ -103,7 +103,10 @@ answer, the JSON alone, goes to `--outline` by the plugin, not by you.
 
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
-`{"<work tree>": "<message>"}` on stdin). The user commits from the page: never commit for them there.
+`{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits
+three minutes at most. It lists the files to commit and those left out, by why: still to review, or edited
+elsewhere (changed outside the session too, so not the session's alone). The user commits from the page,
+**Commit and push** by default or **Commit only**: never commit for them there.
 
 ### A patch of the session's work
 

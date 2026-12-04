@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import contextlib, io, json, os, re, time, unittest
+import contextlib, datetime, io, json, os, re, time, unittest
 from unittest import mock
 
 import scratch
@@ -888,6 +888,46 @@ class Commit(unittest.TestCase):
         self.assertIsNone(self.tree()['draft'])
         with self.assertRaises(review.Refusal):
             self.rv.set_commit_draft({'/nowhere': 'x'})
+
+    def drafting(self):
+        plan = self.rv.commit_plan()
+        return plan['isDrafting'], plan['failedDraft']
+
+    def test_an_ask_waits_three_minutes_at_most_or_till_the_mod_says_no_draft_came(self):
+        write(review.store / self.who / 'review', {'mod-watcher': 'idle'})
+        self.rv.ask_commit()
+        self.assertEqual(self.drafting(), (True, None))
+        # The mod's fork brought none: the ask waits no more, says why, and no fork is asked again.
+        self.rv.fail_commit_draft('cancelled')
+        self.assertEqual(self.drafting(), (False, 'cancelled'))
+        self.assertIsNone(self.rv.commit_question())
+        # An ask from long ago nothing answered (a mod that never drafts): it waits no more, whatever draft
+        # came since, as the overview's, which answers no ask.
+        old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=review.commit_draft_seconds)
+        write(review.store / self.who / 'review', {'commit-ask.json': json.dumps({'time': old.isoformat()})})
+        self.assertEqual(self.drafting(), (False, 'no answer in 3 minutes'))
+        self.accept('b.py')
+        self.rv.keep_overview_commit({self.tree()['top']: 'Change a'}, None)
+        self.assertEqual((self.tree()['draft'], self.rv.ask_commit()['isDrafting']), ('Change a', False))
+
+    def test_a_file_edited_elsewhere_too_is_left_out_with_its_lines(self):
+        # Another session's change after this one's, all accepted: the page takes it in, and it is not this
+        # session's to commit.
+        write(self.top, {'a.py': 'A1\nanother session\n'})
+        self.rv.take_others_changes()
+        tree = self.tree()
+        self.assertEqual(tree['files'], [])
+        left = {os.path.basename(f['path']): f for f in tree['left']}
+        self.assertEqual((left['a.py']['why'], left['a.py']['all']['added'], left['a.py']['all']['removed']),
+                         ('edited elsewhere', 2, 1))
+
+    def test_the_branch_says_where_a_push_goes(self):
+        self.assertIsNone(self.tree()['upstream'])
+        remote = scratch.home / f'remote-{self.who}.git'
+        git(self.top, 'init', '-q', '--bare', str(remote))
+        git(self.top, 'remote', 'add', 'origin', str(remote))
+        git(self.top, 'push', '-q', '-u', 'origin', 'HEAD')
+        self.assertEqual(self.tree()['upstream'], f"origin/{self.tree()['branch']}")
 
     def test_the_overview_drafts_the_message_commit_shows_once_its_files_are_reviewed(self):
         top = self.tree()['top']

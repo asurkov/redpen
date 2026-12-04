@@ -144,7 +144,8 @@ async function isCommitAsked($: EngineInterface, record: string) {
 
 // The page's Commit asked for commit messages: a fork of the session drafts them, by the question review.py
 // prints while the ask waits (--ask-commit), and review.py keeps them for the page (--commit-message);
-// nothing in the chat. With none, the user writes the message on the page.
+// nothing in the chat. With none (the fork failed, or its answer was refused), review.py hears why
+// (--commit-message-failed), so the page stops waiting and says so: the user writes the message there.
 async function draftCommit($: EngineInterface) {
   const { home } = await places($)
   const script = `${home}/.claude/skills/redpen/code/review.py`
@@ -155,14 +156,20 @@ async function draftCommit($: EngineInterface) {
   await trace($, 'drafting the commit message')
   const reply = await $.model.fork({ prompt: question }).catch(error => String(error))
   if (typeof reply === 'string' || !reply.isAnswered) {
-    await trace($, `no commit message: ${typeof reply === 'string' ? reply : reply.reason}`)
-    $.ui.log(`redpen could not draft the commit message (${typeof reply === 'string' ? reply : reply.reason}): write it on the page.`)
+    const why = typeof reply === 'string' ? reply : reply.reason
+    await trace($, `no commit message: ${why}`)
+    await $.process.run(['python3', script, '--commit-message-failed', why, '--session', session]).catch(() => undefined)
+    $.ui.log(`redpen could not draft the commit message (${why}): write it on the page.`)
     return
   }
   const answer = reply.text.slice(reply.text.indexOf('{'), reply.text.lastIndexOf('}') + 1)
   const kept = await $.process.run(['python3', script, '--commit-message', '--session', session], { stdin: answer })
     .catch(error => ({ exitCode: -1, stdout: '', stderr: String(error) }))
-  await trace($, kept.exitCode === 0 ? 'commit message drafted' : `commit message refused: ${kept.stderr.trim()}`)
+  if (kept.exitCode === 0) return trace($, 'commit message drafted')
+  const refusal = kept.stderr.trim() || 'review.py --commit-message failed'
+  await trace($, `commit message refused: ${refusal}`)
+  await $.process.run(['python3', script, '--commit-message-failed', `its draft was refused: ${refusal}`, '--session', session])
+    .catch(() => undefined)
 }
 
 // Whether the page's Describe waits among its comments, read again when their file changed: it would go to
