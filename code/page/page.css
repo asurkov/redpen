@@ -1054,7 +1054,8 @@ body.unfocused .changeBar.current::after {
 }
 
 /* The drawers, Commit, the overview and History (drawers.js): one at a time, docked at the right, the
-   editor narrower beside it; the head stays as the rest scrolls. */
+   editor narrower beside it, or floating over the code's right side where the code has too little room;
+   Commit's a popover under its button. The head stays as the rest scrolls. */
 .drawer {
   width: 360px;
   flex: none;
@@ -1062,6 +1063,29 @@ body.unfocused .changeBar.current::after {
   flex-direction: column;
   border-left: 1px solid var(--line);
   background: var(--panel);
+}
+
+.drawer.floating {
+  position: absolute;
+  z-index: 50;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: min(360px, 88vw);
+  box-shadow: -4px 0 18px #0003;
+}
+
+.drawer.popover {
+  position: fixed;
+  z-index: 60;
+  top: var(--popTop, 44px);
+  right: var(--popRight, 8px);
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100vh - var(--popTop, 44px) - 12px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px #0004;
+  overflow: hidden;
 }
 
 .drawer > :not(.drawerHead) {
@@ -1572,16 +1596,6 @@ button.commitFile.out:hover:not(:disabled) {
     height: 7px;
     margin: -4px 0 -3px;
     cursor: row-resize;
-  }
-
-  .drawer {
-    position: absolute;
-    z-index: 50;
-    top: 0;
-    bottom: 0;
-    right: 0;
-    width: min(360px, 88vw);
-    box-shadow: -4px 0 18px #0003;
   }
 
   #fileCounts {

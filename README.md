@@ -42,7 +42,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
 | `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
-| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time at the right; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
 | `mod/` | redpen in Claude Code itself: a row above the prompt with Open review, and the edited files in a pane (`/edits`), a plugin read from this folder |
@@ -80,9 +80,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   A named file the record lacks, a change the recorder did not see, is taken in: its text when the session
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
-- **Commit**, in the header of a session's review or a git review, opens a drawer at the right, beside
-  the review, as Overview and History do (one drawer at a time; its button again, its ✕ or Esc closes
-  it): by git work tree, its name, its branch and the upstream a push goes to; the session's files to
+- **Commit**, in the header of a session's review or a git review, opens a drawer as Overview and
+  History do, but as a popover under its button, over the review, taking none of the code's room (one
+  drawer at a time; its button again, its ✕ or Esc closes it; it stays open as you accept beside it): by git work tree, its name, its branch and the upstream a push goes to; the session's files to
   commit, ticked, a row each with its name, folder and lines added and removed, as the list has them
   (nothing of them pending, their text not HEAD's; a moved file with its old place); those left out, by
   why, each why said once over its files: **still to review** (accept or reject what is pending, and it
@@ -315,7 +315,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   but the view counts and the progress leave them out, `n` and `p` step past them, the overview does
   not describe them, and the row above the prompt, the pane and the Cursor status-bar item do not count them
   (`review.py --generated PATH...` says which are).
-- **Overview** (header) opens a drawer with the changes by purpose, as Claude described them: items,
+- **Overview** (header) opens a drawer, at the right beside the code (over the code's right side where
+  the code would keep less than 760px), with the changes by purpose, as Claude described them: items,
   each a title, a sentence or two, and its blocks, `file:lines` and a short note, each a way to its
   lines; ↑ and ↓ step through the blocks in the overview's order. An item says how many of its blocks
   are pending, and its **Accept** accepts what is pending in them, as one History line with one Undo (a
