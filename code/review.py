@@ -2892,7 +2892,8 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
         counted = [counted[n] + had[n] for n in (0, 1)]
     if None in blocks or counted != [len(blocks[0]), len(blocks[1])]:
         return {'lines': None, 'unrendered': None, 'blocks': None}
-    ops = changes_between(*(text.split('\n') for text in texts))
+    split = [text.split('\n') for text in texts]
+    ops = changes_between(*split)
     found, taken, others = {}, set(), {}
     for places, (_, _, parts) in zip(sides, pieces):
         for key in {key for key, _, _ in parts if key}:
@@ -2907,6 +2908,10 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
         left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
         right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
         parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right))]
+        # One on lines of the source that did not change, a paragraph split by a blank line or two joined,
+        # comes of the change beside them.
+        if not parts:
+            parts = [(at, op[1:]) for at, op in enumerate(ops) if is_beside(op, (left, right), split)]
         taken.update(at for at, _ in parts)
         lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts]}
         # A change of a spec's other file alone is accepted there.
@@ -2979,6 +2984,22 @@ def part_taken(op, left, right):
     if left and max(a0, left[0] - 1) < min(a1, left[1]):
         return max(a0, left[0] - 1), min(a1, left[1]), b0, b0
     return None
+
+
+def is_beside(op, sides, texts):
+    """Whether a change of the source (changes_between()'s op) meets a rendered change's lines (sides,
+    its left and right as part_taken() has them) in either text, or the blank lines around them (texts,
+    each split into its lines)."""
+    for span, lines, text in zip((op[1:3], op[3:5]), sides, texts):
+        if lines:
+            first, last = lines
+            while first > 1 and not text[first - 2].strip():
+                first -= 1
+            while last < len(text) and not text[last].strip():
+                last += 1
+            if touches(span, first, last):
+                return True
+    return False
 
 
 def span_of(part):

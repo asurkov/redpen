@@ -1037,6 +1037,24 @@ class Rendered(unittest.TestCase):
         rv.apply(key, 'accept', after['unrendered'], scratch.expected(rv, key, 'accept'))
         self.assertIsNone(listed(rv)['docs/a.md']['pending'])
 
+    def test_a_paragraph_split_or_two_joined_is_accepted_from_each_of_its_rendered_changes(self):
+        # A blank line put between two lines of a paragraph splits it; one taken away joins two. Its rendered
+        # changes, words gone from one paragraph and a paragraph added (or the other way round), stand on
+        # lines of the source that did not change: each takes the blank line, so either accepts both.
+        split = ('# T\n\nAlpha beta.\nGamma delta.\n\nEnd.\n', '# T\n\nAlpha beta.\n\nGamma delta.\n\nEnd.\n')
+        blank_line = {'leftStart': 3, 'leftEnd': 3, 'rightStart': 3, 'rightEnd': 4}
+        joined = {'leftStart': 3, 'leftEnd': 4, 'rightStart': 3, 'rightEnd': 3}
+        for (old, new), span in ((split, blank_line), (split[::-1], joined)):
+            with self.subTest(new=new):
+                top = repo({'docs/a.md': old})
+                write(top, {'docs/a.md': new})
+                rv = reviewed(top)
+                key = listed(rv)['docs/a.md']['key']
+                diff = self.rendered_now(rv, key)
+                self.assertEqual([placed['spans'] for placed in diff['lines'].values()], [[span], [span]])
+                rv.apply(key, 'accept', diff['lines'][list(diff['lines'])[-1]]['spans'], scratch.expected(rv, key, 'accept'))
+                self.assertIsNone(listed(rv)['docs/a.md']['pending'])
+
     def test_a_paragraph_wrapped_anew_alone_does_not_render(self):
         write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta\ngamma.\n'})
         git(self.top, 'commit', '-qam', 'wrapped')

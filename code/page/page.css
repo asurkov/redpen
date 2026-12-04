@@ -69,8 +69,8 @@ button.main:hover:not(:disabled) {
 }
 
 /* A button's icon: hidden while its word shows. Where the room is short (the header's row with no room
-   for the words, a narrow list's folder rows) the icon shows alone, and the word is kept, out of
-   sight, for screen readers. */
+   for the words, a narrow list's folder rows), and on the file bar's Rendered toggle, the icon shows
+   alone, and the word is kept, out of sight, for screen readers. */
 .icon {
   display: none;
   width: 15px;
@@ -79,7 +79,8 @@ button.main:hover:not(:disabled) {
   vertical-align: -3px;
 }
 
-body.compactTop #top .icon {
+body.compactTop #top .icon,
+button.iconOnly .icon {
   display: inline-block;
 }
 
@@ -93,7 +94,8 @@ body.compactTop #title {
   min-width: var(--titleRoom);
 }
 
-body.compactTop #top .label {
+body.compactTop #top .label,
+button.iconOnly .label {
   position: absolute;
   width: 1px;
   height: 1px;

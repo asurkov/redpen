@@ -127,15 +127,18 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A file that is not text (not UTF-8, or past 16 MB) is "binary" and accepted or rejected whole. An
   image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) shows its two versions side by side, each with its
   size in pixels and bytes; SVG is text, and diffed as text.
-- A Markdown file (`.md`) has **Rendered** in the file bar, or `v`: the view's two texts rendered by
-  pandoc and diffed block by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and
-  removed in a block, blocks added, removed or rewritten whole, the old text folded above the new; its
-  relative images are the work tree's, for both texts. The doc is in a frame that runs none of its own
+- A Markdown file (`.md`) has **Rendered** in the file bar, an icon of a page with an eye (its name in
+  its tooltip and for screen readers), or `v`: the view's two texts rendered by pandoc and diffed block
+  by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and removed in a block, blocks
+  added, removed or rewritten whole, the old text folded above the new; its relative images are the
+  work tree's, for both texts. The doc is in a frame that runs none of its own
   scripts or handlers. A change's actions take the lines of the source it comes from, which pandoc's
   `sourcepos` places: the bar over the doc has the current change's **Accept** (**Unaccept** in
   Accepted), its **↓**, and **Revise**, with `a`, Space and `r` as in the source, and `n` and `p` step
   through the changes, on into the files around it. Changes in one block of the source go together,
-  and the bar says so ("with 1 more"); a removed block takes its old lines alone. Accepted, a change
+  and the bar says so ("with 1 more"); a removed block takes its old lines alone. A change on lines of
+  the source that did not change (a paragraph split by a blank line, or two joined) takes the change
+  in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
   is the current one, and in the source at its lines; a change with a thread is outlined. A thread on
