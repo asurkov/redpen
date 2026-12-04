@@ -2926,7 +2926,7 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     if None in blocks or counted != [len(blocks[0]), len(blocks[1])]:
         return {'lines': None, 'unrendered': None, 'blocks': None}
     split = [text.split('\n') for text in texts]
-    ops = changes_between(*split)
+    ops = slid(changes_between(*split), split, blocks)
     found, taken, others = {}, set(), {}
     for places, (_, _, parts) in zip(sides, pieces):
         for key in {key for key, _, _ in parts if key}:
@@ -2940,7 +2940,7 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     for key, (olds, news) in found.items():
         left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
         right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
-        parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right))]
+        parts = [(at, part) for at, op in enumerate(ops) if (part := part_taken(op, left, right, split))]
         # One on lines of the source that did not change, a paragraph split by a blank line or two joined,
         # comes of the change beside them.
         if not parts:
@@ -2997,7 +2997,38 @@ def block_lines(diff, text, page):
     return found
 
 
-def part_taken(op, left, right):
+def slid(ops, texts, blocks):
+    """The source's changes (changes_between()'s ops), each that only adds lines or only takes lines
+    away moved along the equal lines around it to where it meets the fewest blocks of its text (texts,
+    each split into its lines; blocks, each text's [first, last] from 1, or None), of those the nearest
+    to where the line diff put it. A line diff may put a paragraph added after another as "</p>", a
+    blank line, "<p>" and its text: as true as a blank line, "<p>", its text and "</p>", but its first
+    line in the paragraph before, whose rendered change would take it."""
+    moved = []
+    for at, op in enumerate(ops):
+        tag, a0, a1, b0, b1 = op
+        side = 1 if a0 == a1 else 0 if b0 == b1 else None
+        if side is None:
+            moved.append(op)
+            continue
+        lines, (lo, hi) = texts[side], (op[3:5] if side else op[1:3])
+        # Along the equal lines between the change before it, as moved, and the one after.
+        floor = moved[-1][4 if side else 2] if moved else 0
+        ceiling = ops[at + 1][3 if side else 1] if at + 1 < len(ops) else len(lines)
+        shifts, up, down = [0], 0, 0
+        while lo + up - 1 >= floor and lines[lo + up - 1] == lines[hi + up - 1]:
+            up -= 1
+            shifts.append(up)
+        while hi + down < ceiling and lines[lo + down] == lines[hi + down]:
+            down += 1
+            shifts.append(down)
+        met = lambda shift: sum(1 for place in blocks[side] if place and place[0] - 1 < hi + shift and lo + shift < place[1])
+        shift = min(shifts, key=lambda shift: (met(shift), abs(shift)))
+        moved.append((tag, a0 + shift, a1 + shift, b0 + shift, b1 + shift))
+    return moved
+
+
+def part_taken(op, left, right, texts):
     """The part of a change of the source (changes_between()'s op) a rendered change takes, its lines
     in the new text right and in the old text left ([first, last] from 1, or None): (left start, left
     end, right start, right end), counted from 0, the ends left out; None where it takes none. Of a
@@ -3005,18 +3036,34 @@ def part_taken(op, left, right):
     selection takes them (spansWithin() in page/editor.js); a change that only removed lines, within
     right; and else its old lines in left alone, removed, its new lines left to the change they
     render in (a removed paragraph's lines and the next one's, rewrapped, can be one change of the
-    source)."""
+    source). Of a change that only adds lines or only takes lines away, the blank lines beside the
+    part taken go with it (texts, each split into its lines): they render nothing, and left behind
+    they would be a change no rendered one takes."""
     _, a0, a1, b0, b1 = op
     if right:
         start, end = right[0] - 1, right[1]
         if b1 > b0 and max(b0, start) < min(b1, end):
             first, last = max(b0, start), min(b1, end)
+            if a0 == a1:
+                first, last = with_blanks(texts[1], first, last, b0, b1)
             return min(a0 + first - b0, a1), a1 if last == b1 else min(a0 + last - b0, a1), first, last
         if b1 == b0 and start < b0 < end:
             return a0, a1, b0, b1
     if left and max(a0, left[0] - 1) < min(a1, left[1]):
-        return max(a0, left[0] - 1), min(a1, left[1]), b0, b0
+        first, last = max(a0, left[0] - 1), min(a1, left[1])
+        if b0 == b1:
+            first, last = with_blanks(texts[0], first, last, a0, a1)
+        return first, last, b0, b0
     return None
+
+
+def with_blanks(lines, first, last, start, end):
+    """Lines first..last (from 0, the end left out) with the blank lines beside them, within start..end."""
+    while first > start and not lines[first - 1].strip():
+        first -= 1
+    while last < end and not lines[last].strip():
+        last += 1
+    return first, last
 
 
 def is_beside(op, sides, texts):

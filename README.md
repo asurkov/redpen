@@ -156,7 +156,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   `sourcepos` places: the bar over the doc has the current change's **Accept** (**Unaccept** in
   Accepted), its **↓**, and **Revise**, with `a`, Space and `r` as in the source, and `n` and `p` step
   through the changes, on into the files around it. Changes in one block of the source go together,
-  and the bar says so ("with 1 more"); a removed block takes its old lines alone. A change on lines of
+  and the bar says so ("with 1 more"); a removed block takes its old lines alone. A block added or
+  removed takes the blank lines beside it, and none of the block next to it: where the source's diff
+  could start an added paragraph with the closing `</p>` of the one before, it starts it after. A change on lines of
   the source that did not change (a paragraph split by a blank line, or two joined) takes the change
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in

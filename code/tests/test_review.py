@@ -1252,6 +1252,30 @@ class RenderedSpec(unittest.TestCase):
         # Each definition its own block: accepting one takes its own line alone.
         self.assertEqual(sorted(placed['right'] for placed in diff['lines'].values() if placed['right']), [[3, 3], [5, 5]])
 
+    def test_a_change_takes_no_line_of_a_block_added_after_it(self):
+        # The line diff may put a paragraph added after another as "</p>, a blank line, <p>, its text", its
+        # first line in the other paragraph's lines, whose change would take it and leave two </p> there.
+        old = '<h2>A</h2>\n<p>\nAlpha beta.\nMore text.\n</p>\n\n<p class="x">\nGamma.\n</p>\n'
+        new = old.replace('Alpha beta.', 'Alpha delta.').replace('\n\n<p class="x">', '\n\n<p>\nNew.\n</p>\n\n<p class="x">')
+        write(self.top, {'spec/section/a.html': old})
+        git(self.top, 'commit', '-qam', 'old')
+        write(self.top, {'spec/section/a.html': new})
+        rv = reviewed(self.top)
+        key = listed(rv)['spec/section/a.html']['key']
+
+        def diff():
+            pending = self.rendered(rv).get('pending') or []
+            rv.keep_renders([{'id': item['id'], 'html': self.render(rv, item['src'].split('/')[1])} for item in pending])
+            return self.rendered(rv)
+
+        by_right = {tuple(placed['right']): placed for placed in diff()['lines'].values() if placed['right']}
+        self.assertEqual(by_right[(2, 5)]['spans'], [{'leftStart': 2, 'leftEnd': 3, 'rightStart': 2, 'rightEnd': 3}])
+        rv.apply(key, 'accept', by_right[(2, 5)]['spans'], scratch.expected(rv, key, 'accept'))
+        self.assertEqual(rv.opened(key)['texts']['base']['text'], old.replace('Alpha beta.', 'Alpha delta.'))
+        # The added paragraph's change takes the rest, its blank line with it.
+        rv.apply(key, 'accept', next(iter(diff()['lines'].values()))['spans'], scratch.expected(rv, key, 'accept'))
+        self.assertIsNone(listed(rv)['spec/section/a.html']['pending'])
+
     def test_a_spec_renders_anew_each_day_as_respec_dates_it_so(self):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})
         rv = reviewed(self.top)
