@@ -137,6 +137,8 @@ active_seconds = 12 * 3600
 # The git reviews whose files are being found now, and the lock that set is read and written under.
 scans = set()
 scans_lock = threading.Lock()
+# The HEAD of each git review's work tree as its page's poll found it last, by review (head_moved()).
+heads_seen = {}
 
 # What each action reads and writes: the two texts the change lies between, the one written, and
 # whether the left text's lines go into the right one (else the right one's into the left).
@@ -3461,6 +3463,16 @@ def checked_out(top, commit, name, is_link=False):
     return data if data is not None else git(top, 'cat-file', 'blob', spec)
 
 
+def head_moved(review):
+    """Whether the HEAD of a git review's work tree moved since its page's poll last asked: a commit, an
+    amend or a rebase made while the page is open. Not on the first ask, which its page's loading
+    follows already (rescan())."""
+    head = (git(review.git['repo'], 'rev-parse', 'HEAD') or b'').decode().strip()
+    was = heads_seen.get(review.session)
+    heads_seen[review.session] = head
+    return bool(was) and head != was
+
+
 def rescan(review, lock):
     """Finds a git review's files anew behind the page, one search at a time, after carrying the
     record over to its new base if the branch was rebased, under the records' lock; a failure
@@ -3680,8 +3692,11 @@ def get(h, path):
         # Read under the lock: a git review may have been carried over to another base meanwhile.
         review = Review(found.group(1))
         if found.group(2) == 'files':
-            # What a commit took of the session's changes is accepted before the list is read.
+            # What a commit took of the session's changes is accepted before the list is read; a git review
+            # whose HEAD moved while its page is open is carried over behind it, as its page loading does.
             review.checkpoint()
+            if review.git and head_moved(review):
+                rescan(review, kept_lock(h))
             review.take_others_changes()
             return send_json(h, {**review.listing(), 'committed': review.last_commit()})
         if found.group(2) == 'journal':

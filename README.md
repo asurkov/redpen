@@ -378,9 +378,10 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   A review is found by its repository, `REV` and branch.
 - Against `HEAD` on a branch, the review follows `HEAD`: after a commit made on top (from the page or
   anywhere else), an amend or a rebase, it is carried over to the commit `HEAD` is at, as above and
-  under the same URL, at once after the page's own Commit, else as the page loads again or the command
-  runs again. What a commit took leaves the review; what was accepted of the rest stays accepted; the
-  page says so once ("Committed", or after an amend or a rebase "rebased"), and History has a line.
+  under the same URL, at once after the page's own Commit, within seconds while its page is open (its
+  poll sees `HEAD` move), else as the page loads again or the command runs again. What a commit took
+  leaves the review; what was accepted of the rest stays accepted; the page says so once
+  ("Committed", or after an amend or a rebase "rebased"), and History has a line.
   With everything committed it has nothing pending. With no branch checked out, what was accepted
   stays accepted while the base commit is the same; another base commit is another review.
 - The page shows the files the record has at once and looks for others behind it (the header says

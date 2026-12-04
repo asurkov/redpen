@@ -1026,6 +1026,24 @@ class GitFollowsHead(unittest.TestCase):
         self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
         self.assertCarried(review.Review(self.rv.session))
 
+    def polled(self):
+        """The page's poll of its file list."""
+        answer = io.BytesIO()
+        h = mock.Mock(path=f'/api/{self.rv.session}/files', command='GET', wfile=answer, server=mock.Mock(locks={}))
+        review.respond(h, 'GET')
+        return json.loads(answer.getvalue())
+
+    def test_an_open_page_follows_a_commit_made_meanwhile(self):
+        self.polled()
+        git(self.top, 'commit', '-qm', 'a', 'a.md')
+        self.polled()
+        for _ in range(100):
+            if self.rv.session not in review.scans:
+                break
+            time.sleep(0.05)
+        self.assertCarried(review.Review(self.rv.session))
+        self.assertEqual(set(self.polled()['files'][n]['path'].rsplit('/', 1)[1] for n in range(2)), {'b.md', 'c.md'})
+
 
 class Scope(unittest.TestCase):
     """A session's review scoped to a patch of its work (--scope): its files alone, a change the recorder did
