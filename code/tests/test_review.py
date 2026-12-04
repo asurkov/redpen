@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import contextlib, datetime, io, json, os, re, time, unittest
+import base64, contextlib, datetime, io, json, os, re, time, unittest
 from unittest import mock
 
 import scratch
@@ -1234,6 +1234,22 @@ class Rendered(unittest.TestCase):
         diff = self.rendered_now(rv, listed(rv)['docs/a.md']['key'])
         self.assertEqual(diff['blocks'], [[1, 1, 'Notes', True], [3, 3, 'Alpha see this', True], [5, 5, 'one', True],
                                           [6, 6, 'two more', False], [8, 8, 'Gamma delta', True]])
+
+    def test_each_texts_images_are_its_own(self):
+        old, new = b'\x89PNG\r\n\x1a\n' + bytes(16), b'\x89PNG\r\n\x1a\n' + bytes([1]) * 16
+        (self.top / 'docs/pic.png').write_bytes(old)
+        write(self.top, {'docs/a.md': '# Notes\n\n![a picture](pic.png)\n'})
+        git(self.top, 'add', '-A')
+        git(self.top, 'commit', '-qm', 'pic')
+        (self.top / 'docs/pic.png').write_bytes(new)
+        write(self.top, {'docs/a.md': '# Notes\n\n![a picture](pic.png) Now blue.\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        shown = lambda side: self.asked(f'/api/{rv.session}/rendered/{key}?left={side}&right={side}')[1]['html']
+        # The doc as it was shows the image as it was; as it is now, the image now.
+        self.assertIn(base64.b64encode(old).decode(), shown('base'))
+        self.assertNotIn(base64.b64encode(new).decode(), shown('base'))
+        self.assertIn(base64.b64encode(new).decode(), shown('disk'))
 
     def test_its_relative_images_are_the_work_tree_s_and_no_other_file_is_read(self):
         (self.top / 'docs/pic.png').write_bytes(b'\x89PNG\r\n\x1a\n' + bytes(16))

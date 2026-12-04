@@ -2854,10 +2854,10 @@ def unchanged_text(top, path):
     return {'path': path, 'sha': sha(data), 'text': shown(data)}
 
 
-def rendered(path, left, right):
+def rendered(path, left, right, images=(None, None)):
     """A Markdown file's two texts as the page's Rendered view shows them: rendered and diffed block by
     block as docdiff diffs a doc (../base/rendered_diff.py), {html, changes, lines, unrendered}. Their
-    relative images are the work tree's, for both texts: the record keeps no other.
+    relative images are each text's own (images: a reader of each, side_image()), else the work tree's.
 
     lines, by each rendered change's key: the source lines its blocks come from on each side, {left,
     right}, each [first, last] from 1 or None, and spans, the parts of the source's changes it takes,
@@ -2873,7 +2873,8 @@ def rendered(path, left, right):
     diff = shared('rendered_diff')
     try:
         raws = [diff.render(text.encode()) if text else '' for text in (left, right)]
-        page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), work_tree_image) for raw in raws), 'r')
+        page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(path), read or work_tree_image)
+                                                  for raw, read in zip(raws, images)), 'r')
         return {'html': page, 'changes': changes, **placed_in_source(diff, (left, right), raws, pieces, page)}
     except FileNotFoundError:
         raise Refusal(500, 'pandoc is not installed: brew install pandoc')
@@ -2883,7 +2884,17 @@ def rendered(path, left, right):
 
 def work_tree_image(place):
     """An image a rendered doc shows, as the work tree has it; None for a file that is no image."""
-    data = read_bytes(pathlib.Path(place))
+    return image_shown(place, read_bytes(pathlib.Path(place)))
+
+
+def side_image(review, name):
+    """What reads the images a rendered doc shows as the review's text name (orig, base, disk) has them:
+    an image of the record's as that text of it is, any other as the work tree has it (side_text())."""
+    return lambda place: image_shown(place, review.side_text(place, name))
+
+
+def image_shown(place, data):
+    """The file's bytes, data, where they are an image a rendered doc shows; else None."""
     return data if data and len(data) <= shown_bytes and (image_type(data) or place.lower().endswith('.svg')) else None
 
 
@@ -2907,13 +2918,13 @@ def spec_index(path, top):
         folder = os.path.dirname(folder)
 
 
-def rendered_spec(kept, path, texts, top, index, sources, sides):
+def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, None)):
     """An .html file of a ReSpec spec (index, its entry file) as the page's Rendered view shows it: the
     whole spec, as the view's two texts (sides) have its sources, rendered by the page and diffed as
     rendered() diffs Markdown, its blocks placed in the file's source by the marks they come with
     (../base/respec.py). Until the renders of both, by their sources' names, are kept (kept, the review's
     folder), {pending}: each one the page is to make, {id, src}, src the address its frame loads, from the
-    review's API.
+    review's API. Its relative images are each text's own (images, as rendered() takes them).
 
     A change of the spec's other files names that file (elsewhere), where it is accepted. The source's
     changes no rendered change takes are counted (unrenderedCount) and not offered: whether taking them
@@ -2929,7 +2940,8 @@ def rendered_spec(kept, path, texts, top, index, sources, sides):
     diff, respec = shared('rendered_diff'), shared('respec')
     pages = [respec.undated(place.read_text()) for place in got]
     raws = [respec.unmarked(page) for page in pages]
-    page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(index), work_tree_image) for raw in raws), 'r')
+    page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(index), read or work_tree_image)
+                                              for raw, read in zip(raws, images)), 'r')
     blocks, elsewhere = zip(*(spec_block_lines(diff, respec, marked, os.path.relpath(path, top), top) for marked in pages))
     return {'html': page, 'changes': changes, **placed_in_source(diff, texts, raws, pieces, page, blocks, elsewhere)}
 
@@ -3653,9 +3665,11 @@ def get(h, path):
             top = review.top()
             index = spec_index(opened['path'], top)
             sources = [review.spec_sources(index, name) for name in named] if index else None
+        # Each text's images as it has them, read without the lock as the renders are: written whole.
+        images = [side_image(review, name) for name in named]
         if index:
-            return send_json(h, rendered_spec(review.folder, opened['path'], texts, top, index, sources, named))
-        return send_json(h, rendered(opened['path'], *texts))
+            return send_json(h, rendered_spec(review.folder, opened['path'], texts, top, index, sources, named, images))
+        return send_json(h, rendered(opened['path'], *texts, images))
     found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk)/(.+)', path)
     if found:
         return send_source(h, *found.groups())

@@ -151,8 +151,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A Markdown file (`.md`) has **Rendered** in the file bar, an icon of a page with an eye (its name in
   its tooltip and for screen readers), or `v`: the view's two texts rendered by pandoc and diffed block
   by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and removed in a block, blocks
-  added, removed or rewritten whole, the old text folded above the new; its relative images are the
-  work tree's, for both texts. The doc is in a frame that runs none of its own
+  added, removed or rewritten whole, the old text folded above the new; its relative images are each
+  text's own, an image the review has as that text has it, any other the work tree's (a spec's too).
+  The doc is in a frame that runs none of its own
   scripts or handlers. A change's actions take the lines of the source it comes from, which pandoc's
   `sourcepos` places: the bar over the doc has the current change's **Accept** (**Unaccept** in
   Accepted), its **↓**, and **Revise**, with `a`, Space and `r` as in the source, and `n` and `p` step
