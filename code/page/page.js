@@ -1305,6 +1305,14 @@ function counts(count) {
   return [span('plus', `+${count.added}`), ' ', span('minus', `−${count.removed}`)];
 }
 
+// Shows a view (pending, accepted, all): the same file in it, if it has changes there, else its first.
+function showView(name) {
+  return queued(async () => {
+    state.view = name;
+    drawViews();
+    await show(inView().some(file => file.key === state.key) ? state.key : listed()[0]?.key || null);
+  });
+}
 
 function drawViews() {
   for (const tab of document.querySelectorAll('#views button')) {
@@ -2535,7 +2543,7 @@ async function main() {
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView,
+    takeKey, stepNow, toggleView, toggleAllDiff, showView, keepChoice: keepView,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
@@ -2574,12 +2582,7 @@ async function main() {
   byId('reviewedButton').addEventListener('click', () => showReviewed(!state.areReviewedShown));
   sizeListBySplitter();
   for (const tab of document.querySelectorAll('#views button')) {
-    tab.addEventListener('click', () => queued(async () => {
-      state.view = tab.dataset.view;
-      drawViews();
-      // The same file in the other view, if it has changes there.
-      await show(inView().some(file => file.key === state.key) ? state.key : listed()[0]?.key || null);
-    }));
+    tab.addEventListener('click', () => showView(tab.dataset.view));
   }
   byId('previousChange').addEventListener('click', () => step('previous'));
   byId('nextChange').addEventListener('click', () => step('next'));

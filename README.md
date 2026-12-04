@@ -195,7 +195,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   browser keeping it, until `v` again. **Diff**, **Old** and **New** beside it show the doc with its
   changes marked, or as the view's older text or its newer one reads, nothing marked, to read it whole
   (in Pending, as accepted and as it is now); the choice holds from file to file till the page loads
-  again, and going to a place (a line, a thread, an overview block) shows the diff. In Old and New a
+  again, and going to a place (a line, a thread, an overview block) shows the diff. In Accepted, whose
+  newer text is the one accepted, a file with changes still pending (an edit made after an accept) has a
+  line over its Diff and New saying they are not shown, with **Show pending**, which opens it in Pending,
+  the mode kept: New there reads the file as it is now. In Old and New a
   click on a block and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.

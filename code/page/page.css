@@ -617,8 +617,29 @@ body.listHidden #splitter {
 }
 
 #rendered[hidden],
-#renderedThreads[hidden] {
+#renderedThreads[hidden],
+#omittedChanges[hidden] {
   display: none;
+}
+
+/* What the doc as accepted leaves out: the file's changes still pending, edited after an accept, say.
+   Marked as a thread is, so that it is not taken for the bar's quiet notes. */
+#omittedChanges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--amber);
+  background: var(--panel);
+  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+}
+
+#omittedChanges button {
+  padding: 0 8px;
+  line-height: 18px;
+  font-size: 11px;
 }
 
 #renderedBar {

@@ -256,12 +256,35 @@ function drawRenderedBar() {
     bar.dataset.drawn = drawing;
     drawRenderedButtons(view, bar, changes, current, change);
   }
+  drawOmittedChanges(view);
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
   renderedView.markThreadedBlocks([...threadSpots().keys()]);
   const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
   renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
+}
+
+// Under the bar, where the doc shows the accepted text (Accepted's Diff and New) and the file has changes
+// still pending: that they are not shown, and a way to them. Without it, New there reads as the file,
+// and an edit made after an accept, one a comment asked for, seems not made.
+function drawOmittedChanges(view) {
+  const omitted = byId('omittedChanges');
+  const file = state.files.find(candidate => candidate.key === state.key);
+  const pending = view.right === 'base' && mode !== 'old' ? file?.pending : null;
+  // A poll that found nothing new leaves the button alone, as the bar's.
+  const drawing = JSON.stringify([state.key, pending]);
+  if (drawing === omitted.dataset.drawn) {
+    return;
+  }
+  omitted.dataset.drawn = drawing;
+  omitted.hidden = !pending;
+  if (!pending) {
+    return omitted.replaceChildren();
+  }
+  const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
+  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: this is the doc as accepted, not the file as it is now`));
+  button(omitted, 'Show pending', () => shell.showView('pending')).title = 'Show this file in Pending: its Diff marks the changes pending, its New reads the file as it is now';
 }
 
 function drawRenderedButtons(view, bar, changes, current, change) {
