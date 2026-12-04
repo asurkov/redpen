@@ -33,6 +33,8 @@ SHORT = 6
 FOLD = 200
 TAG = re.compile(r'<(/?)([a-zA-Z][\w-]*)[^>]*?(/?)>')
 VOID = {'area', 'br', 'col', 'hr', 'img', 'input', 'wbr'}
+# An image, which a block's word diff shows as it shows a word: removed, struck; added, marked.
+IMAGE = re.compile(r'<img\b', re.I)
 # Elements that sit in a line of text: bare text between blocks, with these in it, is a block of its own.
 INLINE = {'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'img', 'ins', 'kbd',
           'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr'}
@@ -77,6 +79,11 @@ def words(tokens):
     return [t.strip() for t in tokens if not is_tag(t) and t.strip()]
 
 
+def shown_marks(tokens):
+    """What a change shows of tokens, for its key: their words, and a mark of each image, by its tag."""
+    return [*words(tokens), *(f'img:{hashlib.sha1(t.encode()).hexdigest()[:8]}' for t in tokens if IMAGE.match(t))]
+
+
 def nesting(page):
     """What a piece of a block does to its nesting: its block tags, less each open tag its close tag
     follows and each close tag an open tag of the same name follows (an item split in two)."""
@@ -97,7 +104,8 @@ def diff(old, new, gid):
     key = lambda t: t if is_tag(t) else t.strip()
     sm = difflib.SequenceMatcher(None, [key(t) for t in a], [key(t) for t in b], autojunk=False)
     out, n, split = [], 0, True
-    # Changes with text to show; one that only changes a tag, a link target say, renders as nothing.
+    # Changes with text or an image to show; one that only changes another tag, a link target say, renders as
+    # nothing.
     shown = set()
     # Per change: CONTEXT words before it, what it removes and adds, the unchanged words inside it,
     # and CONTEXT words after it. Hashed, that is the key an accept is stored under.
@@ -116,7 +124,7 @@ def diff(old, new, gid):
                 out.extend(run)
             run.clear()
         for t in tokens:
-            if is_tag(t):
+            if is_tag(t) and not IMAGE.match(t):
                 flush()
                 if keep_tags:
                     out.append(t)
@@ -139,7 +147,7 @@ def diff(old, new, gid):
         if split:
             n, split = n + 1, False
             sig[n] = [*last[-CONTEXT:], '|']
-        sig[n] += ['-', *words(a[i1:i2]), '+', *words(b[j1:j2])]
+        sig[n] += ['-', *shown_marks(a[i1:i2]), '+', *shown_marks(b[j1:j2])]
         parts.append((n, ''.join(a[i1:i2]), ''.join(b[j1:j2])))
         if i2 > i1:
             wrap(a[i1:i2], 'del', False)

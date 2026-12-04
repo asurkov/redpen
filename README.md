@@ -150,8 +150,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   size in pixels and bytes; SVG is text, and diffed as text.
 - A Markdown file (`.md`) has **Rendered** in the file bar, an icon of a page with an eye (its name in
   its tooltip and for screen readers), or `v`: the view's two texts rendered by pandoc and diffed block
-  by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and removed in a block, blocks
-  added, removed or rewritten whole, the old text folded above the new; its relative images are each
+  by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and removed in a block (an
+  image changed in one shows as it was, faded, and as it is, each edged), blocks added, removed or
+  rewritten whole, the old text folded above the new; its relative images are each
   text's own, an image the review has as that text has it, any other the work tree's (a spec's too).
   The doc is in a frame that runs none of its own
   scripts or handlers. A change's actions take the lines of the source it comes from, which pandoc's

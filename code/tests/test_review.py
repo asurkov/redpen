@@ -1253,6 +1253,18 @@ class Rendered(unittest.TestCase):
         self.assertEqual(diff['blocks'], [[1, 1, 'Notes', True], [3, 3, 'Alpha see this', True], [5, 5, 'one', True],
                                           [6, 6, 'two more', False], [8, 8, 'Gamma delta', True]])
 
+    def test_a_changed_image_in_a_paragraph_shows_as_it_was_and_as_it_is(self):
+        diff = review.shared('rendered_diff')
+        old = '<p>See <img src="data:image/png;base64,OLD" alt="the dot" /> here.</p>'
+        new = '<p>See <img src="data:image/png;base64,NEW" alt="the dot" /> here.</p>'
+        page, changes, _ = diff.block_diff(old, new, 'r')
+        self.assertEqual(changes, 1)
+        self.assertRegex(page, r'<del class="chg"[^>]*><img src="data:image/png;base64,OLD"')
+        self.assertRegex(page, r'<ins class="chg"[^>]*><img src="data:image/png;base64,NEW"')
+        # Two images changed alike in one doc are two changes, each under a key of its own.
+        twice = diff.block_diff(old + old.replace('See', 'Also'), new + new.replace('NEW', 'NEWER').replace('See', 'Also'), 'r')[0]
+        self.assertEqual(len(set(re.findall(r'data-k="(\w+)"', twice))), 2)
+
     def test_each_texts_images_are_its_own(self):
         old, new = b'\x89PNG\r\n\x1a\n' + bytes(16), b'\x89PNG\r\n\x1a\n' + bytes([1]) * 16
         (self.top / 'docs/pic.png').write_bytes(old)

@@ -99,6 +99,21 @@ del {
   text-decoration: line-through;
 }
 
+/* An image changed in a block: the one removed faded, each edged in its side's colour. */
+del img,
+ins img {
+  outline: 2px solid var(--removed);
+  outline-offset: 2px;
+}
+
+del img {
+  opacity: 0.6;
+}
+
+ins img {
+  outline-color: var(--added);
+}
+
 /* Blocks added, removed or rewritten whole, edged in the margin; a rewritten block's old text folded
    above its new one. */
 .blk {

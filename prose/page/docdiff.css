@@ -33,6 +33,7 @@ button:not(:disabled):hover{background:var(--hover)} button:focus-visible{outlin
 .cpt b{color:var(--ink);font-weight:600}
 ins{background:var(--added-wash);text-decoration:none;box-shadow:inset 0 -2px var(--added)}
 del{background:var(--removed-wash);color:var(--removed);text-decoration:line-through}
+del img,ins img{outline:2px solid var(--removed);outline-offset:2px}del img{opacity:.6}ins img{outline-color:var(--added)}
 .chg{cursor:pointer}
 .blk{border-left:3px solid var(--line);padding-left:10px;margin-left:-13px} li.blk{margin-left:0;padding-left:6px} dd.blk{margin-left:27px}
 .blk[data-kind=add]{border-color:var(--added)} .blk[data-kind=del]{border-color:var(--removed)} .blk[data-kind=rw]{border-color:var(--amber)}
