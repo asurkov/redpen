@@ -910,9 +910,9 @@ class Commit(unittest.TestCase):
         self.rv.keep_overview_commit({self.tree()['top']: 'Change a'}, None)
         self.assertEqual((self.tree()['draft'], self.rv.ask_commit()['isDrafting']), ('Change a', False))
 
-    def test_a_file_edited_elsewhere_too_is_left_out_with_its_lines(self):
+    def test_a_file_edited_elsewhere_too_is_left_out_and_committed_whole_once_named(self):
         # Another session's change after this one's, all accepted: the page takes it in, and it is not this
-        # session's to commit.
+        # session's alone to commit.
         write(self.top, {'a.py': 'A1\nanother session\n'})
         self.rv.take_others_changes()
         tree = self.tree()
@@ -920,6 +920,18 @@ class Commit(unittest.TestCase):
         left = {os.path.basename(f['path']): f for f in tree['left']}
         self.assertEqual((left['a.py']['why'], left['a.py']['all']['added'], left['a.py']['all']['removed']),
                          ('edited elsewhere', 2, 1))
+        # With nothing of the session's alone to commit, nobody drafts, and no draft is asked: it would be of
+        # no file.
+        write(review.store / self.who / 'review', {'mod-watcher': 'idle'})
+        plan = self.rv.ask_commit(is_redrafted=True)
+        self.assertEqual((plan['drafter'], plan['isDrafting']), (None, False))
+        # Ticked on the page, it is committed whole, the other session's change with it; one still to review
+        # is not.
+        with self.assertRaises(review.Refusal):
+            self.rv.commit(tree['top'], [f'{self.top}/b.py'], 'Change b')
+        self.rv.commit(tree['top'], [f'{self.top}/a.py'], 'Change a, and theirs')
+        self.assertEqual(git(self.top, 'show', 'HEAD:a.py'), 'A1\nanother session\n')
+        self.assertEqual([os.path.basename(f['path']) for f in self.tree()['left']], ['b.py'])
 
     def test_the_branch_says_where_a_push_goes(self):
         self.assertIsNone(self.tree()['upstream'])

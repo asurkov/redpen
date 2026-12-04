@@ -2065,8 +2065,11 @@ const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new S
 // of one file or of several.
 const leftOutMeanings = {
   'still to review': isMany => `Not all reviewed: accept or reject what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
-  'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Commit ${isMany ? 'them' : 'it'} yourself.`,
+  'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Tick ${isMany ? 'one' : 'it'} to commit it whole, those changes with it.`,
 };
+// The files left out as edited elsewhere that the user ticked, to commit whole: none, each time the popover
+// opens.
+const tickedElsewhere = new Set();
 
 async function openCommit() {
   byId('commit').hidden = false;
@@ -2082,6 +2085,7 @@ function closeCommit() {
   byId('commit').hidden = true;
   byId('commitButton').classList.remove('chosen');
   commitState.waits++;
+  tickedElsewhere.clear();
 }
 
 // Under the Commit button, its pointer at the button's middle, kept in the window.
@@ -2193,7 +2197,8 @@ function renderCommit() {
     } else {
       section.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'Nothing accepted here differs from the last commit.' }));
     }
-    // Those left out, by why, each why said once over its files; a file's name opens it in the review.
+    // Those left out, by why, each why said once over its files: one still to review opens in the review at
+    // a click; one edited elsewhere has a box, unticked, to commit it all the same.
     if (tree.left.length) {
       const group = section.appendChild(document.createElement('div'));
       group.className = 'commitGroup commitLeft';
@@ -2204,6 +2209,20 @@ function renderCommit() {
         reason.className = 'leftReason';
         reason.append(span(`state${why === 'edited elsewhere' ? ' again' : ''}`, why), ' ', leftOutMeanings[why]?.(files.length > 1) ?? '');
         for (const left of files) {
+          if (why === 'edited elsewhere') {
+            const row = group.appendChild(document.createElement('label'));
+            row.className = 'commitFile';
+            const box = row.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: tickedElsewhere.has(left.path) }));
+            box.addEventListener('change', () => {
+              if (box.checked) {
+                tickedElsewhere.add(left.path);
+              } else {
+                tickedElsewhere.delete(left.path);
+              }
+            });
+            fileRow(row, left);
+            continue;
+          }
           const row = fileRow(group.appendChild(document.createElement('button')), left);
           row.className = 'commitFile out';
           row.title = `${row.title}\nOpen it in the review`;
@@ -2226,7 +2245,7 @@ function renderCommit() {
         }
       }
     }
-    if (tree.files.length) {
+    if (tree.files.length || tree.left.some(left => left.why === 'edited elsewhere')) {
       // The message as text, or in its box (the box holds it either way, for Commit).
       const status = section.appendChild(document.createElement('div'));
       const text = section.appendChild(document.createElement('div'));
@@ -2334,7 +2353,8 @@ function drawDraftStatus(top) {
 }
 
 async function commitTree(tree, input, isPushed) {
-  const paths = tree.files.filter(file => !commitState.unticked.has(file.path)).map(file => file.path);
+  const paths = [...tree.files.filter(file => !commitState.unticked.has(file.path)), ...tree.left.filter(left => tickedElsewhere.has(left.path))]
+    .map(file => file.path);
   const message = input.value.trim();
   if (!paths.length || !message) {
     toast(paths.length ? 'Write the commit message first.' : 'Tick a file to commit.');

@@ -1663,7 +1663,7 @@ class Review:
         left out, each with why; the branch, and the one a push goes to (None with no upstream); and the
         message drafted for just those files as they read (review/commit-draft.json), with the overview or
         as the page asked. drafter: who drafts the message the page asks for, the session's agent while its
-        Claude Code mod runs, else None; isDrafting: an ask of the page's waits for it
+        Claude Code mod runs and a work tree has files of the session's alone to draft it of, else None; isDrafting: an ask of the page's waits for it
         (review/commit-ask.json), commit_draft_seconds at most; failedDraft: why the last ask brought no
         draft, once it waits no more for one, else None."""
         if self.git:
@@ -1684,7 +1684,8 @@ class Review:
                           'upstream': (git(top, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}') or b'').decode().strip() or None,
                           'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
-        drafter = self.agent() if shared('channel').mod_state(self.session) else None
+        # Files edited elsewhere alone: a draft would be of no file of the session's.
+        drafter = self.agent() if shared('channel').mod_state(self.session) and any(tree['files'] for tree in trees) else None
         is_waiting = bool(drafter and asked.get('time') and str(draft.get('answered') or '') < asked['time'])
         failed = None
         if is_waiting:
@@ -1790,17 +1791,19 @@ class Review:
 
     def commit(self, top, paths, message, is_pushed=False):
         """The user's Commit on the page: commits in the work tree top the files named, as they read, with the
-        message; only files the plan has to commit there (a moved file's old place with it), and only them,
+        message; only files the plan has to commit there, or leaves out as edited elsewhere, which the user
+        ticked to commit whole, others' changes with them (a moved file's old place with it), and only them,
         whatever else is staged (git commit -- <paths>); then, is_pushed, pushes the branch. A commit git
         refuses (a hook, say) leaves staged no more than was. Returns the commit and what the push said."""
         tree = next((tree for tree in self.commit_plan()['trees'] if tree['top'] == top), None)
-        if not tree or not tree['files']:
+        committable = (tree['files'] + [left for left in tree['left'] if left['why'] == edited_elsewhere]) if tree else []
+        if not committable:
             raise Refusal(409, "Nothing of the session's is to commit there now.")
-        if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in tree['files']}:
+        if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in committable}:
             raise Refusal(409, 'Those are not the files the page showed to commit: open Commit again.')
         if not isinstance(message, str) or not message.strip():
             raise Refusal(400, 'The commit has no message.')
-        moved = {file['path']: file['movedFrom'] for file in tree['files'] if file['movedFrom']}
+        moved = {file['path']: file['movedFrom'] for file in committable if file['movedFrom']}
         names = [os.path.relpath(place, top) for path in paths for place in [path, *([moved[path]] if path in moved else [])]]
         staged = set((git(top, 'diff', '--cached', '--name-only', '-z', '--', *names) or b'').decode().split('\0'))
         for args in (['add', '-A', '--', *names], ['commit', '-q', '-m', message.strip(), '--', *names]):

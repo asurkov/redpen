@@ -80,9 +80,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the list has them (nothing of them pending, their text not HEAD's; a moved file with its old place);
   those left out, by why, each why said once over its files: **still to review** (accept or reject
   what is pending, and it goes in) or **edited elsewhere** (changed outside the session too, by another
-  session, you or a tool, so it holds changes that are not the session's: yours to commit), a file's
-  row opening it in the review; and the message, in the style of the tree's last 10 subjects, a subject
-  line alone, no attribution. The agent drafts it with the overview, as a turn that edited ends (the
+  session, you or a tool, so it holds changes that are not the session's: ticked, its box unticked at
+  first, it is committed whole, those changes with it), a file still to review opening in the review at
+  a click; and the message, in the style of the tree's last 10 subjects, a subject line alone, no
+  attribution. The agent drafts it with the overview, as a turn that edited ends (the
   answer's `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are
   reviewed, as they read then): it is there at once while those are the files to commit and read so.
   Else the popover asks, and the Claude Code mod drafts it by a fork of the session (`review.py

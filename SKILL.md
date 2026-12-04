@@ -105,7 +105,8 @@ The page's **Commit** asks for a commit message; the redpen plugin drafts it by 
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits
 three minutes at most. It lists the files to commit and those left out, by why: still to review, or edited
-elsewhere (changed outside the session too, so not the session's alone). The user commits from the page,
+elsewhere (changed outside the session too, so not the session's alone: committed whole only once the user
+ticks it). The user commits from the page,
 **Commit and push** by default or **Commit only**: never commit for them there.
 
 ### A patch of the session's work
