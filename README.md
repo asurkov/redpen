@@ -86,12 +86,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   answer's `"commit": {"<work tree>": "<message>"}`, of the files a commit takes once they are
   reviewed, as they read then): it is there at once while those are the files to commit and read so.
   Else the popover asks, and the Claude Code mod drafts it by a fork of the session (`review.py
-  --ask-commit`, `--commit-message`); the line over the box says "Claude is drafting the message…" while
-  the ask waits, three minutes at most, or till the mod says its fork brought none
+  --ask-commit`, `--commit-message`); the line over the message says "Claude is drafting the message…"
+  while the ask waits, three minutes at most, or till the mod says its fork brought none
   (`--commit-message-failed`): then "No draft came from Claude (why)", or, after a Redraft, "No new
-  draft came" over the draft there was. Else "Drafted by Claude" with **Redraft**, or **Use draft** where
-  you typed other words, which a draft never replaces. With no mod running (Codex, a session closed),
-  nothing is promised: the draft comes with the overview, or you write it. **Commit and push**, the main
+  draft came" over the draft there was. Else "Drafted by Claude". The message shows as text, with two
+  tiny icons at the line's end: **Redraft** (two arrows) and **Edit** (a pencil), which puts it in a
+  box in its place, as tall; the box shows by itself where there is no draft and none is coming. Words
+  you typed there stay, a draft never replaces them, and **Use draft** shows the draft again. With no
+  mod running (Codex, a session closed), nothing is promised: the draft comes with the overview, or
+  you write it. **Commit and push**, the main
   button, commits the ticked files alone, as they read (`git add -A -- <paths>`, `git commit -m … --
   <paths>`), whatever else is staged, then pushes the branch (60 seconds at most); **Commit only**
   leaves the push out. A commit git refuses (a hook, say) leaves staged only what was, and says why;

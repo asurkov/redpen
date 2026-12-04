@@ -34,8 +34,8 @@ const views = {
   },
 };
 const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
-// The icons buttons show in place of their words where the room is short, and the Rendered toggle's at all
-// times: Icons8's iOS line icons (https://icons8.com), each a path on a 50 by 50 grid.
+// The icons buttons show in place of their words where the room is short, and the Rendered toggle's and the
+// commit message's Redraft and Edit at all times: Icons8's iOS line icons (https://icons8.com), each a path on a 50 by 50 grid.
 const iconPaths = {
   files: 'M 2 6 A 1.0001 1.0001 0 0 0 1 7 L 1 43 A 1.0001 1.0001 0 0 0 2 44 L 48 44 A 1.0001 1.0001 0 0 0 49 43 L 49 7 A 1.0001 1.0001 0 0 0 48 6 L 2 6 z M 3 8 L 47 8 L 47 42 L 3 42 L 3 8 z M 6 10 A 1.0001 1.0001 0 0 0 5 11 L 5 39 A 1.0001 1.0001 0 0 0 6 40 L 10 40 A 1.0001 1.0001 0 0 0 11 39 L 11 11 A 1.0001 1.0001 0 0 0 10 10 L 6 10 z M 7 12 L 9 12 L 9 38 L 7 38 L 7 12 z',
   unchanged: 'M 35 6 C 33.355469 6 32 7.355469 32 9 L 32 12.5 L 18 23 L 18 21 C 18 19.355469 16.644531 18 15 18 L 3 18 C 1.355469 18 0 19.355469 0 21 L 0 29 C 0 30.644531 1.355469 32 3 32 L 15 32 C 16.644531 32 18 30.644531 18 29 L 18 27 L 32 37.5 L 32 41 C 32 42.644531 33.355469 44 35 44 L 47 44 C 48.644531 44 50 42.644531 50 41 L 50 33 C 50 31.355469 48.644531 30 47 30 L 35 30 C 33.355469 30 32 31.355469 32 33 L 32 35 L 18.6875 25 L 32 15 L 32 17 C 32 18.644531 33.355469 20 35 20 L 47 20 C 48.644531 20 50 18.644531 50 17 L 50 9 C 50 7.355469 48.644531 6 47 6 Z M 35 8 L 47 8 C 47.554688 8 48 8.445313 48 9 L 48 17 C 48 17.554688 47.554688 18 47 18 L 35 18 C 34.445313 18 34 17.554688 34 17 L 34 9 C 34 8.445313 34.445313 8 35 8 Z M 3 20 L 15 20 C 15.554688 20 16 20.445313 16 21 L 16 29 C 16 29.554688 15.554688 30 15 30 L 3 30 C 2.445313 30 2 29.554688 2 29 L 2 21 C 2 20.445313 2.445313 20 3 20 Z M 35 32 L 47 32 C 47.554688 32 48 32.445313 48 33 L 48 41 C 48 41.554688 47.554688 42 47 42 L 35 42 C 34.445313 42 34 41.554688 34 41 L 34 33 C 34 32.445313 34.445313 32 35 32 Z',
@@ -44,6 +44,8 @@ const iconPaths = {
   history: 'M 7.90625 0.96875 C 7.863281 0.976563 7.820313 0.988281 7.78125 1 C 7.316406 1.105469 6.988281 1.523438 7 2 L 7 12 L 17 12 C 17.359375 12.003906 17.695313 11.816406 17.878906 11.503906 C 18.058594 11.191406 18.058594 10.808594 17.878906 10.496094 C 17.695313 10.183594 17.359375 9.996094 17 10 L 10.34375 10 C 14.105469 6.304688 19.269531 4 25 4 C 36.664063 4 46 13.335938 46 25 C 46 36.664063 36.664063 46 25 46 C 13.335938 46 4 36.664063 4 25 C 4 21.566406 4.847656 18.207031 6.28125 15.34375 L 4.5 14.4375 C 2.933594 17.574219 2 21.234375 2 25 C 2 37.734375 12.265625 48 25 48 C 37.734375 48 48 37.734375 48 25 C 48 12.265625 37.734375 2 25 2 C 18.777344 2 13.117188 4.496094 9 8.5 L 9 2 C 9.011719 1.710938 8.894531 1.433594 8.6875 1.238281 C 8.476563 1.039063 8.191406 0.941406 7.90625 0.96875 Z M 24 9 L 24 23.28125 C 23.402344 23.628906 23 24.261719 23 25 C 23 25.171875 23.019531 25.339844 23.0625 25.5 L 16.28125 32.28125 L 17.71875 33.71875 L 24.5 26.9375 C 24.660156 26.980469 24.828125 27 25 27 C 26.105469 27 27 26.105469 27 25 C 27 24.261719 26.597656 23.628906 26 23.28125 L 26 9 Z',
   comment: 'M 25 3.0703125 C 12.415167 3.0703125 2.0703125 11.925365 2.0703125 23 C 2.0703125 29.427318 5.6219606 35.086611 11 38.712891 C 10.9916 38.928457 11.008101 39.280691 10.726562 40.324219 C 10.377821 41.617047 9.6731852 43.431687 8.2402344 45.464844 A 0.92959293 0.92959293 0 0 0 8.9960938 46.929688 C 15.173361 46.956575 18.748849 42.904801 19.304688 42.251953 C 21.133469 42.659115 23.028437 42.929687 25 42.929688 C 37.583869 42.929688 47.929688 34.074694 47.929688 23 C 47.929688 11.925306 37.583869 3.0703125 25 3.0703125 z M 25 4.9296875 C 36.716131 4.9296875 46.070312 13.088694 46.070312 23 C 46.070312 32.911306 36.716131 41.070312 25 41.070312 C 22.998026 41.070312 21.063469 40.831229 19.230469 40.384766 A 0.92959293 0.92959293 0 0 0 18.285156 40.705078 C 18.285156 40.705078 15.394898 43.984833 10.787109 44.759766 C 11.62014 43.264901 12.235187 41.869931 12.521484 40.808594 C 12.920492 39.329422 12.925781 38.326172 12.925781 38.326172 A 0.92959293 0.92959293 0 0 0 12.494141 37.541016 C 7.2672049 34.227589 3.9296875 28.943265 3.9296875 23 C 3.9296875 13.088635 13.282833 4.9296875 25 4.9296875 z M 14 16 A 1.0001 1.0001 0 1 0 14 18 L 36 18 A 1.0001 1.0001 0 1 0 36 16 L 14 16 z M 10 22 A 1.0001 1.0001 0 1 0 10 24 L 27 24 A 1.0001 1.0001 0 1 0 27 22 L 10 22 z M 33 22 A 1.0001 1.0001 0 1 0 33 24 L 40 24 A 1.0001 1.0001 0 1 0 40 22 L 33 22 z M 14 28 A 1.0001 1.0001 0 1 0 14 30 L 36 30 A 1.0001 1.0001 0 1 0 36 28 L 14 28 z',
   rendered: 'M32.41,3H7v44h17.29c-0.81-0.71-1.5-1.4-2.06-2H9V5h22v10h10v16.09c0.7,0.27,1.36,0.6,2,0.96V13.59L32.41,3z M33,13V6.42 L39.59,13H33z M36,50c-7.6,0-13.6-8.1-13.8-8.4L21.8,41l0.4-0.6C22.4,40.1,28.4,32,36,32s13.6,8.1,13.8,8.4l0.4,0.6l-0.4,0.6 C49.6,41.9,43.6,50,36,50z M24.3,41c1.5,1.8,6.2,7,11.7,7s10.3-5.2,11.7-7c-1.4-1.8-6.2-7-11.7-7S25.7,39.2,24.3,41z M36,47 c-3.3,0-6-2.7-6-6s2.7-6,6-6s6,2.7,6,6S39.3,47,36,47z M36,37c-2.2,0-4,1.8-4,4s1.8,4,4,4s4-1.8,4-4S38.2,37,36,37z M34,41 c0,1.1,0.9,2,2,2s2-0.9,2-2s-0.9-2-2-2S34,39.9,34,41z',
+  edit: 'M 43.125 2 C 41.878906 2 40.636719 2.488281 39.6875 3.4375 L 38.875 4.25 L 45.75 11.125 C 45.746094 11.128906 46.5625 10.3125 46.5625 10.3125 C 48.464844 8.410156 48.460938 5.335938 46.5625 3.4375 C 45.609375 2.488281 44.371094 2 43.125 2 Z M 37.34375 6.03125 C 37.117188 6.0625 36.90625 6.175781 36.75 6.34375 L 4.3125 38.8125 C 4.183594 38.929688 4.085938 39.082031 4.03125 39.25 L 2.03125 46.75 C 1.941406 47.09375 2.042969 47.457031 2.292969 47.707031 C 2.542969 47.957031 2.90625 48.058594 3.25 47.96875 L 10.75 45.96875 C 10.917969 45.914063 11.070313 45.816406 11.1875 45.6875 L 43.65625 13.25 C 44.054688 12.863281 44.058594 12.226563 43.671875 11.828125 C 43.285156 11.429688 42.648438 11.425781 42.25 11.8125 L 9.96875 44.09375 L 5.90625 40.03125 L 38.1875 7.75 C 38.488281 7.460938 38.578125 7.011719 38.410156 6.628906 C 38.242188 6.246094 37.855469 6.007813 37.4375 6.03125 C 37.40625 6.03125 37.375 6.03125 37.34375 6.03125 Z',
+  redraft: 'M 20 4 C 15.054688 4 11 8.054688 11 13 L 11 35.5625 L 5.71875 30.28125 L 4.28125 31.71875 L 11.28125 38.71875 L 12 39.40625 L 12.71875 38.71875 L 19.71875 31.71875 L 18.28125 30.28125 L 13 35.5625 L 13 13 C 13 9.144531 16.144531 6 20 6 L 31 6 L 31 4 Z M 38 10.59375 L 37.28125 11.28125 L 30.28125 18.28125 L 31.71875 19.71875 L 37 14.4375 L 37 37 C 37 40.855469 33.855469 44 30 44 L 19 44 L 19 46 L 30 46 C 34.945313 46 39 41.945313 39 37 L 39 14.4375 L 44.28125 19.71875 L 45.71875 18.28125 L 38.71875 11.28125 Z',
 };
 // The most lines changed, added and removed, the editor is given to compare: a file of 19,000 took
 // it 2.5 seconds, and it gives up at 5.
@@ -2057,7 +2059,8 @@ async function drawJournal() {
 // texts: what was typed in each work tree's box, which a draft never replaces; parts: each box and the line
 // over it that says who drafts it, by work tree; waits: the round of waiting for drafts, one at a time;
 // isRedrafted: Redraft asked since the popover opened.
-const commitState = { plan: null, texts: {}, unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
+// editing: the work trees whose message shows in its box, by Edit, not as text.
+const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
 // Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
 // of one file or of several.
 const leftOutMeanings = {
@@ -2070,6 +2073,7 @@ async function openCommit() {
   byId('commitButton').classList.add('chosen');
   placeCommit();
   commitState.results = {};
+  commitState.editing.clear();
   commitState.isRedrafted = false;
   await askCommit(false);
 }
@@ -2119,9 +2123,10 @@ async function askCommit(isRedrafted) {
   }
 }
 
-// Redraft: a new draft goes into the box, whatever was typed there.
+// Redraft: a new draft takes the message's place, whatever was typed there, and shows as text.
 function redraft(tree) {
   delete commitState.texts[tree.top];
+  commitState.editing.delete(tree.top);
   commitState.isRedrafted = true;
   return askCommit(true);
 }
@@ -2217,7 +2222,10 @@ function renderCommit() {
       }
     }
     if (tree.files.length) {
+      // The message as text, or in its box (the box holds it either way, for Commit).
       const status = section.appendChild(document.createElement('div'));
+      const text = section.appendChild(document.createElement('div'));
+      text.className = 'commitMessage';
       const input = section.appendChild(document.createElement('textarea'));
       input.dataset.top = tree.top;
       input.value = commitState.texts[tree.top] ?? tree.draft ?? '';
@@ -2225,7 +2233,7 @@ function renderCommit() {
         commitState.texts[tree.top] = input.value;
         drawDraftStatus(tree.top);
       });
-      commitState.parts[tree.top] = { input, status, files: tree.files.map(file => file.path).join('\n') };
+      commitState.parts[tree.top] = { input, text, status, files: tree.files.map(file => file.path).join('\n') };
       drawDraftStatus(tree.top);
       const foot = section.appendChild(document.createElement('div'));
       foot.className = 'commitFoot';
@@ -2264,7 +2272,8 @@ function fillDrafts() {
 
 // The line over a work tree's message: who drafts it and whether it is drafting, or drafted, with Redraft;
 // with a draft and other words typed, Use draft; none came, and why. Nothing where nobody drafts it and
-// there is no draft.
+// there is no draft. And the message under it: as text, with Edit, which puts it in its box; in the box
+// once typed in, or with nothing to show and no draft coming.
 function drawDraftStatus(top) {
   const { plan } = commitState;
   const tree = plan.trees.find(tree => tree.top === top);
@@ -2272,8 +2281,12 @@ function drawDraftStatus(top) {
   if (!tree || !part) {
     return;
   }
-  const { status, input } = part;
+  const { status, input, text } = part;
   const isWaiting = plan.isDrafting;
+  const isEditing = commitState.editing.has(top) || commitState.texts[top] !== undefined || !isWaiting && !input.value.trim();
+  input.hidden = !isEditing;
+  text.hidden = isEditing || !input.value.trim();
+  text.textContent = input.value;
   status.className = `draftStatus${isWaiting ? ' busy' : ''}`;
   // While it drafts, the empty box shows nothing that would pass for a message.
   input.placeholder = isWaiting ? '' : 'Write the commit message';
@@ -2284,23 +2297,35 @@ function drawDraftStatus(top) {
     tree.draft ? (plan.failedDraft && commitState.isRedrafted ? `No new draft came from ${state.agent} (${plan.failedDraft})` : `Drafted by ${state.agent}`) :
     plan.failedDraft ? `No draft came from ${state.agent} (${plan.failedDraft}): write the message` :
     plan.drafter ? 'No draft yet' : '';
-  status.replaceChildren(said);
-  status.hidden = !said;
-  if (isWaiting) {
-    return;
-  }
-  status.append(span('spring', ''));
-  if (tree.draft && input.value !== tree.draft) {
+  status.replaceChildren(said, span('spring', ''));
+  if (!isWaiting && tree.draft && input.value !== tree.draft) {
     button(status, 'Use draft', () => {
       input.value = tree.draft;
       delete commitState.texts[top];
+      commitState.editing.delete(top);
       drawDraftStatus(top);
-    }, 'quiet').title = `Put ${state.agent}'s draft in the box, in place of what is there`;
+    }, 'quiet').title = `Take ${state.agent}'s draft in the place of what is there`;
   }
-  if (plan.drafter) {
-    button(status, tree.draft || plan.failedDraft ? 'Redraft' : 'Draft', () => redraft(tree), 'quiet').title =
-      `Ask ${state.agent} for a new draft of the message`;
+  // Redraft and Edit: tiny, their icons alone, their words in their tooltips and for screen readers.
+  if (!isWaiting && plan.drafter) {
+    const word = tree.draft || plan.failedDraft ? 'Redraft' : 'Draft';
+    iconed(button(status, word, () => redraft(tree), 'quiet iconOnly'), 'redraft').title =
+      `${word}: ask ${state.agent} for a new draft of the message`;
   }
+  if (!isEditing) {
+    iconed(button(status, 'Edit', () => {
+      // The box takes the room the text took, so the message stays put.
+      const height = text.hidden ? 0 : text.offsetHeight;
+      commitState.editing.add(top);
+      drawDraftStatus(top);
+      if (height) {
+        input.style.height = `${height}px`;
+      }
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }, 'quiet iconOnly'), 'edit').title = 'Edit: change the message in its box';
+  }
+  status.hidden = !said && !status.querySelector('button');
 }
 
 async function commitTree(tree, input, isPushed) {
@@ -2310,7 +2335,10 @@ async function commitTree(tree, input, isPushed) {
     toast(paths.length ? 'Write the commit message first.' : 'Tick a file to commit.');
     return;
   }
-  commitState.texts[tree.top] = input.value;
+  // Kept through the redraws: in its box where it was typed, as text where it is the draft.
+  if (input.value !== tree.draft) {
+    commitState.texts[tree.top] = input.value;
+  }
   commitState.results[tree.top] = { text: isPushed ? 'Committing and pushing…' : 'Committing…', isBusy: true };
   renderCommit();
   try {
@@ -2318,6 +2346,7 @@ async function commitTree(tree, input, isPushed) {
     const pushed = !isPushed ? '' : done.pushed ? '; pushed' : `; not pushed: ${done.push}`;
     commitState.results[tree.top] = { text: `Committed ${done.commit}: ${done.subject}${pushed}`, isDone: true };
     delete commitState.texts[tree.top];
+    commitState.editing.delete(tree.top);
     commitState.plan = await asked('/commit');
     await refreshAll();
   } catch (error) {

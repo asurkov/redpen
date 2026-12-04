@@ -1049,7 +1049,7 @@ body.unfocused .changeBar.current::after {
   color: var(--ink);
 }
 
-/* Who drafts the message, over it: drafting, with a turning ring; drafted, with Redraft. */
+/* Who drafts the message, over it: drafting, with a turning ring; drafted, with Redraft and Edit. */
 .draftStatus {
   display: flex;
   align-items: center;
@@ -1078,6 +1078,18 @@ body.unfocused .changeBar.current::after {
 .draftStatus button {
   padding: 0 6px;
   font-size: 12px;
+}
+
+/* Redraft and Edit: tiny, their icons alone. */
+.draftStatus button.iconOnly {
+  padding: 2px 4px;
+  line-height: 0;
+}
+
+.draftStatus button.iconOnly .icon {
+  width: 12px;
+  height: 12px;
+  vertical-align: 0;
 }
 
 @keyframes turning {
@@ -1228,6 +1240,19 @@ button.commitFile.out:hover:not(:disabled) {
 
 .leftReason .state.again {
   color: var(--accent);
+}
+
+/* The message as text, as the box has it, till Edit puts the box in its place. */
+.commitMessage {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--panel);
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .commitTree textarea {
