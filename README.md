@@ -66,7 +66,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   leaves empty (a moved folder's), never the review's top nor above it, nor a folder with anything
   in it.
 - **Accepted** is what was accepted (the text before the session → accepted text). **Unaccept** makes
-  a change pending again; the file is not touched.
+  a change pending again; the file is not touched. A file with changes still pending (an edit made after
+  an accept) has a line under its bar saying they are not shown, in the source and rendered alike (but
+  in Old), with **Show pending**, which opens it in Pending, a rendered doc's mode kept: New there reads
+  the file as it is now.
 - **Accept all · N**, in Pending's header while anything is pending, is a rubber stamp: everything pending,
   accepted at once as one History line ("Accepted all · N files"), which one Undo or Cmd+Z takes back. The
   row above the prompt has it too (`review.py --accept-all`, through the server, under its lock); the
@@ -195,10 +198,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   browser keeping it, until `v` again. **Diff**, **Old** and **New** beside it show the doc with its
   changes marked, or as the view's older text or its newer one reads, nothing marked, to read it whole
   (in Pending, as accepted and as it is now); the choice holds from file to file till the page loads
-  again, and going to a place (a line, a thread, an overview block) shows the diff. In Accepted, whose
-  newer text is the one accepted, a file with changes still pending (an edit made after an accept) has a
-  line over its Diff and New saying they are not shown, with **Show pending**, which opens it in Pending,
-  the mode kept: New there reads the file as it is now. In Old and New a
+  again, and going to a place (a line, a thread, an overview block) shows the diff. In Old and New a
   click on a block and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.

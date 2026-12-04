@@ -622,9 +622,11 @@ body.listHidden #splitter {
   display: none;
 }
 
-/* What the doc as accepted leaves out: the file's changes still pending, edited after an accept, say.
-   Marked as a thread is, so that it is not taken for the bar's quiet notes. */
+/* Under the file bar, in the source and rendered alike: what the text as accepted leaves out, the file's
+   changes still pending (edited after an accept, say). Marked as a thread is, so that it is not taken
+   for a bar's quiet notes. */
 #omittedChanges {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -71,12 +71,12 @@
         </span>
       </span>
     </div>
+    <!-- In Accepted, the file's changes still pending, which the text as accepted leaves out. -->
+    <div id="omittedChanges" hidden></div>
     <div id="editor"></div>
     <div id="images" hidden></div>
     <div id="rendered" hidden>
       <div id="renderedBar" class="changeBar current"></div>
-      <!-- In Accepted, the changes still pending, which the doc as accepted leaves out. -->
-      <div id="omittedChanges" hidden></div>
       <!-- The page reaches into the frame; nothing in it runs, so a doc's markup cannot act as the page. -->
       <iframe id="renderedDoc" sandbox="allow-same-origin" title="The file rendered"></iframe>
       <div id="renderedThreads" hidden></div>

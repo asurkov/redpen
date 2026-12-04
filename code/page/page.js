@@ -639,6 +639,7 @@ async function openPlain(path, place) {
   state.key = null;
   state.opened = null;
   state.signature = null;
+  drawOmittedChanges();
   state.plain = path;
   state.plainSha = opened.sha;
   state.isText = opened.text !== null;
@@ -713,6 +714,7 @@ async function show(key, place) {
     hideViewsBut(null);
     state.offered = [];
     byId('note').textContent = view.none;
+    drawOmittedChanges();
     return;
   }
   const root = workRoot();
@@ -771,6 +773,32 @@ async function show(key, place) {
   // A view drawn over another has that one take the file first.
   fileViews.find(other => other.name === shown?.over)?.show(ctx, place);
   await shown?.show(ctx, place);
+  // After the view, which may show another of its texts (the rendered view's diff, at a place named).
+  drawOmittedChanges();
+}
+
+// Under the file bar, where the file shows its text as accepted (Accepted, but the rendered view's Old)
+// and has changes still pending: that they are not shown, and a way to them. Without it the file reads
+// as if it were so on disk, and an edit made after an accept, one a comment asked for, seems not made.
+function drawOmittedChanges() {
+  const omitted = byId('omittedChanges');
+  const file = state.files.find(candidate => candidate.key === state.key);
+  const view = views[state.view];
+  const isAcceptedShown = view.right === 'base' && (state.shown?.shownSide?.(view) ?? view.right) === 'base';
+  const pending = isAcceptedShown ? file?.pending : null;
+  // Drawn anew only as it changes: a button drawn anew under a click loses it.
+  const drawing = JSON.stringify([state.key, pending]);
+  if (drawing === omitted.dataset.drawn) {
+    return;
+  }
+  omitted.dataset.drawn = drawing;
+  omitted.hidden = !pending;
+  if (!pending) {
+    return omitted.replaceChildren();
+  }
+  const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
+  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: Accepted shows the file as accepted, not as it is now`));
+  button(omitted, 'Show pending', () => showView('pending')).title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
 }
 
 // Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they
@@ -2543,7 +2571,7 @@ async function main() {
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, showView, keepChoice: keepView,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
