@@ -2,15 +2,11 @@
 headings, list items, a definition list's terms and definitions, table rows), and diffed block by block,
 a lightly edited block word by word, a rewritten one whole. It reads no repository: texts in, HTML out.
 
-prose/docdiff.py builds its review pages with it, its accepted copies being pages apply() put together;
 code/review.py diffs a .md file with it for the review page's Rendered view.
 
   render(markdown)                  pandoc's HTML of GitHub Markdown
   embed_images(page, folder, read)  the page's relative images as data URIs, read(path) their bytes
-  block_diff(old, new, gid)         the diff as one page, how many changes it has, and the pieces
-                                    apply() takes
-  apply(pieces, side, flip)         the page block_diff() compared, with the changes named in flip
-                                    taken from the other side
+  block_diff(old, new, gid)         the diff as one page, how many changes it has, and its pieces
 """
 import base64, difflib, functools, hashlib, html, mimetypes, os, re, subprocess, sys
 
@@ -349,7 +345,7 @@ def whole_blocks(run, gid):
 def block_diff(old, new, gid):
     """Diff block by block (paragraph, heading, list item, table...): unchanged blocks plain, added,
     removed and rewritten ones marked whole, and only a lightly edited one word by word. Also returns
-    the pieces apply() takes: per block, its list tag on each side and [(change key or None, old, new)]."""
+    its pieces: per block, its list tag on each side and [(change key or None, old, new)]."""
     a, b = split_blocks(old), split_blocks(new)
     # Comments left out: a render of ReSpec's writes a random number in one all over the page, and a block
     # without words (an svg, say) differing only there would show as removed and added.
@@ -403,21 +399,21 @@ def block_diff(old, new, gid):
     return wrap_lists(items), n, pieces
 
 
-def wrap_lists(items, shown=True):
+def wrap_lists(items):
     """Blocks [(list tag or '', html)] back into one page: consecutive items of one list go back into it.
-    Shown (on the page, not compared), an ordered list opened again around a change starts at its first
-    item's number, and a line parts two blocks, so that text read across them has a space between."""
+    An ordered list opened again around a change starts at its first item's number, and a line parts two
+    blocks, so that text read across them has a space between."""
     out, open_ = [], ''
     for lst, h in items:
         if not h:
             continue
         if lst != open_:
             out += [f'</{open_[1:3]}>'] if open_ else []
-            out += [numbered(lst) if shown else lst] if lst else []
+            out += [numbered(lst)] if lst else []
             open_ = lst
         out.append(h)
     out += [f'</{open_[1:3]}>'] if open_ else []
-    return ('\n' if shown else '').join(out)
+    return '\n'.join(out)
 
 
 def numbered(lst):
@@ -426,23 +422,3 @@ def numbered(lst):
         return lst
     tag = re.sub(r'\sstart="?-?\d+"?', '', lst)
     return tag if lst.n == 1 else f'<ol start="{lst.n}"{tag[3:]}'
-
-
-def apply(pieces, side, flip):
-    """The page that block_diff() compared, with every change from `side` ('old' or 'new') except the
-    changes whose keys are in `flip`, which come from the other side."""
-    new = lambda k: (side == 'new') != (k in flip)
-    items = []
-    for lst_old, lst_new, parts in pieces:
-        text = []
-        for i, (k, o, w) in enumerate(parts):
-            t = w if new(k) else o
-            # Unchanged text before a change ends in the spacing of whichever side that change takes:
-            # "End " before an inserted word, "End" before a deleted one.
-            if k is None and i + 1 < len(parts):
-                src = w if new(parts[i + 1][0]) else o
-                t = t.rstrip() + src[len(src.rstrip()):]
-            text.append(t)
-        keyed = [k for k, _, _ in parts if k]
-        items.append((lst_new if new(keyed[0] if keyed else None) else lst_old, ''.join(text)))
-    return wrap_lists(items, shown=False)

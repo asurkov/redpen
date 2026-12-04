@@ -7,9 +7,9 @@ argument-hint: "[cursor | --git [REPO] [--base REV]] [--session ID] [--workspace
 # redpen
 
 Review of what Claude changed, change by change. `code/` reviews a session's file edits on the review
-page (`/redpen`) and in Cursor (`/redpen cursor`). `prose/` is docdiff, a skill of its own (`/docdiff`,
-found through `~/.claude/skills/docdiff`, a link to `prose/`; its instructions are `prose/SKILL.md`).
-`/docdiff` on a repo's docs against a commit opens here, as a git review scoped to its docs (below).
+page (`/redpen`) and in Cursor (`/redpen cursor`). `/docdiff` (`~/.claude/skills/docdiff`, a link to
+`prose/`, which holds its `SKILL.md` alone) opens a repo's doc changes here: a git review scoped to its
+docs, a PR's, or the Google Docs' (below).
 
 How the page, Cursor's part and the Claude Code mod behave, the record and the server, is in
 `README.md` beside this file: read it to answer the user's questions about them.
@@ -54,10 +54,7 @@ or act on each. A comment reaches you once: from this command, or from the `User
 the user's next message, or, in Claude Code with redpen's mod, with the redpen plugin's own message
 ("2 new comments on the review page."), which the mod sends while you are idle or as your turn ends:
 answer those the same way. While a git review of the session's has no command waiting and no mod sends
-its comments on, the hook says so with the prompt: start the command then. The same command, hook and
-mod hand over the requests of the docdiff reviews (`/docdiff`) the session ran last, each as its line of
-`revisit.jsonl` under a line naming the review: handle those as docdiff's skill says
-(`~/.claude/skills/redpen/prose/SKILL.md`), the answer appended to that review's `answers.jsonl`.
+its comments on, the hook says so with the prompt: start the command then.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your
@@ -153,8 +150,21 @@ python3 ~/.claude/skills/redpen/code/review.py --git REPO --base REV --head REV 
 ```
 
 Every file that differs between two commits, no work tree's: a GitHub PR's, with `--pr` (its URL,
-`owner/repo#N`, or `N` for the origin remote's), fetched into a clone as docdiff's skill says (the clone
-needs no files checked out: the review keeps the head's texts). Accept marks a change reviewed; there
+`owner/repo#N`, or `N` for the origin remote's), run against a clone of its repo, the same clone for
+every PR of that repo; with none there yet, make a blobless one (the review keeps the head's texts, so the
+clone needs no files checked out):
+
+```bash
+clone=~/.docdiff/clones/<repo>
+[ -d "$clone" ] || git clone -q --filter=blob:none --no-checkout <repo url> "$clone"
+git -C "$clone" fetch -q origin main
+git -C "$clone" fetch -q origin "pull/<N>/head"
+head=$(git -C "$clone" rev-parse FETCH_HEAD)
+base=$(git -C "$clone" merge-base origin/main "$head")
+```
+
+then `--git "$clone" --base $base --head $head --pr <owner>/<repo>#<N>`. Base is the merge base, as on
+GitHub, so changes that landed on main since do not show as reverted. Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
 what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
@@ -192,10 +202,8 @@ many files, and any skips. `--workspace <id>` picks the workspace, `--session <i
 
 - `python3 -m unittest discover -s ~/.claude/skills/redpen/code/tests` tests `review.py` and
   `recorder.py`, in a scratch home, in a few seconds; `claude plugin test ~/.claude/skills/redpen/code/mod`
-  tests the Claude Code mod; `python3 -m unittest discover -s ~/.claude/skills/redpen/prose/tests` tests
-  docdiff's plugins (where a comment's quote is in a PR's files, what a push sends, GitHub faked). Run them
-  after a change to any of them.
-- The server runs `code/` and `prose/` as they are on disk; only a change to `base/server.py` needs
+  tests the Claude Code mod. Run them after a change to any of them.
+- The server runs `code/` as it is on disk; only a change to `base/server.py` needs
   `python3 -I ~/.claude/skills/redpen/base/server.py --restart`. Its log is `~/.redpen/server.log`.
 - The mod reaches an open session with `/reload-plugins`, the Cursor extension with `install.py` and a
   window reload; installing either is the user's to do (README, "Setup").

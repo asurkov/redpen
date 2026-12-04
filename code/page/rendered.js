@@ -1,5 +1,5 @@
 // The Rendered view of a Markdown file, or of a file of a ReSpec spec, the whole spec: its two texts
-// rendered and diffed block by block as docdiff diffs a doc (the server's /rendered; a spec rendered by
+// rendered and diffed block by block (the server's /rendered, base/rendered_diff.py; a spec rendered by
 // renderedSpecs() first), in a frame that runs none of the doc's own scripts or handlers,
 // its changes stepped through as the editor's are. What is done to a change is done to the lines of
 // the source it comes from: the page's bar over the frame has its buttons.
@@ -10,7 +10,7 @@ export class RenderedView {
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
-    // Each change: its key and its marks (the elements of one data-g, as docdiff groups them), in the
+    // Each change: its key and its marks (the elements of one data-g, as base/rendered_diff.py groups them), in the
     // doc's order.
     this.changes = [];
     this.current = -1;
@@ -216,8 +216,7 @@ export function renderedSpecs(pending, api) {
   })));
 }
 
-// A render as the page takes it in, as docdiff's page does (prose/page/respec.js): with nothing in it that
-// runs or loads.
+// A render as the page takes it in: with nothing in it that runs or loads.
 function inert(markup) {
   const doc = new DOMParser().parseFromString(markup, 'text/html');
   doc.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,style,form').forEach(node => node.remove());

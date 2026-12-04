@@ -1,6 +1,5 @@
-/* The colours of every page of redpen, light and dark: the index (base/server.py), docdiff's pages
-   (prose/page/, which docdiff puts after these in each page it builds), and the review page with its
-   Rendered view's frame (code/page/). Its grounds are Monaco's own, white and #1e1e1e, so the editor
+/* The colours of every page of redpen, light and dark: the index (base/server.py), and the review page
+   with its Rendered view's frame (code/page/). Its grounds are Monaco's own, white and #1e1e1e, so the editor
    sits in the review page unframed. */
 :root {
   color-scheme: light dark;
@@ -17,9 +16,9 @@
   /* Under words added and removed, laid over the ground. */
   --added-wash: color-mix(in srgb, var(--added) 16%, transparent);
   --removed-wash: color-mix(in srgb, var(--removed) 14%, transparent);
-  /* Links, focus and selection, and docdiff's marks of what is new since the last look. */
+  /* Links, focus and selection. */
   --link: #3a78c2;
-  /* Threads and comments, and docdiff's rewritten blocks and current change. */
+  /* Threads and comments. */
   --amber: #b8860b;
   --checker: #ecebe6;
   --hover: #ecebe6;

@@ -84,7 +84,7 @@ other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/privat
                f'{home}/Library/Application Support/Claude/')
 # A text past this is not sent to the page.
 shown_bytes = 16 << 20
-# The files the page also shows rendered, their changes marked as docdiff marks them: Markdown, and the
+# The files the page also shows rendered, their changes marked block by block: Markdown, and the
 # .html files of a ReSpec spec (spec_index()), which the page renders in a frame (rendered_spec()).
 rendered_endings = ('.md',)
 # Whether an index.html holds a respecConfig, by the file and its signature: every listing asks.
@@ -2206,8 +2206,7 @@ def outline_update_asked(changes, items):
 def prompt_hook():
     """Hands the session's comments to the model with the prompt being submitted: the waiting ones,
     and the sent ones no waiting command took, of the session's own record and of the git reviews
-    made from it, and the revisits of the docdiff reviews it ran. A failure never blocks the prompt: it
-    goes to stderr and the exit status stays 0."""
+    made from it. A failure never blocks the prompt: it goes to stderr and the exit status stays 0."""
     try:
         data = json.load(sys.stdin)
         session = data.get('session_id', '')
@@ -2223,18 +2222,12 @@ def prompt_hook():
                 told = [comment for ask in asks for comment in ask.get('comments') or []] + comments
                 if told:
                     found.append((review, comments, asks, described(told, review)))
-        revisits = []
-        for log, is_shared in owned_logs(session):
-            with channel.locked(log):
-                asks = asks_for(session, log, is_shared)
-            if asks:
-                revisits.append((log, asks, revisits_described(log, asks, is_shared)))
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
         # come with the prompt, so it is not told to start one.
         unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
-        if not found and not revisits and not unwaited:
+        if not found and not unwaited:
             return
-        context = '\n\n'.join([text for *_, text in found] + [text for *_, text in revisits] + unwaited)
+        context = '\n\n'.join([text for *_, text in found] + unwaited)
         print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': context}}))
         sys.stdout.flush()
         for review, comments, asks, _ in found:
@@ -2246,54 +2239,13 @@ def prompt_hook():
                     left = [comment for comment in review.comments() if comment.get('id') not in told]
                     write_atomic(review.folder / 'comments.json', json.dumps(left, indent=1).encode())
                 channel.mark(review.sent, asks, 'prompt')
-        for log, asks, _ in revisits:
-            with channel.locked(log):
-                channel.mark(log, asks, 'prompt')
     except Exception as e:
         print(f'redpen review hook: {e!r}', file=sys.stderr)
 
 
-def owned_docs(session):
-    """The docdiff reviews (../prose/docdiff.py) the session ran last, by their folders: their revisits
-    reach it as its comments do. docdiff keeps its reviews in DOCDIFF_HOME, else ~/.docdiff."""
-    if not re.fullmatch(r'[\w-]+', session or ''):
-        return []
-    docs = pathlib.Path(os.environ.get('DOCDIFF_HOME') or home / '.docdiff').expanduser()
-    return [folder for folder in (sorted(docs.iterdir()) if docs.is_dir() else [])
-            if (read_json(folder / '.run.json', {}) or {}).get('owner') == session]
-
-
-def owned_logs(session):
-    """The docdiff logs whose requests reach the session, [(log, whether it is shared)]: the revisit.jsonl of
-    each review it ran (owned_docs()), all its requests; and each store's a reply request of such a review
-    went to (../prose/plugins/review.py), shared by every page showing the thread, of whose requests those
-    alone that name the session are its (asks_for())."""
-    logs = [(folder / 'revisit.jsonl', False) for folder in owned_docs(session)]
-    return logs + [(log, True) for log in shared('channel').noted_logs(session) if (log, False) not in logs]
-
-
-def asks_for(session, log, is_shared):
-    """The requests of a docdiff log nobody was handed that are the session's: all of them, or of a shared
-    store, those that name it as their owner."""
-    asks = shared('channel').waiting(log)
-    return [ask for ask in asks if ask.get('owner') == session] if is_shared else asks
-
-
-def revisits_described(log, asks, is_shared=False):
-    """A docdiff log's requests as the model is told them: each its line of revisit.jsonl, as
-    ../base/channel.py --wait prints it, to handle as docdiff's skill says."""
-    folder = log.parent
-    whose = (f'Requests for replies to threads from elsewhere, kept in the store {folder} that every page showing '
-             'them shares' if is_shared else f'The user revisits the docs of the docdiff review {folder.name} ({folder})')
-    return '\n'.join([f'{whose}. Each line below is a request of its revisit.jsonl, as `channel.py --wait` prints one: '
-                      f'handle it as docdiff\'s skill says ({here.parent / "prose/SKILL.md"}), its answer appended to '
-                      f'{folder / "answers.jsonl"}.', *(json.dumps(ask, ensure_ascii=False) for ask in asks)])
-
-
 def count_comments(session):
-    """Prints how many comments of the session's page and of its git reviews', and revisits of the
-    docdiff reviews it ran, wait for the prompt hook: made while no command of the session's waited, and
-    handed to nobody yet. The Claude Code mod's
+    """Prints how many comments of the session's page and of its git reviews' wait for the prompt hook:
+    made while no command of the session's waited, and handed to nobody yet. The Claude Code mod's
     prompt says so, and the hook hands them over with it. An ask for an overview is no comment: the
     mod asks a fork for it."""
     channel = shared('channel')
@@ -2305,16 +2257,13 @@ def count_comments(session):
         told = (read_json(folder / 'comments.json', []) +
                 [comment for ask in channel.waiting(folder / 'sent.jsonl') for comment in ask.get('comments') or []])
         count += sum(1 for comment in told if isinstance(comment, dict) and not comment.get('describe'))
-    for log, is_shared in owned_logs(session):
-        if channel.watching(log, session if is_shared else None) != 'wait':
-            count += len(asks_for(session, log, is_shared))
     print(count)
 
 
 def unwaited_reviews(session):
-    """What tells the model to start its waiting command: said while a git review of the session's, or
-    a docdiff review it ran, that something was done in lately has no command waiting for its comments,
-    and no Claude Code mod sends them on."""
+    """What tells the model to start its waiting command: said while a git review of the session's that
+    something was done in lately has no command waiting for its comments, and no Claude Code mod sends
+    them on."""
     channel = shared('channel')
     titles = []
     is_unsent = not channel.mod_state(session)
@@ -2325,11 +2274,6 @@ def unwaited_reviews(session):
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
         if time.time() - last < active_seconds and channel.watching(folder / 'sent.jsonl') != 'wait':
             titles.append(info_of(store / name).get('title') or name)
-    for folder in owned_docs(session) if is_unsent else []:
-        marks = [folder / name for name in ('.run.json', 'review.json', 'revisit.jsonl', 'answers.jsonl')]
-        last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
-        if time.time() - last < active_seconds and channel.watching(folder / 'revisit.jsonl') != 'wait':
-            titles.append(f'the docdiff review {folder.name}')
     if not titles:
         return []
     return [f"No command of yours waits for the comments of the review page of {'; '.join(titles)}. Run "
@@ -2349,13 +2293,11 @@ def waited_reviews(session):
 
 
 def wait(session):
-    """Prints the comments nobody took that the pages of the session and of its git reviews sent, and
-    the revisits of the docdiff reviews it ran, or else waits for the next ones, and ends: Claude keeps
-    it running in the background while the user reviews, and starts it again each time. A git review
-    made while it waits is waited on too, and so is a docdiff review."""
-    if not waited_reviews(session) and not owned_logs(session):
-        sys.exit(f'No record of session {session!r}: it edited no file and ran no docdiff review yet, '
-                 'or --session names no session.')
+    """Prints the comments nobody took that the pages of the session and of its git reviews sent, or
+    else waits for the next ones, and ends: Claude keeps it running in the background while the user
+    reviews, and starts it again each time. A git review made while it waits is waited on too."""
+    if not waited_reviews(session):
+        sys.exit(f'No record of session {session!r}: it edited no file and ran no git review yet, or --session names no session.')
     channel = shared('channel')
     while True:
         handed = 0
@@ -2367,15 +2309,6 @@ def wait(session):
                 review.post(channel)
             handed += channel.hand_over(review.sent, 'wait',
                                         lambda ask: print(described(ask.get('comments') or [], review)))
-        for log, is_shared in owned_logs(session):
-            # In a store, it takes the asks naming the session alone, and says so (see beat()).
-            channel.beat(log, session if is_shared else None)
-            with channel.locked(log):
-                asks = asks_for(session, log, is_shared)
-                if asks:
-                    print(revisits_described(log, asks, is_shared), flush=True)
-                    channel.mark(log, asks, 'wait')
-                    handed += len(asks)
         if handed:
             return
         time.sleep(1)
@@ -2680,7 +2613,7 @@ def unchanged_text(top, path):
 
 def rendered(path, left, right, images=(None, None)):
     """A Markdown file's two texts as the page's Rendered view shows them: rendered and diffed block by
-    block as docdiff diffs a doc (../base/rendered_diff.py), {html, changes, lines, unrendered}. Their
+    block (../base/rendered_diff.py), {html, changes, lines, unrendered}. Their
     relative images are each text's own (images: a reader of each, side_image()), else the work tree's.
 
     lines, by each rendered change's key: the source lines its blocks come from on each side, {left,

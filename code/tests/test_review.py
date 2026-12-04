@@ -728,82 +728,6 @@ class CommentDelivery(unittest.TestCase):
         self.assertEqual(self.counted(), 0)
 
 
-class RevisitDelivery(unittest.TestCase):
-    """A revisit of a docdiff review the session ran (its owner, in its .run.json) reaches the session as
-    its comments do: counted for the mod's prompt, handed over by the prompt hook, or by --wait."""
-
-    def setUp(self):
-        self.who = scratch.session()
-        self.folder = review.home / '.docdiff' / f'notes-{self.who}'
-        self.folder.mkdir(parents=True)
-        (self.folder / '.run.json').write_text(json.dumps({'name': self.folder.name, 'owner': self.who}))
-        self.log = self.folder / 'revisit.jsonl'
-        self.channel = review.shared('channel')
-        self.ask = self.channel.append(self.log, {'file': 'a.md', 'prompt': 'Shorter?', 'text': 'Revisit a.md:\n> x\n\nShorter?'})
-
-    def counted(self):
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            review.count_comments(self.who)
-        return int(out.getvalue())
-
-    def test_the_prompt_hook_hands_it_over_once(self):
-        self.assertEqual(self.counted(), 1)
-        with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': self.who}))), \
-                contextlib.redirect_stdout(io.StringIO()) as told:
-            review.prompt_hook()
-        context = json.loads(told.getvalue())['hookSpecificOutput']['additionalContext']
-        self.assertIn(f'docdiff review {self.folder.name}', context)
-        self.assertIn(json.dumps(self.ask, ensure_ascii=False), context)
-        self.assertEqual((self.counted(), self.channel.waiting(self.log)), (0, []))
-
-    def test_the_waiting_command_prints_it(self):
-        with contextlib.redirect_stdout(io.StringIO()) as told:
-            review.wait(self.who)
-        self.assertIn(json.dumps(self.ask, ensure_ascii=False), told.getvalue())
-        self.assertEqual(self.channel.waiting(self.log), [])
-
-    def test_another_sessions_review_is_not_its(self):
-        self.assertEqual(review.owned_docs(scratch.session()), [])
-        self.assertEqual(review.owned_docs(self.who), [self.folder])
-
-    def test_of_a_shared_store_only_the_requests_that_name_it_are_its(self):
-        # A store every page showing a Google Doc's comments shares: another session asks there too.
-        store = review.home / f'doc-{self.who}-replies'
-        store.mkdir()
-        other = scratch.session()
-        mine = self.channel.append(store / 'revisit.jsonl', {'remote': 'Google Docs:1', 'prompt': 'Draft it', 'owner': self.who})
-        theirs = self.channel.append(store / 'revisit.jsonl', {'remote': 'Google Docs:2', 'prompt': 'Polish', 'owner': other})
-        for who in (self.who, other):
-            self.channel.note_log(who, store / 'revisit.jsonl')
-        self.assertEqual(self.counted(), 2)
-        with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': self.who}))), \
-                contextlib.redirect_stdout(io.StringIO()) as told:
-            review.prompt_hook()
-        context = json.loads(told.getvalue())['hookSpecificOutput']['additionalContext']
-        self.assertIn(f'kept in the store {store}', context)
-        self.assertIn(json.dumps(mine, ensure_ascii=False), context)
-        self.assertNotIn(json.dumps(theirs, ensure_ascii=False), context)
-        self.assertEqual([ask['id'] for ask in self.channel.waiting(store / 'revisit.jsonl')], [theirs['id']])
-
-    def test_of_a_shared_store_its_own_waiting_command_alone_takes_its_requests(self):
-        store = review.home / f'doc-{self.who}-wait-replies'
-        store.mkdir()
-        log = store / 'revisit.jsonl'
-        mine = self.channel.append(log, {'remote': 'Google Docs:1', 'prompt': 'Draft it', 'owner': self.who})
-        self.channel.note_log(self.who, log)
-        # Another session's waiting command, on the store for the requests naming it: this one's still wait
-        # for the mod, besides the review's own.
-        self.channel.beat(log, scratch.session())
-        self.assertEqual(self.counted(), 2)
-        with contextlib.redirect_stdout(io.StringIO()) as told:
-            review.wait(self.who)
-        self.assertIn(json.dumps(mine, ensure_ascii=False), told.getvalue())
-        # It says that it waits there for this session's requests alone.
-        self.assertEqual(self.channel.watching(log), None)
-        self.assertEqual(self.channel.watching(log, self.who), 'wait')
-
-
-
 class Commit(unittest.TestCase):
     """Commit on the page: the session's accepted files alone, with the user's message, whatever else is
     staged; the message drafted for the page's ask."""
@@ -1442,7 +1366,7 @@ class AgentFiles(unittest.TestCase):
 
 
 class Rendered(unittest.TestCase):
-    """The Rendered view of a Markdown file: two of its texts rendered and diffed as docdiff diffs a doc."""
+    """The Rendered view of a Markdown file: two of its texts rendered and diffed block by block."""
 
     def setUp(self):
         self.top = repo({'docs/a.md': '# Notes\n\nAlpha beta gamma.\n', 'a.py': 'x\n'})

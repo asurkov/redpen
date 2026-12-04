@@ -1,6 +1,5 @@
-/* A Markdown file, or a ReSpec spec, in the Rendered view's frame (rendered.js): read as a doc, as docdiff
-   shows one, in the colours of every page of redpen (base/tokens.css), its changes marked as docdiff marks
-   them. */
+/* A Markdown file, or a ReSpec spec, in the Rendered view's frame (rendered.js): read as a doc, in the
+   colours of every page of redpen (base/tokens.css), its changes marked on the text. */
 html {
   background: var(--ground);
   color: var(--ink);
@@ -64,7 +63,7 @@ blockquote {
   color: var(--dim);
 }
 
-/* A ReSpec spec's notes, issues and examples, boxed as docdiff boxes them. */
+/* A ReSpec spec's notes, issues and examples, boxed. */
 .note,
 .issue,
 .example,
@@ -178,7 +177,7 @@ dd.blk {
   border-radius: 2px;
 }
 
-/* The blocks the overview block opened is in: a bar in the margin, as docdiff marks what is new. */
+/* The blocks the overview block opened is in: a bar in the margin. */
 .outlined {
   box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--changed);
 }

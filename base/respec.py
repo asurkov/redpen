@@ -1,8 +1,8 @@
-"""What a ReSpec spec's render needs on both of redpen's pages, docdiff's (prose/plugins/respec.py) and
-the code page's Rendered view (code/review.py). A spec renders in a browser frame, which runs RENDER after
-it and posts the render up; undated() takes out what the day of a render put in it.
+"""What a ReSpec spec's render needs on the code page's Rendered view (code/review.py). A spec renders in
+a browser frame, which runs RENDER after it and posts the render up; undated() takes out what the day of
+a render put in it.
 
-The code page also traces each rendered block back to the lines of the source it comes from, as pandoc's
+The page also traces each rendered block back to the lines of the source it comes from, as pandoc's
 sourcepos does for Markdown: the sources a frame gets are marked() first, each start tag with the lines
 of its element, and ReSpec keeps the marks on the elements it keeps. places() reads them in a block of the
 render, and unmarked() takes them out again, which leaves the render as it is without them.

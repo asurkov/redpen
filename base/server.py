@@ -7,8 +7,8 @@ Usage: server.py --serve [--port N]     the server itself, until stopped
        server.py --install-agent        print a LaunchAgent that keeps it running, to install by hand
 
 A part's command starts the server when none runs (start()), apart from itself, so the server outlives
-the command and the session that ran it. It answers on 127.0.0.1:7878: / is the index, /code/… goes to
-code/review.py, and the rest to prose/docdiff.py, whose reviews keep the addresses they had, /<name>/….
+the command and the session that ran it. It answers on 127.0.0.1:7878: / is the index, and /code/… goes
+to code/review.py.
 
 A part answers through functions of its script:
 
@@ -29,9 +29,9 @@ root = pathlib.Path(__file__).resolve().parent.parent
 default_port = 7878
 # What a part's script loads this file as (see shared() there).
 module_name = 'redpen_base_server'
-scripts = {'prose': root / 'prose/docdiff.py', 'code': root / 'code/review.py'}
-# Where each part's requests are: prose's reviews keep the addresses they had.
-mounts = {'prose': '', 'code': '/code'}
+scripts = {'code': root / 'code/review.py'}
+# Where each part's requests are.
+mounts = {'code': '/code'}
 agent_label = 'redpen'
 log = pathlib.Path.home() / '.redpen/server.log'
 
@@ -88,9 +88,9 @@ def live(part):
 
 
 def parted(path):
-    """The part a request's path is in, and the path within that part."""
-    part = next((p for p, mount in mounts.items() if mount and (path + '/').startswith(mount + '/')), 'prose')
-    return part, path[len(mounts[part]):] or '/'
+    """The part a request's path is in, and the path within that part; no part for a path in none."""
+    part = next((p for p, mount in mounts.items() if (path + '/').startswith(mount + '/')), None)
+    return part, part and (path[len(mounts[part]):] or '/')
 
 
 def send(h, status, body=b'', kind='text/plain; charset=utf-8'):
@@ -118,7 +118,7 @@ def index():
             if row.get('link'):
                 what = f'<a href="{e(row["link"])}" target="_blank" rel="noopener">{what}</a>'
             notes = [*row.get('counts', []), time.strftime('active %b %-d, %H:%M', time.localtime(row['when']))]
-            rows.append(f'<li><a class="name" href="{e(mount[1:] + "/" if mount else "")}{e(row["href"])}">{e(row["name"])}</a>'
+            rows.append(f'<li><a class="name" href="{e(mount[1:])}/{e(row["href"])}">{e(row["name"])}</a>'
                         f'{" · " + what if what else ""}<div class="n">{e(" · ".join(notes))}</div>'
                         + (f'<div class="n">{e(row["where"])}</div>' if row.get('where') else '') + '</li>')
         sections.append(f'<h2>{e(listed["title"])}</h2><p class="n">{e(listed["note"])}</p>'
@@ -132,13 +132,12 @@ def respond(h, method):
     """Answers a request: the index, or what the request's part answers. Only a page of this server
     gets an answer: under any other name for this address (a page elsewhere that points a name of its
     own at it, the port being fixed) the server answers nothing, and it takes a POST from its own
-    pages alone. The one other name is localhost, for the GETs a part frames (see framed() in
-    prose/docdiff.py)."""
+    pages alone. The one other name is localhost, for the GETs a part frames (framed())."""
     port, url = h.server.server_address[1], urllib.parse.urlsplit(h.path)
     part, path = parted(url.path)
     host = h.headers.get('Host')
     if host != f'127.0.0.1:{port}':
-        framed = method != 'POST' and host == f'localhost:{port}' and getattr(live(part), 'framed', None)
+        framed = method != 'POST' and host == f'localhost:{port}' and part and getattr(live(part), 'framed', None)
         if not framed or not framed(path):
             return h.send_error(403)
     if method == 'POST' and h.headers.get('Origin') != f'http://127.0.0.1:{port}':
@@ -151,8 +150,11 @@ def respond(h, method):
     # What running() asks for.
     if url.path == '/.redpen.json':
         return send(h, 200, json.dumps({'name': 'redpen', 'pid': os.getpid(), 'port': port}).encode(), 'application/json')
+    # A path in no part is no page.
+    if not part:
+        return h.send_error(404)
     # A part has no index of its own.
-    if mounts[part] and path == '/':
+    if path == '/':
         h.send_response(302)
         h.send_header('Location', '/')
         h.send_header('Content-Length', '0')

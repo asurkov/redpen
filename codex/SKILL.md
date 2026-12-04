@@ -109,8 +109,21 @@ python3 ~/.claude/skills/redpen/code/review.py --git REPO --base REV --head REV 
 ```
 
 Every file that differs between two commits, no work tree's: a GitHub PR's, with `--pr` (its URL,
-`owner/repo#N`, or `N` for the origin remote's), fetched into a clone as docdiff's skill says (the clone
-needs no files checked out: the review keeps the head's texts). Accept marks a change reviewed; there
+`owner/repo#N`, or `N` for the origin remote's), run against a clone of its repo, the same clone for
+every PR of that repo; with none there yet, make a blobless one (the review keeps the head's texts, so the
+clone needs no files checked out):
+
+```bash
+clone=~/.docdiff/clones/<repo>
+[ -d "$clone" ] || git clone -q --filter=blob:none --no-checkout <repo url> "$clone"
+git -C "$clone" fetch -q origin main
+git -C "$clone" fetch -q origin "pull/<N>/head"
+head=$(git -C "$clone" rev-parse FETCH_HEAD)
+base=$(git -C "$clone" merge-base origin/main "$head")
+```
+
+then `--git "$clone" --base $base --head $head --pr <owner>/<repo>#<N>`. Base is the merge base, as on
+GitHub, so changes that landed on main since do not show as reverted. Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
 what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗**. Its comments reach the session that ran the command last, as a

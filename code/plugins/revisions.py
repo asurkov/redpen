@@ -3,7 +3,7 @@ commit, no work tree's (review.py --git REPO --base REV --head REV), such as a G
 PR it is: owner/repo#N, its URL, or N for the origin remote's). Its record, ~/.redpen/code/<name>/, is of a
 git review's shape, revisions.json in place of git.json; the head's texts are kept in it (head/<key>),
 where the page reads a file's newer text, as nothing on disk holds them: the repository may be a clone
-with no files checked out, as docdiff's clones of PRs are.
+with no files checked out.
 
 Accept marks a change reviewed, the review's baseline as ever. There is nothing to reject into nor to
 commit: neither is offered. A PR's review: its threads on GitHub show read only, each resolved or reopened

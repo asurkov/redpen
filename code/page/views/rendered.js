@@ -1,4 +1,4 @@
-// The rendered view: a Markdown file, or a ReSpec spec's, rendered and diffed as docdiff diffs a doc
+// The rendered view: a Markdown file, or a ReSpec spec's, rendered and diffed block by block
 // (RenderedView, ../rendered.js), drawn over the code view, which keeps the file. A rendered change's
 // actions take the lines of the source it comes from, as the server placed them (spans); a comment from
 // the doc goes on lines of a side, with their quote; its threads stand at their changes or at the blocks
@@ -24,7 +24,7 @@ export const renderedFileView = {
   name: 'rendered',
   label: 'Rendered',
   icon: 'rendered',
-  title: "Rendered: show the file rendered, its changes marked as docdiff marks a doc's; off, its source, where its changes are accepted and revised (v)",
+  title: "Rendered: show the file rendered, its changes marked on the text; off, its source, where its changes are accepted and revised (v)",
   // Offered in the file bar's switch, over the code view; kept per kind of review, and on in one scoped to
   // docs until turned off there.
   isChoice: true,
@@ -102,7 +102,7 @@ const specRenders = new Map();
 const heldRenderTime = 1500;
 const renderingWords = 'Rendering the spec with ReSpec…';
 
-// Shows the open Markdown file rendered, the view's two texts diffed as docdiff diffs a doc, in the
+// Shows the open Markdown file rendered, the view's two texts diffed block by block, in the
 // editor's place; the editor keeps the file, and what is done to its changes is done there. A file of a
 // ReSpec spec shows the whole spec, which the page renders first where the server has no render of a
 // side, and opens at its own first change, or at a change named ({change}, its key); a render that

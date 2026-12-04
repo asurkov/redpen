@@ -1,6 +1,6 @@
 # redpen
 
-Review of what a coding agent changed, change by change: accept, reject, revisit, comment, with the
+Review of what a coding agent changed, change by change: accept, reject, revise, comment, with the
 comments handed back to the agent. Written for Claude Code and packaged as its skill (`SKILL.md`), kept in
 `~/.claude/skills/redpen`; [what ties it to Claude Code](#what-is-tied-to-claude-code) is below. `code/`
 runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#code-in-codex)).
@@ -8,30 +8,32 @@ runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#c
 | Part | What it reviews | Where |
 |---|---|---|
 | `code/` | the file edits of an agent's session | a local page, shown in the Claude desktop app's Browser pane or Codex's in-app browser; Cursor |
-| `prose/` | the changes to a repo's documents: Markdown, ReSpec specs, a GitHub PR | a local page; its own skill, `/docdiff` |
+| `prose/` | `/docdiff`, a skill of its own: a repo's doc changes, a PR's or the Google Docs', opened on `code/`'s page | the review page |
 
-`base/` is what the two share: so far the server, one for both parts' pages (127.0.0.1:7878), with one
-index of every review, the channel that hands a page's comments and requests to the agent, the diff
-of rendered Markdown, docdiff's, which the review page shows a `.md` file with too, and the colours all
-the pages have.
+`base/` is what the page stands on: the server (127.0.0.1:7878), with an index of every review, the
+channel that hands a page's comments to the agent, the diff of rendered Markdown, which the review page
+shows a `.md` file with, ReSpec's render, GitHub's client, and the colours all the pages have.
 
 ## What is tied to Claude Code
 
 The review is not. `code/` reviews a record of plain files (for each edited file, its path and its text
-before the session's first edit), and `prose/` reviews what git has. The ends are:
+before the session's first edit). The ends are:
 
-| | `code/` | `prose/` |
-|---|---|---|
-| What records the changes | `recorder.py`, a Claude Code or Codex hook on its edit tools (Codex's `apply_patch`), and on its shell commands for what they change in a git work tree | nothing: git has them |
-| How a comment reaches the agent | `review.py --wait`, a command the skill has Claude keep waiting: a comment is handed over as it is made; else `review.py --prompt-hook`, a Claude Code or Codex hook, with the user's next message, or in Claude Code with the mod's own prompt, sent while the session is idle or as its turn ends | `base/channel.py --wait`, a command the skill has Claude keep waiting on the review's `revisit.jsonl`, or `review.py --wait`, which waits on the reviews the session ran; else as `code/`'s comments, by the hook or the mod's prompt, to the session that ran the review last (`owner` in `.run.json`), or, for one that has none or whose owner is closed, whose `channel.py --wait` waited on it first; a review no session ran or waited on, or whose owner is closed (its mod stopped beating), by the clipboard |
-| Where the state is kept | `~/.redpen/code/<session>/`, under Claude Code's session id or Codex's thread id | `~/.docdiff/<name>/` |
+- **What records the changes:** `recorder.py`, a Claude Code or Codex hook on its edit tools (Codex's
+  `apply_patch`), and on its shell commands for what they change in a git work tree.
+- **How a comment reaches the agent:** `review.py --wait`, a command the skill has Claude keep waiting: a
+  comment is handed over as it is made; else `review.py --prompt-hook`, a Claude Code or Codex hook, with
+  the user's next message, or in Claude Code with the mod's own prompt, sent while the session is idle or
+  as its turn ends.
+- **Where the state is kept:** `~/.redpen/code/<session>/`, under Claude Code's session id or Codex's
+  thread id.
 
 `review.py --git` needs neither end to show a page: it reviews a git work tree against a commit, whoever
 changed the files (`~/.redpen/code/git-<…>/`).
 
 Codex's ends are written: [code/ in Codex](#code-in-codex). For another agent they have to be: a hook
 that saves a file's text before the agent's first edit to it, and a way to hand the agent a comment:
-`base/channel.py --wait` prints them for any agent that can keep a command running.
+`review.py --wait` prints them for any agent that can keep a command running.
 
 ## code/
 
@@ -155,7 +157,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   size in pixels and bytes; SVG is text, and diffed as text.
 - A Markdown file (`.md`) has **Rendered** in the file bar, an icon of a page with an eye (its name in
   its tooltip and for screen readers), or `v`: the view's two texts rendered by pandoc and diffed block
-  by block as docdiff diffs a doc (`base/rendered_diff.py`), words added and removed in a block (an
+  by block (`base/rendered_diff.py`), words added and removed in a block (an
   image changed in one shows as it was, faded, and as it is, each edged), blocks added, removed or
   rewritten whole, the old text folded above the new; its relative images are each
   text's own, an image the review has as that text has it, any other the work tree's (a spec's too).
@@ -197,7 +199,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
 - An `.html` file of a ReSpec spec (under an `index.html` that holds a `respecConfig`) has **Rendered**
   too, and shows the whole spec, at the file's first change. The page renders the view's two texts of
-  the spec's sources with ReSpec, as docdiff does, each in a hidden frame on `localhost`, another origin
+  the spec's sources with ReSpec, each in a hidden frame on `localhost`, another origin
   than the page's, where the spec's scripts read nothing but the review's sources; the server keeps the
   renders by their sources and the day, as ReSpec dates a spec with the day it renders. ReSpec comes
   from w3.org: a first render needs the network and a few seconds, the next a fraction of one. A
@@ -401,7 +403,7 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
 
 `review.py --git REPO --base REV --head REV [--pr PR]` reviews every file that differs between two
 commits, a GitHub PR's say, with no work tree's (`code/plugins/revisions.py`): the repository may be a
-clone with no files checked out, as docdiff's clones of PRs are, and is never written. The head's texts
+clone with no files checked out (`SKILL.md` says how to make one), and is never written. The head's texts
 are kept in the record (`head/<key>`), where the page reads a file's newer text, and a file the review
 has no change in (a spec's include, an image a doc shows) is read from the revision of the text shown.
 
@@ -418,7 +420,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   outdated one says so), with its comments, each its author's, and
   **Open on GitHub ↗**; a pending review's comments, and a thread resolved there, are left out. The page
   loading asks GitHub for them again once they are older than five minutes, behind the page
-  (`base/github.py`, shared with docdiff; a token only from `GITHUB_TOKEN`, never kept; without one,
+  (`base/github.py`; a token only from `GITHUB_TOKEN`, never kept; without one,
   resolved threads are not known). With a token, **Resolve** resolves a thread on GitHub, and the toast's
   **Reopen** reopens it.
 - With `--pr`, Revise drafts a comment for GitHub, which reaches no session
@@ -638,9 +640,8 @@ asks again. `codex execpolicy check --rules ~/.codex/rules/default.rules -- pyth
 
 ## The server
 
-`base/server.py` is one server for both parts, on `127.0.0.1:7878`: the review pages under `/code/`,
-docdiff's reviews under `/<name>/`, and at http://127.0.0.1:7878/ one index of both, the last active
-first. It runs a part's code as it is on disk, loading a changed script, plugin or other module of
+`base/server.py` is redpen's server, on `127.0.0.1:7878`: the review pages under `/code/`, and at
+http://127.0.0.1:7878/ an index of every review, the last active first. It runs a part's code as it is on disk, loading a changed script, plugin or other module of
 `base/` again at the next request, so only a change to `base/server.py` itself needs a restart:
 
 ```bash
@@ -648,8 +649,9 @@ python3 -I ~/.claude/skills/redpen/base/server.py --restart
 ```
 
 `--stop` stops it, and `--port N` works with another server on port N, a test's say. Its log is
-`~/.redpen/server.log`. The LaunchAgent that keeps it running is in `prose/SKILL.md`, under "The
-server".
+`~/.redpen/server.log`. `--install-agent` prints a LaunchAgent that keeps it running, and how to install
+it. The addresses docdiff's own page had, `/<name>/`, answer nothing since it was removed (2026-12-04);
+what its reviews kept stays in `~/.docdiff/<name>/`.
 
 ## The record
 
@@ -703,24 +705,21 @@ themselves are never touched. A session's own record is never deleted by its own
 
 ## prose/
 
-docdiff, merged in with its history. It keeps its name, its skill (`/docdiff`, in `prose/SKILL.md`), its
-reviews' addresses and its state.
-
-| File | What |
-|---|---|
-| `docdiff.py` | builds a review's page from two revisions of a repo (rendered with pandoc), and answers every review's requests; a run of a repo's docs against a commit alone (no second revision, PR, project or Google Docs) opens the code page's git review of them instead (`review.py --git --docs`), unless `--docdiff-page` |
-| `plugins/` | review comments and questions to Claude, ReSpec specs, a GitHub PR, Google Docs and their comments |
-| `page/` | the page's own style and script, docdiff's (`docdiff.css`, `docdiff.js`) and a plugin's (`<plugin>.css`, `.js`), read as each page is built and put in it, so its policy still allows its one script by hash; a plugin may still hold them as its `STYLE` and `SCRIPT` |
+`SKILL.md` alone: `/docdiff`, a skill of its own through the link `~/.claude/skills/docdiff`, which opens
+a repo's doc changes on the review page: a git review scoped to its docs (`review.py --git --docs`), a
+PR's review, or gdocsync's `browse`. docdiff, merged in here with its history, had a page of its own,
+removed on 2026-12-04 once the review page did what its reviews needed; `~/.docdiff/<name>/` keeps what
+they kept, and `~/.docdiff/clones/` the PR clones.
 
 ## base/
 
 | File | What |
 |---|---|
-| `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py` and the rest to `prose/docdiff.py`, each run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
-| `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`prose/`'s `revisit.jsonl`, `code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what; `--wait` prints the asks nobody was handed, or waits for the next, and run in a session makes it the owner of a docdiff review that has none or whose owner is closed |
-| `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. docdiff builds its pages with it, and the review page's Rendered view shows a `.md` file with it |
-| `respec.py` | what a ReSpec spec's render needs on both pages: `RENDER`, the script its frame runs after the spec, `undated()`, and the marks that place the review page's rendered blocks in the source |
-| `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, docdiff puts it in each page it builds, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
+| `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py`, run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
+| `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what |
+| `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. The review page's Rendered view shows a `.md` file with it |
+| `respec.py` | what a ReSpec spec's render needs on the review page: `RENDER`, the script its frame runs after the spec, `undated()`, and the marks that place the review page's rendered blocks in the source |
+| `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 
 ## Setup
 
@@ -769,9 +768,7 @@ claude plugin marketplace add ~/.claude/skills/redpen/code/mod
 claude plugin install redpen@redpen --scope user
 ```
 
-`/docdiff`: a link that makes `prose/` a skill folder of its own. docdiff, gdocsync and a LaunchAgent
-installed before `base/server.py` name `~/.claude/skills/docdiff/docdiff.py`, and reach it through the
-link.
+`/docdiff`: a link that makes `prose/` a skill folder of its own.
 
 ```bash
 ln -s redpen/prose ~/.claude/skills/docdiff

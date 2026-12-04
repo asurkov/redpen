@@ -1,11 +1,11 @@
 """GitHub's API, for redpen's parts: a PR's review comments, comments and reviews read page by page with their
 ETags, its review threads with their resolved state (GraphQL, with a token), and what a part writes there:
 your comments as your pending review, never submitted (push()), a thread resolved or reopened (settle()),
-anything else by ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API (or docdiff's DOCDIFF_GITHUB_API)
-sends every call to a stand-in for GitHub's API instead, a test's."""
-import json, os, re, subprocess, time, urllib.error, urllib.request
+anything else by ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API sends every call to a
+stand-in for GitHub's API instead, a test's."""
+import json, os, re, time, urllib.error, urllib.request
 
-API = os.environ.get('REDPEN_GITHUB_API') or os.environ.get('DOCDIFF_GITHUB_API') or 'https://api.github.com'
+API = os.environ.get('REDPEN_GITHUB_API') or 'https://api.github.com'
 AGENT = 'redpen (github.com/asurkov/redpen)'
 # A page load asks GitHub for the PR's comments again once they are older than this, in seconds.
 FRESH = 300
@@ -13,31 +13,6 @@ FRESH = 300
 
 class Refused(Exception):
     """GitHub said no, in its own words, or was not reached."""
-
-
-def pr_of(repo, pr):
-    """The PR's owner/repo and number."""
-    m = re.fullmatch(r'(?:https://github\.com/)?(?:([\w.-]+/[\w.-]+)(?:/pull/|#))?#?(\d+)(?:/.*)?', pr.strip())
-    if not m:
-        raise ValueError(f'--pr {pr}: not a PR URL, owner/repo#N or N')
-    slug = m.group(1)
-    if not slug:
-        origin = subprocess.run(['git', '-C', str(repo), 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout.strip()
-        o = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
-        if not o:
-            raise ValueError(f'--pr {pr}: the origin remote is not on GitHub ({origin or "none"}); use owner/repo#N')
-        slug = o.group(1)
-    return slug, m.group(2)
-
-
-def whoami():
-    """GITHUB_TOKEN's user (GET /user), or None when GitHub does not say; kept by remarks(), the token never."""
-    ask = {'User-Agent': AGENT, 'Accept': 'application/vnd.github+json', 'Authorization': f'Bearer {os.environ["GITHUB_TOKEN"]}'}
-    try:
-        with urllib.request.urlopen(urllib.request.Request(f'{API}/user', headers=ask), timeout=10) as r:
-            return json.load(r).get('login')
-    except (urllib.error.URLError, OSError, ValueError):
-        return None
 
 
 def fetch(slug, n, cache):

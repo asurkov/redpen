@@ -1,22 +1,21 @@
 # CLAUDE.md
 
 For work on redpen itself. What it is and how its parts fit: `README.md`. What each part does, as its
-user sees it: `SKILL.md` (`code/`) and `prose/SKILL.md` (docdiff; `~/.claude/skills/docdiff` is a link to
-`prose/`).
+user sees it: `SKILL.md` (`code/`) and `prose/SKILL.md` (`/docdiff`, which opens doc reviews on the code
+page; `~/.claude/skills/docdiff` is a link to `prose/`).
 
 ## The live server runs this tree
 
-`base/server.py`, on 127.0.0.1:7878, runs `code/` and `prose/` as they are on disk and loads a changed
+`base/server.py`, on 127.0.0.1:7878, runs `code/` as it is on disk and loads a changed
 file at the next request, so an edit here is live at once in every review open there. Only a change to
 `base/server.py` itself needs `python3 -I base/server.py --restart`.
 
-- The reviews under `~/.docdiff/<name>/` and `~/.redpen/code/<session>/` are the user's, with drafts not
-  posted yet: never rebuild, edit or post from one to check a change. Check it on a copy, on a port of
-  its own, then stop that server and delete the copy:
+- The reviews under `~/.redpen/code/<session>/` are the user's, with drafts not posted yet, and so is
+  what `~/.docdiff/` keeps of docdiff's former page: never edit or post from one to check a change. Check
+  it on a copy, in a home of its own, on a port of its own, then stop that server and delete the copy:
   ```bash
-  H=~/redpen-<name>-home; mkdir -p $H && cp -R ~/.docdiff/<review> $H/ && rm -f $H/<review>/watcher
-  # in $H/<review>/.run.json: "out" to that copy, "port" to 7879
-  DOCDIFF_HOME=$H python3 -I base/server.py --serve --port 7879
+  H=~/redpen-<name>-home; mkdir -p $H/.redpen/code && cp -R ~/.redpen/code/<review> $H/.redpen/code/
+  HOME=$H python3 -I base/server.py --serve --port 7879
   ```
 - Scratch goes under `~` (`~/redpen-<name>`), not the system's temporary folder, whose files `code/`
   leaves out of a review.
@@ -26,7 +25,6 @@ file at the next request, so an edit here is live at once in every review open t
 ## Tests
 
 ```bash
-python3 -m unittest discover -s prose/tests
 python3 -m unittest discover -s code/tests
 claude plugin test code/mod
 ```
