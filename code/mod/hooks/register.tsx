@@ -448,10 +448,13 @@ async function look($: EngineInterface, isClosing: boolean) {
 // The marks as the main loop's turn found them, and whether the turn used the Browser pane itself.
 let marksAtStart: Map<string, number> | undefined
 let isBrowserUsed = false
+// A turn's end would have opened the review, but no window of the desktop app showed the session (a side
+// session another one started, say): it opens when one first does.
+let isOpenOwed = false
 
 // The turn edited a file of the work that still differs from its baseline: Claude is asked for the
 // overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app,
-// unless the turn used the Browser pane itself.
+// unless the turn used the Browser pane itself; with no window of the app on the session, once one is.
 async function endedEditing($: EngineInterface, before: Map<string, number>, isPaneUsed: boolean) {
   const edited = new Set([...await editMarks($)].filter(([key, mtimeMs]) => before.get(key) !== mtimeMs).map(([key]) => key))
   if (!edited.size) return
@@ -459,7 +462,22 @@ async function endedEditing($: EngineInterface, before: Map<string, number>, isP
   const { changed } = sortedFiles(await read($, files), (await places($)).home)
   if (!changed.some(file => edited.has(file.key))) return
   void askOverview($)
-  if (!isPaneUsed && (await $.session.surfaces()).includes('desktop')) await openRedpen($, 'desktop', undefined, false)
+  if (isPaneUsed) return
+  if ((await $.session.surfaces()).includes('desktop')) await openRedpen($, 'desktop', undefined, false)
+  else isOpenOwed = true
+}
+
+// A window of the desktop app came to the session after a turn's end owed it the review: it opens, while
+// the work has changes you have not looked at since (the row's Review or × elsewhere, say, saw them).
+async function openOwed($: EngineInterface) {
+  isOpenOwed = false
+  await scan($)
+  const { changed } = sortedFiles(await read($, files), (await places($)).home)
+  const now: Record<string, number> = await read($, marks)
+  const looked: Record<string, number> = (await read($, lookedMarks)) ?? now
+  if (changed.some(file => now[file.key] !== undefined && now[file.key] !== looked[file.key])) {
+    await openRedpen($, 'desktop', undefined, false)
+  }
 }
 
 export const register: Register = on => {
@@ -511,6 +529,12 @@ export const register: Register = on => {
     marksAtStart = undefined
     if (e.reason === 'answer') void endedEditing($, before, isBrowserUsed).catch(() => undefined)
     return ended
+  })
+
+  on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
+    const attached = await next(e)
+    if (isOpenOwed) void openOwed($).catch(() => undefined)
+    return attached
   })
 
   // One row above the prompt while the session's work has changes, always one line: redpen, what is new

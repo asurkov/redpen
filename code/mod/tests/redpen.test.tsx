@@ -515,6 +515,56 @@ test('a turn that edited the work asks for its overview and opens the review as 
   expect([opens(), forked.length]).toEqual([2, 4])
 })
 
+test('a turn that ended with no window of the app on the session opens the review when one comes to it', async ($, on) => {
+  const { marks, surfaces, clock, asking, forked } = session(on, [{ path: file, numstat: '2\t1' }])
+  asking.text = 'Write the overview as JSON.\n'
+  const calls: string[] = []
+  on('mcp.connect', (_, e) => ({ value: { isConnected: true as const, server: e.server } }))
+  on('mcp.call', (_, e) => {
+    calls.push(`${e.server} ${e.tool}`)
+    return { value: { content: [{ type: 'text', text: '{"tabs":[],"tabId":"tab-1"}' }], isError: false } }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  // A side session another one started: nothing draws it yet.
+  surfaces.splice(0)
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  const opens = () => calls.filter(call => call === 'Claude Browser preview_start').length
+  let turns = 0
+  const turn = async () => {
+    const turnId = `t${++turns}`
+    await $.turn.start({ text: '', turnId })
+    marks.set(`${record}/after/k0`, turns + 1)
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' })
+    await clock.settle()
+  }
+  const attach = async (surface: 'desktop' | 'mobile', clientId: string) => {
+    await $.session.attach({ surface, clientId })
+    await clock.settle()
+  }
+
+  // The overview is asked for as the turn ends; the review waits for a window.
+  await turn()
+  expect([opens(), forked.length]).toEqual([0, 1])
+  // A phone is no window of the app.
+  await attach('mobile', 'phone')
+  expect(opens()).toBe(0)
+  // The app's window comes: the review opens, once.
+  await attach('desktop', 'desktop:default')
+  expect(opens()).toBe(1)
+  await attach('desktop', 'desktop:other')
+  expect(opens()).toBe(1)
+
+  // Seen from the terminal's row (× there) before a window came: nothing opens.
+  await turn()
+  const band = await $.ui.mount({ ...bandSite, surface: 'terminal' })
+  await band.press({ key: 'close' })
+  await band.unmount()
+  await attach('desktop', 'desktop:third')
+  expect(opens()).toBe(1)
+})
+
 test('the row says what is new, closes with ×, and comes back when the session edits again', async ($, on) => {
   const { marks, clock } = session(on, [
     { path: file, numstat: '2\t1' },
