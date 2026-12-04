@@ -577,6 +577,13 @@ body.listHidden #splitter {
   gap: 6px;
 }
 
+/* ↑ and ↓ side by side, wherever the bar's buttons wrap: they go to the next row together. */
+#changeSteps {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
 #editor {
   flex: 1;
   min-height: 0;
@@ -725,10 +732,11 @@ body.listHidden #splitter {
   font-size: 11px;
 }
 
-/* The current change, the one the keys act on: its bar, the keys after the buttons' words, and an
-   edge along its lines. */
+/* The current change, the one the keys act on: its bar, in the tone of what is chosen elsewhere (the
+   open file's row, the view's tab), the keys after the buttons' words, and an edge along its lines in
+   the accent. */
 .changeBar.current {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--chosen);
 }
 
 .changeBar.current button[data-key]::after {
