@@ -267,9 +267,17 @@ th.reviewed {
   padding: 0 5px;
 }
 
+/* A button's key, as a key's cap. */
 .chip button[data-key]::after {
-  content: ' ' attr(data-key);
-  opacity: 0.55;
+  content: attr(data-key);
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--dim);
+  font: 10px/12px ui-monospace, Menlo, monospace;
+  vertical-align: 1px;
 }
 
 /* Not .note, a ReSpec spec's own, boxed. */
@@ -298,9 +306,19 @@ th.outlined {
   box-shadow: inset 3px 0 var(--changed);
 }
 
-/* The change n and p stepped to, or a click picked. */
+/* The change n and p stepped to, or a click picked: a block edged whole; words added or removed in a block,
+   in the accent's wash over a line of it, so that a sentence in pieces (code, a link among its words)
+   reads as one, not each piece in a box. */
 .current {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+ins.current,
+del.current {
+  outline: none;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 -2px var(--accent);
 }

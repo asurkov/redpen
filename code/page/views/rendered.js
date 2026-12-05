@@ -82,6 +82,20 @@ export const renderedFileView = {
     toggle: () => showMode(name),
   })),
   showMode: name => showMode(name),
+  // On the doc page, for its ⋯: the accepted changes shown with their diffs, or settled again.
+  more: () => {
+    const accepted = mode === 'diff' && state.rendered?.lines ? counted().accepted : 0;
+    return !accepted ? [] : [{
+      label: areAcceptedOpen ? 'Settle the accepted changes' : 'Show the accepted changes',
+      note: `${accepted}`,
+      title: areAcceptedOpen ? 'The accepted changes show their diffs, and n and p stop at them: settle them again'
+        : 'The accepted changes read as the doc does now, a bar in the margin: show their diffs, and step through them too',
+      act: () => {
+        areAcceptedOpen = !areAcceptedOpen;
+        drawRenderedBar();
+      },
+    }];
+  },
   redraw: () => drawRenderedBar(),
   shownSide: () => shownSide(),
   // How many of the doc's changes wait and how many are accepted; none known in an end, or before the doc
@@ -307,9 +321,9 @@ function drawRenderedBar() {
     renderedView.settle();
     const notes = renderedNotes();
     const where = whereWords();
-    bar.replaceChildren(...(state.isDocPage ? [] : [span('where', where.text), ...where.more]), ...notes);
+    bar.replaceChildren(...(state.isDocPage ? [] : [span('where', where.text)]), ...notes);
     bar.hidden = state.isDocPage && !notes.length;
-    shell.drawDocCounts(state.isDocPage ? [span('where', where.text), ...where.more] : null);
+    shell.drawDocCounts(state.isDocPage ? [Object.assign(span('where', where.short), { title: where.text })] : null);
     renderedView.placeChip(fillChip);
   }
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
@@ -320,16 +334,17 @@ function drawRenderedBar() {
   drawRenderedThreads();
 }
 
-// Where the review of the doc is, in words, and what follows them: in the diff, how many changes wait, the
-// current one's place among those of its state, and how many are accepted; on the doc page the accepted are
-// a button, which shows their diffs or settles them again.
+// Where the review of the doc is, in words (text): in the diff, how many changes wait, the current one's
+// place among those of its state, and how many are accepted. And in few (short), for the doc page's bar,
+// between its ↑ and ↓: the current change's place among those n and p stop at, else how many wait.
 function whereWords() {
   if (mode !== 'diff') {
-    return { text: `${modeNames[mode]}: the doc ${mode === 'before' ? 'as it was' : 'as it is now'}, nothing marked`, more: [] };
+    return { text: `${modeNames[mode]}: the doc ${mode === 'before' ? 'as it was' : 'as it is now'}, nothing marked`, short: '' };
   }
   if (!state.rendered.lines) {
     const count = renderedView.changes.length;
-    return { text: count ? `${count} change${count === 1 ? '' : 's'}` : 'No change shows rendered', more: [] };
+    const text = count ? `${count} change${count === 1 ? '' : 's'}` : 'No change shows rendered';
+    return { text, short: count ? text : 'No changes' };
   }
   const { toReview, accepted } = counted();
   const change = renderedChange();
@@ -338,22 +353,10 @@ function whereWords() {
   const place = change ? alike.findIndex(other => other.key === change.key) + 1 : 0;
   const waiting = !toReview ? (accepted ? 'Nothing to review' : 'No change shows rendered')
     : `${place && !isAccepted ? `${place} of ` : ''}${toReview} ${state.isReadOnly ? `change${toReview === 1 ? '' : 's'}` : 'to review'}`;
-  if (!accepted) {
-    return { text: waiting, more: [] };
-  }
   const acceptedWords = `${place && isAccepted ? `${place} of ` : ''}${accepted} accepted`;
-  if (!state.isDocPage) {
-    return { text: `${waiting} · ${acceptedWords}`, more: [] };
-  }
-  const shower = Object.assign(document.createElement('button'), { className: `quiet${areAcceptedOpen ? ' chosen' : ''}`, textContent: acceptedWords });
-  shower.title = areAcceptedOpen ? 'The accepted changes show their diffs, and n and p stop at them: click to settle them again'
-    : 'The accepted changes read as the doc does now, a bar in the margin: click to show their diffs, and step through them too';
-  shower.setAttribute('aria-pressed', areAcceptedOpen);
-  shower.addEventListener('click', () => {
-    areAcceptedOpen = !areAcceptedOpen;
-    drawRenderedBar();
-  });
-  return { text: waiting, more: [shower] };
+  const short = place ? `${place} of ${alike.length}${isAccepted ? ' accepted' : ''}`
+    : toReview ? `${toReview} ${state.isReadOnly ? `change${toReview === 1 ? '' : 's'}` : 'to review'}` : accepted ? 'All accepted' : 'No changes';
+  return { text: accepted ? `${waiting} · ${acceptedWords}` : waiting, short };
 }
 
 // What the line over the doc notes: that the doc could not be placed in the source, and the source's
@@ -434,7 +437,7 @@ function fillChip(chip) {
   made.dataset.key = 'a';
   made.title = `${label} the lines of the source this change comes from (a)`;
   const goingOn = button(chip, '↓', () => actRendered(true), 'goOn');
-  goingOn.dataset.key = '␣';
+  goingOn.dataset.key = 'Space';
   goingOn.title = `${label}, then on to the next change (Space)`;
   made.disabled = goingOn.disabled = !spans.length;
   revise(`Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`, !change.placed);

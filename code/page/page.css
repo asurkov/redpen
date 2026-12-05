@@ -768,9 +768,17 @@ body.listHidden #splitter {
   background: var(--chosen);
 }
 
+/* A button's key, as a key's cap. */
 .changeBar.current button[data-key]::after {
-  content: ' ' attr(data-key);
-  opacity: 0.55;
+  content: attr(data-key);
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--dim);
+  font: 10px/12px ui-monospace, Menlo, monospace;
+  vertical-align: 1px;
 }
 
 /* With the focus outside the page, in the chat say, the keys do nothing: the bar says so instead. */
@@ -1740,6 +1748,11 @@ body.docPage #fileBar {
   background: var(--panel);
 }
 
+/* Nothing to say of the file, no room taken in the bar. */
+body.docPage #fileCounts:empty {
+  display: none;
+}
+
 #reviewButtons {
   display: flex;
   flex: none;
@@ -1747,41 +1760,64 @@ body.docPage #fileBar {
   gap: 6px;
 }
 
+/* Between the bar's ↑ and ↓: the current change's place among those they stop at. */
 #docCounts {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
+  align-self: center;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-#docCounts button {
-  padding: 1px 6px;
+#docCounts:empty {
+  display: none;
 }
 
-#docCounts button.chosen {
-  background: var(--chosen);
-  color: var(--ink);
+body.docPage #changeSteps {
+  gap: 2px;
 }
 
-/* With the focus outside the page, the keys do nothing: the doc page's bar says so, as the current
-   change's bar does elsewhere. */
-body.unfocused.docPage #docCounts::after {
-  content: '· Click the page to use the keys';
-  margin-left: 6px;
-  font-size: 11px;
-}
-
-/* The open doc's name, a way to the review's other docs. */
+/* The open doc's name, a way to the review's other docs, with its place among them, which stays whole
+   where the bar is short: there the path gives up its folder, then the name its end, a doc's name
+   telling it from the others by its start. */
 #filePath.switch {
+  min-width: 15ch;
   cursor: pointer;
+}
+
+#filePath .path {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#filePath.switch .name {
+  display: block;
+  text-overflow: ellipsis;
 }
 
 #filePath .others {
   flex: none;
   color: var(--dim);
+  font-family: system-ui, -apple-system, sans-serif;
+  white-space: pre;
+}
+
+/* The doc page's bar stays one row while the doc's name has room beside the buttons, cut as a path is;
+   short of that the buttons go under it, as one group. */
+@container fileBar (max-width: 590px) {
+  body.docPage #filePath {
+    flex-basis: 0;
+    max-width: max-content;
+  }
+
+  body.docPage #fileButtons {
+    flex: 0 1 auto;
+  }
+
+  #filePath .unit {
+    display: none;
+  }
 }
 
 /* The line over a rendered doc, where the bar has the counts: there while it has more to say. */
@@ -1789,7 +1825,7 @@ body.unfocused.docPage #docCounts::after {
   display: none;
 }
 
-/* The doc page's bar says it already. */
+/* The doc page's bars have no words about the keys: its buttons' tooltips name them. */
 body.unfocused.docPage #renderedBar::after {
   content: none;
 }

@@ -45,8 +45,9 @@ spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. *
 **After** show the doc as it was before the review, with its changes marked, or as it is now; in Diff a
 change to review is in colour and an accepted one reads as the doc does now, a bar in the margin, a
 click on it showing its diff again. Under the current change stand **Accept**, **Revise** and **Copy
-source**; the bar counts what waits ("2 of 6 to review · 4 accepted"), its doc's name lists the other
-docs, and **⋯** has the source (`v`), the whole doc's actions, Overview and History. **Copy** there (and
+source**; the bar, one row, has the current change's place between its ↑ and ↓ ("2 of 6"), its doc's
+name says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
+actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
 in any file's bar) copies the file's path, a doc as Markdown or formatted text with its links pointing at
 the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
 alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.

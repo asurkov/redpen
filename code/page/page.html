@@ -62,14 +62,14 @@
     <div id="fileBar" hidden>
       <span id="filePath"></span>
       <span id="fileCounts"></span>
-      <!-- On the doc page: how far the open doc's review is, its changes to review and accepted. -->
-      <span id="docCounts"></span>
       <!-- One group, at the right end of the bar, or of its second row where the bar is narrow. -->
       <span id="fileButtons">
         <span id="fileActions"></span>
         <!-- Last, so they stand in one place whatever the view's actions are. -->
         <span id="changeSteps">
           <button id="previousChange" class="quiet" title="Previous change (p)">↑</button>
+          <!-- On the doc page: the current change's place among those to review. -->
+          <span id="docCounts"></span>
           <button id="nextChange" class="quiet" title="Next change (n)">↓</button>
         </span>
         <button id="copyButton" class="quiet" title="Copy the file, to share it: its path, a doc's text as Markdown or formatted, its link elsewhere" aria-haspopup="menu">Copy</button>

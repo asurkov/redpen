@@ -12,8 +12,8 @@ and runs `~/.claude/skills/redpen/code/review.py`. From the page on, redpen's sk
 made on it, `--answer` under each.
 
 The page lays such a review out as a doc to read (the doc page): one bar over the doc, with **Before**,
-**Diff** and **After** (the doc as it was, with its changes marked, as it is now), how many changes wait
-and how many are accepted, and **Copy** (the doc's path, its Markdown or formatted text, its link on
+**Diff** and **After** (the doc as it was, with its changes marked, as it is now), the current change's
+place among those that wait, and **Copy** (the doc's path, its Markdown or formatted text, its link on
 GitHub or to its Google Doc). An accepted change reads as the doc does now, a bar in the margin; the
 current change has **Accept**, **Revise** and **Copy source** under it. With several docs the bar's
 name lists them.

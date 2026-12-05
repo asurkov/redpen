@@ -412,8 +412,6 @@ async function refresh() {
       await show(state.key);
     }
   }
-  // The doc page's way to its list, with more docs than the one.
-  byId('listButton').hidden = state.isDocPage && state.files.filter(file => !file.isGenerated).length < 2;
   // A commit took some of the session's changes since the page last read: it closed the round, and they left
   // the review. The page says so once, not for one there before it loaded.
   if ((listing.committed?.id ?? null) !== state.committedId) {
@@ -769,9 +767,16 @@ async function show(key, place) {
   byId('filePath').replaceChildren(...pathParts(shortened(file, root), file));
   byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
-  // The doc page's way to its other docs: the open one's name lists them all.
-  if (state.isDocPage && listed().length > 1) {
-    byId('filePath').append(span('others', ' ▾'));
+  // The doc page's way to its other docs: the open one's name lists them all, and says its place among
+  // them, which stays whole where the name is cut.
+  const docs = state.isDocPage ? listed() : [];
+  if (docs.length > 1) {
+    const path = span('path', '');
+    path.append(...byId('filePath').childNodes);
+    const others = span('others', '');
+    const place = docs.indexOf(file) + 1;
+    others.append(place ? ` · ${place} of ${docs.length}` : ` · ${docs.length}`, span('unit', ' docs'), ' ▾');
+    byId('filePath').append(path, others);
     byId('filePath').classList.add('switch');
     byId('filePath').title = `${file.path}\nClick for the review's other docs`;
   }
@@ -830,17 +835,14 @@ function isDocReview(listing) {
 // Lays the page out as its review needs. A patch's: the header with its tabs, the list, and under them the
 // file's bar. A doc's (the doc page): one bar over the doc, the file's, with the review's own buttons moved
 // into it from the header, which goes with its tabs (a doc has two ends, and its changes' states show on
-// them); the list folded away till asked for.
+// them); the list folded away till its ⋯ asks for it.
 function layPage() {
   const isDoc = state.isDocPage;
   document.body.classList.toggle('docPage', isDoc);
   document.body.classList.toggle('listHidden', isDoc);
-  byId('listButton').classList.toggle('iconOnly', isDoc);
   if (isDoc) {
-    byId('fileBar').prepend(byId('listButton'));
     byId('moreButton').before(byId('threadsButton'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
-    byId('top').prepend(byId('listButton'));
     byId('views').before(byId('threadsButton'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
@@ -894,8 +896,9 @@ function docSwitch() {
 }
 
 // What the doc page's ⋯ offers: what a patch's page has in its file bar and its header, and the doc page
-// keeps out of its one bar. The source, the whole doc's Revise and its actions; all the docs' Accept; the
-// overview and History; and the way out of a scope.
+// keeps out of its one bar. The source, the whole doc's Revise, what the view shown adds (more(): a
+// rendered doc's accepted changes shown) and the doc's actions; all the docs' Accept; the list of docs,
+// the overview and History; and the way out of a scope.
 function docMenu() {
   const file = state.files.find(candidate => candidate.key === state.key);
   const items = state.offered.map(offer => ({
@@ -911,6 +914,7 @@ function docMenu() {
       act: () => state.shown.reviseFile(diffView.fileTarget()),
     });
   }
+  items.push(...(state.shown?.more?.() || []));
   const words = { accept: 'Accept all of this doc', reject: 'Reject this doc’s changes', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
   const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
@@ -918,6 +922,7 @@ function docMenu() {
     ...Object.keys(words).filter(action => actions.some(([offered]) => offered === action)).map(action => ({ label: words[action], act: () => act(action, null) })),
     ...(pending > 1 ? [{ label: `Accept all the docs · ${pending}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
     null,
+    ...(listed().length > 1 ? [{ label: document.body.classList.contains('listHidden') ? 'Show the list of docs' : 'Hide the list of docs', act: () => byId('listButton').click() }] : []),
     { label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() },
     { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
   // The header's way between the rounds, which the doc page has not.

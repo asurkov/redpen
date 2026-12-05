@@ -656,7 +656,7 @@ export class DiffView {
         goingOn.title = `${label}, then on to the next change (Space)`;
         if (isKeyShown) {
           made.dataset.key = key;
-          goingOn.dataset.key = '␣';
+          goingOn.dataset.key = 'Space';
         }
       }
     }
