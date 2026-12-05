@@ -1837,8 +1837,8 @@ const leftOutMeanings = {
   'still to review': isMany => `Not all reviewed: accept or reject what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
   'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Tick ${isMany ? 'one' : 'it'} to commit it whole, those changes with it.`,
 };
-// The files left out as edited elsewhere that the user ticked, to commit whole: none, each time the drawer
-// opens.
+// The files left out as edited elsewhere that the user ticked, to commit whole: kept while the page is
+// open, so a stray click outside the popover, which closes it, loses no tick, nor the message typed.
 const tickedElsewhere = new Set();
 
 // The drawer opens: the plan asked anew, its drafts awaited out of the page's queue, which they would hold
@@ -1852,7 +1852,6 @@ function openCommit() {
 
 function closeCommit() {
   commitState.waits++;
-  tickedElsewhere.clear();
 }
 
 // The plan, with a message asked for where none is drafted of the files to commit, or anew (isRedrafted);
@@ -2769,7 +2768,7 @@ async function main() {
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
-  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit });
+  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: () => Object.values(commitState.results).some(result => result.isBusy) });
   addDrawer('history', { onOpen: drawJournal });
   byId('scopeButton').addEventListener('click', () => queued(async () => {
     await asked('/unscope', {});

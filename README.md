@@ -81,8 +81,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
   for the recorded files. A file with hunks of two patches shows whole.
 - **Commit**, in the header of a session's review or a git review, opens a drawer as Overview and
-  History do, but as a popover under its button, over the review, taking none of the code's room (one
-  drawer at a time; its button again, its ✕ or Esc closes it; it stays open as you accept beside it): by git work tree, its name, its branch and the upstream a push goes to; the session's files to
+  History do, but as a popover under its button, its caret at it, over the review, taking none of the
+  code's room (one drawer at a time; its button again, its ✕, Esc or a click outside it closes it, but
+  not while it commits; the ticks and the message typed stay for its next opening): by git work tree, its name, its branch and the upstream a push goes to; the session's files to
   commit, ticked, a row each with its name, folder and lines added and removed, as the list has them
   (nothing of them pending, their text not HEAD's; a moved file with its old place); those left out, by
   why, each why said once over its files: **still to review** (accept or reject what is pending, and it

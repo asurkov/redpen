@@ -1084,8 +1084,22 @@ body.unfocused .changeBar.current::after {
   max-height: calc(100vh - var(--popTop, 44px) - 12px);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 6px 24px #0004;
-  overflow: hidden;
+  /* A shadow of its outline, the caret's too, which sets it off from the header it points into. */
+  filter: drop-shadow(0 2px 3px #0003) drop-shadow(0 6px 16px #0003);
+}
+
+/* Its caret, up at its button. */
+.drawer.popover::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: var(--caretRight, 24px);
+  width: 12px;
+  height: 12px;
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+  background: var(--panel);
+  transform: rotate(45deg);
 }
 
 .drawer > :not(.drawerHead) {
