@@ -156,6 +156,7 @@ button.iconOnly .label {
 #reviewedButton.chosen,
 #flatButton.chosen,
 #fileActions button.chosen,
+#roundButton.chosen,
 #top button[aria-expanded='true'] {
   background: var(--chosen);
   color: var(--ink);
@@ -485,6 +486,7 @@ body.listHidden #splitter {
 }
 
 #fileBar[hidden],
+#views[hidden],
 .drawer[hidden],
 #waiting[hidden],
 #toast[hidden] {

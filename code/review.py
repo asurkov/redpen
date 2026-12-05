@@ -71,8 +71,8 @@ A change is named by line ranges of the two texts it lies between, counted the w
 counts lines: a text split at every "\\n", so a text that ends in a newline has an empty last line.
 
 A review is of a kind, each a plugin, plugins/<kind>.py: a session's (plugins/session.py), the record
-above, and a git review (plugins/git.py), a record of the same shape that no hook keeps, of a git work
-tree's every change against a commit. A kind says what the record is of and decides what differs
+above, a closed round of it (plugins/round.py), read only, and a git review (plugins/git.py), a record of
+the same shape that no hook keeps, of a git work tree's every change against a commit. A kind says what the record is of and decides what differs
 between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit,
 where the newer text is (see the Source in each, and load_kinds()).
 """
@@ -3585,10 +3585,18 @@ def elsewhere(h, session, what, body):
 
 def post(h, path, body):
     found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|send|resolve|describe'
-                         r'|commit-ask|commit|unscope|renders)', path)
+                         r'|commit-ask|commit|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
     review = Review(found.group(1))
+    if found.group(2) == 'round':
+        # The page of a round a commit closed, asked from the session's page or another round's: its record,
+        # made unless it is there.
+        of = Review(review.source.of['session']) if review.source.kind == 'round' else review
+        return send_json(h, {'name': KINDS['round'].made(of, body.get('id'))})
+    if getattr(review.source, 'is_read_only', False) and found.group(2) in (
+            'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'commit', 'unscope'):
+        raise Refusal(400, 'A closed round is to read: its changes are committed.')
     if found.group(2) == 'apply':
         return send_json(h, review.apply(body.get('key'), body.get('action'), body.get('change'), body.get('expected')))
     if found.group(2) == 'apply-files':

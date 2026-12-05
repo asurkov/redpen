@@ -221,6 +221,45 @@ class Commits(unittest.TestCase):
         self.assertEqual(rounds, [(entry['commit'], 'b.py'), (first, 'a.py')])
         self.assertEqual([listed(rv)[name]['all'] for name in ('a.py', 'b.py')], [None, None])
 
+    def test_a_closed_round_has_a_page_of_its_own_to_read(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'new.py', 'n\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        self.assertEqual(rv.listing()['rounds'], [])
+        git(top, 'add', 'a.py', 'new.py')
+        git(top, 'commit', '-qm', 'Change a, add new')
+        entry = rv.checkpoint()
+        rounds = rv.listing()['rounds']
+        self.assertEqual([(found['id'], found['commit'], found['subject'], found['files']) for found in rounds],
+                         [(entry['group'], entry['commit'], 'Change a, add new', 2)])
+        # Its record is made as its page is asked for, once; the index does not list it, and its comments
+        # reach the session.
+        name = review.KINDS['round'].made(rv, entry['group'])
+        self.assertEqual(review.KINDS['round'].made(rv, entry['group']), name)
+        self.assertNotIn(name, [s['session'] for s in review.sessions()])
+        self.assertIn(name, review.owned(who))
+        closed = review.Review(name)
+        shown = closed.listing()
+        self.assertEqual((shown['isReadOnly'], shown['canCommit'], shown['hasToCommit'], shown['round']['commit']),
+                         (True, False, False, entry['commit']))
+        self.assertEqual(shown['title'].endswith(f"{entry['commit']} Change a, add new"), True)
+        files = listed(closed)
+        self.assertEqual(sorted(files), ['a.py', 'new.py'])
+        self.assertEqual((counts(files['a.py']), counts(files['a.py'], 'all'), files['new.py']['isNew']), ((1, 1), (1, 1), True))
+        texts = closed.opened(files['a.py']['key'])['texts']
+        self.assertEqual((texts['orig']['sha'], texts['disk']['sha']), (review.sha(b'a1\n'), review.sha(b'a2\n')))
+        self.assertEqual(closed.source.reached_session(), who)
+        # The session's later edits do not reach it; undone in History, the round is one no more.
+        self.edit(top, who, 'a.py', 'a3\n')
+        self.assertEqual(closed.opened(files['a.py']['key'])['texts']['disk']['sha'], review.sha(b'a2\n'))
+        rv.flip(entry['id'])
+        self.assertEqual(rv.listing()['rounds'], [])
+        with self.assertRaises(review.Refusal):
+            review.KINDS['round'].made(rv, 'commit-0')
+
     def test_a_file_accepted_whole_then_committed_leaves_too(self):
         top, who = repo({'a.py': 'a1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')

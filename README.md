@@ -41,7 +41,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 |---|---|
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
-| `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
+| `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `round.py`, a round of them a commit closed, to read; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
 | `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
@@ -135,6 +135,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   still shows (a move, say) says **committed** in the list and the file bar, in place of new or gone,
   and **Commit** shows only while a file of a work tree has a change not committed as it reads
   (`hasToCommit`): a session committed from a terminal offers nothing.
+- **Rounds**, a button by the title once a commit closed one (in the doc page's ⋯ menu): the current
+  round, what no commit took yet, and under it the closed ones, the newest first, each by its commit,
+  its subject and how many files it took. A closed round opens as a page of its own, read only
+  (`plugins/round.py`): the files the commit took, each with its whole change, from its text before to
+  the committed one, in the code view and the rendered one; no tabs, no Accept, Reject or Commit, and
+  the server refuses them. Revise and comments work there and reach the session, whose answer is an edit
+  in its current round. Its record is made of the commit's entries in the session's journal as its page
+  is first asked for (`~/.redpen/code/round-<session>-<id>/`, of a revisions review's shape with
+  `round.json`); the index does not list it. A round undone in History is listed no more.
 - A file a subagent of the session edited (the Agent tool) says so in the list: "by Explore", its type.
   The record holds the session's own edits and its subagents', never another session's.
 - A file deleted is "gone", its name struck through in the removed lines' colour, in the list and

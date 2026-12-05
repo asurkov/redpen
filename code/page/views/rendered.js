@@ -337,7 +337,7 @@ function whereWords() {
   const alike = renderedView.changes.filter(other => (state.rendered.lines[other.key]?.state === 'accepted') === isAccepted);
   const place = change ? alike.findIndex(other => other.key === change.key) + 1 : 0;
   const waiting = !toReview ? (accepted ? 'Nothing to review' : 'No change shows rendered')
-    : `${place && !isAccepted ? `${place} of ` : ''}${toReview} to review`;
+    : `${place && !isAccepted ? `${place} of ` : ''}${toReview} ${state.isReadOnly ? `change${toReview === 1 ? '' : 's'}` : 'to review'}`;
   if (!accepted) {
     return { text: waiting, more: [] };
   }
@@ -418,6 +418,12 @@ function fillChip(chip) {
     }
     return true;
   }
+  // A closed round's change is to read: commented on, copied, not accepted.
+  if (state.isReadOnly) {
+    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed);
+    copy();
+    return true;
+  }
   const isAccepted = change.placed?.state === 'accepted';
   const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
   const spans = change.placed?.[action] || [];
@@ -447,7 +453,7 @@ function fillChip(chip) {
 // comes from; isGoingOn, then on to the next change.
 function actRendered(isGoingOn = false) {
   const change = renderedChange();
-  if (!change) {
+  if (!change || state.isReadOnly) {
     return;
   }
   if (change.placed?.elsewhere) {

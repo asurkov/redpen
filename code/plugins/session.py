@@ -78,7 +78,9 @@ class Source:
             redpen.write_atomic(review.record / 'after' / key, redpen.sha(review.read(file, 'disk', place)).encode())
 
     def listing_extra(self):
-        return {'isGit': False, 'canReject': True, 'canCommit': True, 'hasTree': True, 'rebased': None}
+        """A session's own: and the rounds its commits closed, each with a page of its own (plugins/round.py)."""
+        return {'isGit': False, 'canReject': True, 'canCommit': True, 'hasTree': True, 'rebased': None,
+                'rounds': redpen.KINDS['round'].closed(self.review)}
 
     def changes_named(self):
         return 'your changes'

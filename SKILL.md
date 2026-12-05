@@ -120,7 +120,9 @@ three minutes at most. It lists the files to commit and those left out, by why: 
 elsewhere (changed outside the session too, so not the session's alone: committed whole only once the user
 ticks it). A commit, the page's or one from a terminal, closes the review's round: what it took of the
 session's changes leaves the page (History's "Committed in <sha>" line opens it again with Undo), the
-page shows only what no commit took yet, and Commit, with nothing left to take, is not offered. The user
+page shows only what no commit took yet, and Commit, with nothing left to take, is not offered. **Rounds**,
+by the title, lists the rounds the commits closed; each opens as a page to read, what that commit took,
+where a comment still reaches you (answer it as any other: your edit lands in the current round). The user
 commits from the page,
 **Commit and push** by default or **Commit only**: never commit for them there.
 

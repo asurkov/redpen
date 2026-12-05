@@ -89,6 +89,11 @@ const state = {
   // What its kind offers: Reject, something to reject into; the full tree, a work tree to list.
   canReject: true,
   hasTree: true,
+  // A closed round, what a commit took of the session's changes: to read, nothing to do to it. The rounds
+  // the session's commits closed, the newest first, and the one this page is of (none: the current one).
+  isReadOnly: false,
+  rounds: [],
+  round: null,
   // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
   // as kept for every review's page and apart for the doc page; whether the page is the doc page, a
   // review of docs alone laid out as a doc to read (layPage()); the views the switch offers for the open
@@ -428,6 +433,10 @@ async function refresh() {
   // review of two revisions has none of them.
   state.canReject = listing.canReject !== false;
   state.hasTree = listing.hasTree !== false;
+  state.isReadOnly = Boolean(listing.isReadOnly);
+  state.rounds = listing.rounds || [];
+  state.round = listing.round || null;
+  drawRounds();
   // Not while every change it could take is committed already (from a terminal, say).
   byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
@@ -460,7 +469,8 @@ async function refresh() {
     return;
   }
   tellRebase(listing.rebased);
-  byId('title').textContent = listing.title;
+  // A closed round's page is headed by its session's title: the round's button beside it names the commit.
+  byId('title').textContent = listing.round?.of || listing.title;
   document.title = `${listing.title} · redpen`;
   drawViews();
   drawProgress();
@@ -750,7 +760,7 @@ async function show(key, place) {
   // chosen (rendered, a Markdown file or a spec's: a line gone to there, a link's, an answer's change, is
   // found in the rendered doc); an image side by side; else the note. One shown again (rendered, after an
   // accept, say) keeps what it drew in view till it draws anew.
-  const ctx = { key, file, sides: view, left, right, isShown, areImages, isTooChanged, changedLines, hasGivenUp, isEndingsOnly, endings };
+  const ctx = { key, file, sides: state.isReadOnly ? { ...view, changeActions: [] } : view, left, right, isShown, areImages, isTooChanged, changedLines, hasGivenUp, isEndingsOnly, endings };
   const { shown, offered } = pickView(fileViews, ctx, state.chosen);
   state.offered = offered;
   hideViewsBut(shown);
@@ -901,13 +911,17 @@ function docMenu() {
   }
   const words = { accept: 'Accept all of this doc', reject: 'Reject this doc’s changes', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
-  const pending = state.files.filter(other => other.pending).length;
+  const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
   items.push(...(actions.length || pending > 1 ? [null] : []),
     ...Object.keys(words).filter(action => actions.some(([offered]) => offered === action)).map(action => ({ label: words[action], act: () => act(action, null) })),
     ...(pending > 1 ? [{ label: `Accept all the docs · ${pending}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
     null,
     { label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() },
     { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
+  // The header's way between the rounds, which the doc page has not.
+  if (!byId('roundButton').hidden) {
+    items.push(null, ...roundItems().filter(Boolean));
+  }
   if (!byId('scopeButton').hidden) {
     items.push(null, { label: 'Show all the files', note: byId('scopeButton').textContent.replace(' · show all', ''), title: byId('scopeButton').title, act: () => byId('scopeButton').click() });
   }
@@ -952,7 +966,45 @@ function hideViewsBut(shown) {
 
 // The view's whole-file actions the review's kind offers: Reject only where there is something to reject into.
 function fileActionsOf(view) {
-  return view.fileActions.filter(([action]) => action !== 'reject' || state.canReject);
+  return state.isReadOnly ? [] : view.fileActions.filter(([action]) => action !== 'reject' || state.canReject);
+}
+
+// The way between the session's rounds, in the header: the current one, what no commit took yet, and those
+// each commit closed, a page of its own each (the server makes it as it is asked for).
+function drawRounds() {
+  const made = byId('roundButton');
+  made.hidden = !state.rounds.length && !state.round;
+  made.textContent = state.round ? `Round ${state.round.commit} ▾` : 'Current round ▾';
+  made.title = state.round ? `A closed round, to read: what the commit ${state.round.commit} took of the session's changes${state.round.subject ? ` (${state.round.subject})` : ''}. Click for the other rounds`
+    : 'The current round: the session\'s changes no commit took yet. Click for the rounds its commits closed';
+  made.classList.toggle('chosen', Boolean(state.round));
+}
+
+function roundItems() {
+  const files = count => `${count} file${count === 1 ? '' : 's'}`;
+  return [
+    {
+      label: 'Current round',
+      note: 'what no commit took yet',
+      isChosen: !state.round,
+      act: () => state.round && location.assign(`../${state.round.session}/`),
+    },
+    ...(state.rounds.length ? [null] : []),
+    ...state.rounds.map(round => ({
+      label: `${round.commit} ${round.subject}`.trim(),
+      note: files(round.files),
+      title: `What the commit ${round.commit} took of the session's changes, to read`,
+      isChosen: state.round?.id === round.id,
+      act: () => state.round?.id !== round.id && queued(async () => {
+        try {
+          const { name } = await asked('/round', { id: round.id });
+          location.assign(`../${name}/`);
+        } catch (error) {
+          toast(error.message);
+        }
+      }),
+    })),
+  ];
 }
 
 // Opens an overview's place, a block or a change it leaves out, in its file: in a view drawn over the
@@ -1041,6 +1093,9 @@ function whatOf(change) {
 // place, or the next one down, or into the next file. A file left with nothing more in the view opens the
 // next anyway.
 function act(action, change, isGoingOn = false) {
+  if (state.isReadOnly) {
+    return toast('A closed round is to read: its changes are committed.');
+  }
   const [left, right] = actionSides[action];
   const { key, opened } = state;
   return queued(async () => {
@@ -1486,10 +1541,12 @@ function drawViews() {
     tab.classList.toggle('chosen', tab.dataset.view === state.view);
     tab.querySelector('.count').textContent = state.files.filter(file => file[tab.dataset.view] && !file.isGenerated).length || '';
   }
-  byId('reviewedButton').hidden = state.view !== 'pending';
+  // A closed round has one view, its files' whole change, and nothing to review.
+  byId('views').hidden = state.isReadOnly;
+  byId('reviewedButton').hidden = state.view !== 'pending' || state.isReadOnly;
   // A rubber stamp: everything pending, accepted at once.
   const pending = state.files.filter(file => file.pending).length;
-  byId('acceptAllButton').hidden = state.view !== 'pending' || !pending;
+  byId('acceptAllButton').hidden = state.view !== 'pending' || !pending || state.isReadOnly;
   byId('acceptAllButton').textContent = `Accept all · ${pending}`;
 }
 
@@ -1513,7 +1570,7 @@ function acceptAll() {
 function drawProgress() {
   const files = state.files.filter(file => !file.isOther && !file.isGenerated && (file.pending || file.accepted));
   const done = files.filter(file => !file.pending).length;
-  const counted = files.length ? `${done} of ${files.length} reviewed` : '';
+  const counted = state.isReadOnly ? '' : files.length ? `${done} of ${files.length} reviewed` : '';
   byId('progress').title = `${counted}: the files with nothing pending, of those the review has`;
   byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
   const answered = state.threads.filter(thread => thread.entries.at(-1).by === 'claude').length;
@@ -2729,6 +2786,7 @@ async function main() {
   state.isFlat = keptFlatChoice();
   byId('flatButton').addEventListener('click', () => showFlat(!state.isFlat));
   byId('moreButton').addEventListener('click', () => toggleMenu(byId('moreButton'), docMenu()));
+  byId('roundButton').addEventListener('click', () => toggleMenu(byId('roundButton'), roundItems()));
   byId('copyButton').addEventListener('click', openCopy);
   byId('filePath').addEventListener('click', () => {
     if (byId('filePath').classList.contains('switch')) {
