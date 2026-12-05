@@ -383,7 +383,7 @@ test("a skill kept in its own repository is the work's; side-session notes and C
 })
 
 test('Open review opens the page in the Browser pane, in the same tab while it is open', async ($, on) => {
-  const { ran } = session(on, [{ path: file, numstat: '2\t1' }])
+  const { ran, madeReview } = session(on, [{ path: file, numstat: '2\t1' }])
   const calls: string[] = []
   let tabs: string[] = []
   let opened = 0
@@ -412,6 +412,19 @@ test('Open review opens the page in the Browser pane, in the same tab while it i
   // Pressed again, the tab it opened comes to the front, its page as the person left it.
   await ui.press({ key: 'redpen' })
   expect(calls.slice(-2)).toEqual(['Claude Browser tabs_select {"tabId":"tab-1"}', 'ccd_view show_pane {"pane":"preview"}'])
+  expect(opened).toBe(1)
+
+  // Another review of the session's is the one to show, the git review it made: the tab goes to it, and
+  // back to the session's own, with no second tab.
+  madeReview.title = 'w: main against HEAD'
+  await ui.press({ key: 'redpen' })
+  expect(calls.slice(-3)).toEqual([`Claude Browser navigate {"url":"${madePage}","tabId":"tab-1"}`,
+    'Claude Browser tabs_select {"tabId":"tab-1"}', 'ccd_view show_pane {"pane":"preview"}'])
+  await ui.press({ key: 'redpen' })
+  expect(calls.slice(-2)).toEqual(['Claude Browser tabs_select {"tabId":"tab-1"}', 'ccd_view show_pane {"pane":"preview"}'])
+  madeReview.title = ''
+  await ui.press({ key: 'redpen' })
+  expect(calls.slice(-3)[0]).toBe(`Claude Browser navigate {"url":"${page}","tabId":"tab-1"}`)
   expect(opened).toBe(1)
 
   // That tab closed, a new one opens.

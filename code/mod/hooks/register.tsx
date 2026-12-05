@@ -302,7 +302,7 @@ function openingJson(result: McpToolResult | undefined): Record<string, unknown>
 
 // Opens the review that shows this session's work (current()), the whole review (Accept and Reject,
 // history, comments on any line), in the desktop's Browser pane: in the tab it opened there before while
-// that tab is open, else in a new one. From the terminal, or with no Browser pane to reach, in the default
+// that tab is open, whichever of the session's reviews it held, else in a new one. From the terminal, or with no Browser pane to reach, in the default
 // browser. Given a file, at that file: the page opens what a link into it names, #<path>. of: the files
 // the review is to show, which say which review it is.
 // isAsking: false where the page opens by itself, at a turn's end: Claude is asked for an overview only
@@ -440,8 +440,15 @@ async function showRedpen($: EngineInterface, surface: string, path?: string, of
   const call = (tool: string, args: Record<string, unknown>) => tracedCall($, browser.server, tool, args)
   const tab = await read($, redpenTab)
   const tabs = (openingJson(await call('tabs_context', {}))?.tabs ?? []) as { tabId: string }[]
-  const isOpen = tab.url === url && tabs.some(open => open.tabId === tab.id)
-  const shown = isOpen ? await call('tabs_select', { tabId: tab.id }) : await call('preview_start', { url: linked })
+  // The tab it opened before, while that is open: with this review in it, or another of the session's (its
+  // own, a git review it made), which gives its tab to this one: one tab of redpen's, not one a review.
+  const isKept = tabs.some(open => open.tabId === tab.id)
+  const isOpen = isKept && tab.url === url
+  let shown = isOpen ? await call('tabs_select', { tabId: tab.id })
+    : isKept ? await call('navigate', { url: linked, tabId: tab.id }) : undefined
+  const isMoved = isKept && !isOpen && Boolean(shown) && !shown?.isError
+  if (isMoved) await call('tabs_select', { tabId: tab.id })
+  if (!isOpen && !isMoved) shown = await call('preview_start', { url: linked })
   // In the tab open already, a new link is the same page's: it opens the file where the page stands.
   if (isOpen && path && shown && !shown.isError) await call('navigate', { url: linked, tabId: tab.id })
   if (!shown || shown.isError) {
@@ -449,7 +456,7 @@ async function showRedpen($: EngineInterface, surface: string, path?: string, of
     $.ui.toast('The Browser pane did not open it; it is open in your browser.')
     return
   }
-  if (!isOpen) await update($, redpenTab, () => ({ id: String(openingJson(shown)?.tabId ?? ''), url }))
+  if (!isOpen) await update($, redpenTab, () => ({ id: isMoved ? tab.id : String(openingJson(shown)?.tabId ?? ''), url }))
   // The page opens behind whatever the side shows.
   await showPane($)
 }
