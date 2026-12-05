@@ -17,16 +17,22 @@ let shell, state, renderedView;
 let asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot;
 // What the doc shows: its changes marked (diff), or one of its two ends as it reads, nothing marked
 // (before, after); kept from file to file till the page loads again. A place named (a line, a thread, an
-// overview's place, a change) is the diff's: going there shows the changes again.
+// overview's place, a change) is the diff's: going there shows the changes again. And since: what changed
+// since the text accepted, marked, which a change edited after its accept asks for; it lasts while the
+// file has such changes and stays open.
 let mode = 'diff';
 const modeNames = { before: 'Before', diff: 'Diff', after: 'After' };
 // The two texts each mode asks the server for, and the one whose blocks the doc then shows.
-const modeSides = { before: ['orig', 'orig'], diff: ['orig', 'disk'], after: ['disk', 'disk'] };
+const modeSides = { before: ['orig', 'orig'], diff: ['orig', 'disk'], after: ['disk', 'disk'], since: ['base', 'disk'] };
 const modeTitles = {
   before: 'Before: the doc as it was before the review, nothing marked (b)',
   diff: 'Diff: the doc with its changes marked, those to review in colour, those accepted a bar in the margin (d)',
   after: 'After: the doc as it is now, nothing marked, to read it whole (d)',
+  since: 'Since: what changed in the doc since the text you accepted, marked; Diff shows the whole changes again (d)',
 };
+// The lines of the file (first, last) of the change that asked for what changed since its accept: the
+// change of those lines is the current one there.
+let sinceLines = null;
 // On the doc page, which has no tabs: whether the accepted changes show their diffs too, and n and p stop
 // at them.
 let areAcceptedOpen = false;
@@ -74,10 +80,11 @@ export const renderedFileView = {
   },
   reviseFile: target => openRenderedBox(target),
   focusThread: thread => (focusThread(thread), true),
-  // Before, Diff, After: the doc as it was, with its changes marked, or as it is now.
-  modes: (ctx, place) => Object.entries(modeNames).map(([name, label]) => ({
+  // Before, Diff, After: the doc as it was, with its changes marked, or as it is now; and Since, while the
+  // doc shows what changed since the accepted text.
+  modes: (ctx, place) => Object.entries({ ...modeNames, ...(modeFor(place, ctx.key) === 'since' ? { since: 'Since' } : {}) }).map(([name, label]) => ({
     label,
-    isOn: modeFor(place) === name,
+    isOn: mode === name,
     title: modeTitles[name],
     toggle: () => showMode(name),
   })),
@@ -148,7 +155,7 @@ const renderingWords = 'Rendering the spec with ReSpec…';
 async function drawRendered(key, place) {
   let diff;
   try {
-    modeFor(place);
+    modeFor(place, key);
     const [left, right] = modeSides[mode];
     const asking = `/rendered/${key}?left=${left}&right=${right}`;
     diff = await asked(asking);
@@ -186,6 +193,11 @@ async function drawRendered(key, place) {
     toast(`Not shown rendered: ${error.message}`);
     return show(key, place);
   }
+  // Nothing changed since the accepted text, all of it accepted now: the diff again.
+  if (mode === 'since' && !diff.changes) {
+    mode = 'diff';
+    return show(key, place);
+  }
   if (state.rendered?.key !== key) {
     state.renderedReply = null;
     leftChange = null;
@@ -205,7 +217,8 @@ async function drawRendered(key, place) {
   if (place?.reading) {
     // Another of the doc's modes, where the reader was: back in the diff, at the change that was current.
     restoreReading(place.reading);
-    const index = mode === 'diff' && leftChange ? renderedView.changes.findIndex(change => change.key === leftChange) : -1;
+    const index = mode === 'diff' && leftChange ? renderedView.changes.findIndex(change => change.key === leftChange)
+      : mode === 'since' ? sinceChange() : -1;
     if (index >= 0) {
       renderedView.pick(index);
     }
@@ -338,6 +351,12 @@ function drawRenderedBar() {
 // place among those of its state, and how many are accepted. And in few (short), for the doc page's bar,
 // between its ↑ and ↓: the current change's place among those n and p stop at, else how many wait.
 function whereWords() {
+  if (mode === 'since') {
+    const count = renderedView.changes.length;
+    const place = renderedView.current + 1;
+    const short = `${place ? `${place} of ` : ''}${count} since`;
+    return { text: `Since you accepted: ${place ? `${place} of ` : ''}${count} change${count === 1 ? '' : 's'} to review`, short };
+  }
   if (mode !== 'diff') {
     return { text: `${modeNames[mode]}: the doc ${mode === 'before' ? 'as it was' : 'as it is now'}, nothing marked`, short: '' };
   }
@@ -429,9 +448,11 @@ function fillChip(chip) {
   }
   const isAccepted = change.placed?.state === 'accepted';
   const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
-  const spans = change.placed?.[action] || [];
-  if (isAccepted) {
-    chip.append(span('said', 'Accepted'));
+  const spans = actedSpans(change.placed, action);
+  // One to review again, something of it accepted before, says why it is back.
+  const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && change.placed?.earlier];
+  if (isAccepted || earlier || mode === 'since') {
+    chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
   const made = button(chip, label, () => actRendered());
   made.dataset.key = 'a';
@@ -442,14 +463,42 @@ function fillChip(chip) {
   made.disabled = goingOn.disabled = !spans.length;
   revise(`Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`, !change.placed);
   copy();
+  if (earlier) {
+    button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
+  } else if (mode === 'since') {
+    button(chip, 'Whole change', () => showMode('diff')).title = 'Show the doc\'s changes whole again, from the doc before the review (d)';
+  }
   // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
   const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
   const along = renderedView.changes.filter(other => other.key !== change.key
-    && (state.rendered.lines[other.key]?.[action] || []).some(a => spans.some(b => meets(a, b)))).length;
+    && actedSpans(state.rendered.lines[other.key], action).some(a => spans.some(b => meets(a, b)))).length;
   if (along) {
     chip.append(span('said', `with ${along} more: the same lines of the source`));
   }
   return true;
+}
+
+// The spans an action takes of a rendered change (placed): those the server gave it for the action; and in
+// what changed since the accepted text, where each change is one to accept, its own.
+function actedSpans(placed, action) {
+  return (mode === 'since' ? !placed?.elsewhere && placed?.spans : placed?.[action]) || [];
+}
+
+// Shows what changed since the accepted text, at the change of a change's lines.
+function showSince(change) {
+  sinceLines = change.placed?.right || null;
+  return showMode('since');
+}
+
+// Among what changed since the accepted text, the change in the lines of the one that asked for it; else
+// the first one.
+function sinceChange() {
+  const [first, last] = sinceLines || [0, 0];
+  const index = renderedView.changes.findIndex(change => {
+    const lines = state.rendered.lines?.[change.key]?.right;
+    return lines && lines[0] <= last && first <= lines[1];
+  });
+  return index >= 0 ? index : renderedView.changes.length ? 0 : -1;
 }
 
 // Accepts the current rendered change, or unaccepts it where it is accepted: on the lines of the source it
@@ -463,7 +512,7 @@ function actRendered(isGoingOn = false) {
     return toast('This change is in another file of the spec: Open shows it there.');
   }
   const action = change.placed?.state === 'accepted' ? 'unaccept' : 'accept';
-  const spans = change.placed?.[action] || [];
+  const spans = actedSpans(change.placed, action);
   if (!spans.length) {
     return toast('This change could not be placed in the source: v shows the source.');
   }
@@ -744,10 +793,11 @@ function showMode(name) {
   });
 }
 
-// The mode for a file shown at place: a place named (a line, a thread, an overview's place, a change; not
-// 'kept', 'last' nor where the reader was) is the diff's.
-function modeFor(place) {
-  if (place != null && typeof place !== 'string' && !place.reading) {
+// The mode for a file (key) shown at place: a place named (a line, a thread, an overview's place, a change;
+// not 'kept', 'last' nor where the reader was) is the diff's; so is another file's than the one that shows
+// what changed since its accept, one file's question.
+function modeFor(place, key) {
+  if (place != null && typeof place !== 'string' && !place.reading || mode === 'since' && state.rendered?.key !== key) {
     mode = 'diff';
   }
   return mode;

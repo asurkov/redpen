@@ -14,7 +14,8 @@ made on it, `--answer` under each.
 The page lays such a review out as a doc to read (the doc page): one bar over the doc, with **Before**,
 **Diff** and **After** (the doc as it was, with its changes marked, as it is now), the current change's
 place among those that wait, and **Copy** (the doc's path, its Markdown or formatted text, its link on
-GitHub or to its Google Doc). An accepted change reads as the doc does now, a bar in the margin; the
+GitHub or to its Google Doc). An accepted change reads as the doc does now, a bar in the margin (one
+edited since says so, with **Show since** for the newer edit alone); the
 current change has **Accept**, **Revise** and **Copy source** under it. With several docs the bar's
 name lists them.
 

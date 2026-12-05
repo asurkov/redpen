@@ -221,7 +221,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   current one, by a click on its block, which shows its diff again. The tab picks which changes show
   open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
   accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
-  it is. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
+  it is, and its change says why under it: "Edited since you accepted" where lines accepted were changed
+  since (`earlier_accept()`), "Accepted in part" where what waits is beside them. **Show since** there
+  shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since**, in
+  the bar while it lasts), where Accept takes only that newer edit; **Whole change**, **Diff** or `d`
+  goes back, and so does the doc once nothing has changed since, or another file. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
   accepted"). The current change is edged where it is a block; where it is words in a block they are
   washed in the accent over a line of it, so that a sentence in pieces (code, a link among its words)
   reads as one. A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`

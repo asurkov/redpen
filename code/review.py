@@ -3121,7 +3121,8 @@ def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrend
 
     accept: the parts it takes of the changes from the accepted text to the file, as the page's Accept
     names them (spliced()); unaccept: of the changes from the text before to the accepted one, as
-    Unaccept does; state: 'pending' with anything to accept, else 'accepted', None where it takes none.
+    Unaccept does; state: 'pending' with anything to accept, else 'accepted', None where it takes none;
+    earlier: how one pending stands to what was accepted of it before (earlier_accept()).
     beside: the changes placed by the changes beside their lines (parts_taken()); blocks, between_blocks:
     each text's blocks' lines, or None. Returns what is pending and no rendered change takes: unrendered
     as it is still to accept."""
@@ -3153,7 +3154,26 @@ def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrend
         taken.update(at for ats, _ in accept for at in ats)
         placed.update(accept=[span_of(part) for _, part in accept], unaccept=[span_of(part) for _, part in unaccept],
                       state='pending' if accept else 'accepted' if unaccept else None)
+        placed['earlier'] = earlier_accept(placed['accept'], placed['unaccept'])
     return [span_of(op[1:]) for at, op in enumerate(todo_ops) if at not in taken]
+
+
+def earlier_accept(accept, unaccept):
+    """How a change still pending stands to what was accepted of it before (accept: its spans from the
+    accepted text to the file; unaccept: from the text before to the accepted one): 'edited' where lines
+    accepted were changed since, or lines put among them, 'part' where what waits is beside them; None
+    with nothing of it accepted, or nothing pending."""
+    if not accept or not unaccept:
+        return None
+    for a in accept:
+        for u in unaccept:
+            # Both in the accepted text's lines: what waits there, what was accepted there.
+            (a_low, a_high), (u_low, u_high) = (a['leftStart'], a['leftEnd']), (u['rightStart'], u['rightEnd'])
+            low, high = max(a_low, u_low), min(a_high, u_high)
+            is_among = a_low < low < a_high or u_low < low < u_high or a_low == a_high == u_low == u_high
+            if low < high or low == high and is_among:
+                return 'edited'
+    return 'part'
 
 
 def stood(line, ops, is_back=False):

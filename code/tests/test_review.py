@@ -2019,6 +2019,28 @@ class Rendered(unittest.TestCase):
         listed_alone = review.spliced(old.encode(), new.encode(), added['accept'], False).decode()
         self.assertIn('- Load and error dispatch elsewhere.\n\nSo the moment Chrome answers, the extension stops delivering events.', listed_alone)
 
+    def test_a_change_edited_after_its_accept_says_so_and_one_with_more_beside_what_was_accepted_says_part(self):
+        old = '# Guide\n\nIt needs a database and a provider.\n\nDeploy as usual.\n\nKeys live in the file.\n'
+        first = '# Guide\n\nIt needs a database, a cache and a provider.\n\nDeploy as usual, then check.\n\nKeys live in the file.\n\nRotate them.\n'
+        earlier = lambda new, between: [placed.get('earlier') for placed in self.reviewed_of(old, new, between)['lines'].values()]
+        # Nothing accepted, all of it, or some changes whole: none stands to an earlier accept.
+        self.assertEqual((earlier(first, old), earlier(first, first)), ([None] * 3, [None] * 3))
+        accepted = first.replace(', then check', '')
+        self.assertEqual(earlier(first, accepted), [None] * 3)
+        # The first one's line edited again, a paragraph added under the last: both to review again, the one
+        # edited since, the other accepted in part; the change never accepted says neither.
+        again = first.replace('a cache', 'a cache, a queue') + '\nKeep the old one a day.\n'
+        diff = self.reviewed_of(old, again, accepted)
+        self.assertEqual([(placed['state'], placed['earlier']) for placed in diff['lines'].values()],
+                         [('pending', 'edited'), ('pending', None), ('pending', 'part')])
+        # The accepted text against the file has what changed since alone, each change's own spans what
+        # Accept takes of it: the paragraph added since is accepted without the edit of the first line.
+        since = self.reviewed_of(accepted, again, None)
+        self.assertEqual(since['changes'], 3)
+        added = next(placed for placed in since['lines'].values() if not placed['left'])
+        taken = review.spliced(accepted.encode(), again.encode(), added['spans'], False).decode()
+        self.assertEqual(taken, accepted + '\nKeep the old one a day.\n')
+
     def test_the_page_is_told_each_change_s_state_of_the_doc_before_against_the_file_now_alone(self):
         write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n\nA new paragraph.\n'})
         rv = reviewed(self.top)
