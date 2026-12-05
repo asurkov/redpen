@@ -1353,23 +1353,64 @@ class GitFollowsHead(unittest.TestCase):
         self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
         self.assertCarried(review.Review(self.rv.session))
 
-    def polled(self):
+    def polled(self, query=''):
         """The page's poll of its file list."""
         answer = io.BytesIO()
-        h = mock.Mock(path=f'/api/{self.rv.session}/files', command='GET', wfile=answer, server=mock.Mock(locks={}))
+        h = mock.Mock(path=f'/api/{self.rv.session}/files{query}', command='GET', wfile=answer, server=mock.Mock(locks={}))
         review.respond(h, 'GET')
         return json.loads(answer.getvalue())
 
-    def test_an_open_page_follows_a_commit_made_meanwhile(self):
-        self.polled()
-        git(self.top, 'commit', '-qm', 'a', 'a.md')
-        self.polled()
+    def searched(self):
+        """Waits for the search for the review's files that a poll started behind it."""
         for _ in range(100):
-            if self.rv.session not in review.scans:
+            if self.rv.session not in review.KINDS['git'].searching:
                 break
             time.sleep(0.05)
+
+    def names(self):
+        return {file['path'].rsplit('/', 1)[1] for file in self.polled()['files']}
+
+    def test_an_open_page_follows_a_commit_made_meanwhile(self):
+        self.polled()
+        self.searched()
+        git(self.top, 'commit', '-qm', 'a', 'a.md')
+        self.polled()
+        self.searched()
         self.assertCarried(review.Review(self.rv.session))
-        self.assertEqual(set(self.polled()['files'][n]['path'].rsplit('/', 1)[1] for n in range(2)), {'b.md', 'c.md'})
+        self.assertEqual(self.names(), {'b.md', 'c.md'})
+
+    def test_an_open_page_follows_a_commit_made_before_the_code_was_loaded_anew(self):
+        kind = review.KINDS['git']
+        self.polled()
+        self.searched()
+        git(self.top, 'commit', '-qm', 'a', 'a.md')
+        # What loading the code anew leaves of the HEADs the polls found; the search every few seconds is not due.
+        kind.heads_seen.clear()
+        self.polled()
+        self.searched()
+        self.assertCarried(review.Review(self.rv.session))
+
+    def test_an_open_page_finds_a_file_changed_since_it_loaded_quietly(self):
+        kind = review.KINDS['git']
+        self.polled()
+        self.searched()
+        write(self.top, {'d.md': 'd1\n'})
+        # Not before the next search is due.
+        self.assertFalse(self.polled()['isScanning'])
+        self.searched()
+        self.assertEqual(self.names(), {'a.md', 'b.md', 'c.md'})
+        with mock.patch.object(kind, 'search_gap', 0):
+            self.assertFalse(self.polled()['isScanning'])
+        self.searched()
+        self.assertEqual(self.names(), {'a.md', 'b.md', 'c.md', 'd.md'})
+
+    def test_a_page_that_was_away_has_its_files_found_at_once(self):
+        self.polled()
+        self.searched()
+        write(self.top, {'d.md': 'd1\n'})
+        self.polled('?away=1')
+        self.searched()
+        self.assertEqual(self.names(), {'a.md', 'b.md', 'c.md', 'd.md'})
 
 
 class Revisions(unittest.TestCase):

@@ -2,8 +2,8 @@
 --git). Its record, ~/.redpen/code/git-<name>/, is of the same shape as a session's, which no hook keeps:
 git.json names the repository, the base commit, the spec it comes from and the session that ran it last
 (its owner), in place of session.json, and each file that differs from the base commit has that commit's
-text as its orig and as its first baseline. Its files are found when the command runs and each time its
-page loads; git is only read. The review of a branch against another commit than HEAD follows its base:
+text as its orig and as its first baseline. Its files are found when the command runs, each time its
+page loads or comes forward, and every few seconds while its page is open; git is only read. The review of a branch against another commit than HEAD follows its base:
 when the branch was rebased, the record is carried over to the new base commit (carried()), under the
 name it has. One against HEAD on a branch follows HEAD wherever it moves, a commit made on top as an
 amend or a rebase (follows_head()): what a commit took leaves it, and what was accepted of the rest stays
@@ -17,6 +17,11 @@ KIND = 'git'
 ORDER = 10
 # The HEAD of each git review's work tree as its page's poll found it last, by review (head_moved()).
 heads_seen = {}
+# When each git review's files were last looked for, by review, and how many seconds its page's poll
+# leaves between two searches; the reviews being searched now, quietly or not (rescan()).
+searched = {}
+search_gap = 6
+searching = set()
 
 
 def opened(review):
@@ -182,14 +187,21 @@ class Source:
         return False
 
     def on_page_load(self, lock):
-        """Its files are found anew as its page loads: the page shows those it has at once, and the others
-        as they are found."""
+        """Its files are found anew as its page loads, or comes forward: the page shows those it has at
+        once, and the others as they are found."""
+        heads_seen[self.review.session] = head_of(self.review)
         rescan(self.review, lock)
 
     def on_poll(self, lock):
-        """A commit, an amend or a rebase made while its page is open moves it over behind the page."""
+        """A commit, an amend or a rebase made while its page is open moves it over behind the page. A
+        file that changed since its files were last found is looked for every few seconds, quietly: the
+        page says nothing of a search that mostly finds none."""
         if head_moved(self.review):
-            rescan(self.review, lock)
+            # A search under way may have started before HEAD moved: the next poll asks again.
+            if not rescan(self.review, lock):
+                heads_seen.pop(self.review.session, None)
+        elif time.monotonic() - searched.get(self.review.session, 0) >= search_gap:
+            rescan(self.review, lock, is_quiet=True)
 
 
 def git_info(record):
@@ -483,20 +495,26 @@ def changed_files(top, base):
     return files, submodules
 
 
+def head_of(review):
+    """The commit the HEAD of a git review's work tree is at; '' where git names none."""
+    return (redpen.git(review.git['repo'], 'rev-parse', 'HEAD') or b'').decode().strip()
+
+
 def head_moved(review):
-    """Whether the HEAD of a git review's work tree moved since its page's poll last asked: a commit, an
-    amend or a rebase made while the page is open. Not on the first ask, which its page's loading
-    follows already (rescan())."""
-    head = (redpen.git(review.git['repo'], 'rev-parse', 'HEAD') or b'').decode().strip()
+    """Whether the HEAD of a git review's work tree moved since its page last asked, as it loaded or by
+    its poll: a commit, an amend or a rebase made while the page is open. With no HEAD kept for it (this
+    code was loaded anew since, which forgets them), it may have: the page that polls loaded before."""
+    head = head_of(review)
     was = heads_seen.get(review.session)
     heads_seen[review.session] = head
-    return bool(was) and head != was
+    return head != was
 
 
-def rescan(review, lock):
+def rescan(review, lock, is_quiet=False):
     """Finds a git review's files anew behind the page, one search at a time, after carrying the
     record over to its new base if the branch was rebased, under the records' lock; a failure
-    leaves those it has."""
+    leaves those it has. The page says it is looking (the listing's isScanning) unless the search is
+    a quiet one. Says whether it started one: not while another is under way."""
     def run():
         try:
             with lock:
@@ -507,9 +525,14 @@ def rescan(review, lock):
         finally:
             with redpen.scans_lock:
                 redpen.scans.discard(review.session)
+                searching.discard(review.session)
 
     with redpen.scans_lock:
-        if review.session in redpen.scans:
-            return
-        redpen.scans.add(review.session)
+        if review.session in searching:
+            return False
+        searching.add(review.session)
+        searched[review.session] = time.monotonic()
+        if not is_quiet:
+            redpen.scans.add(review.session)
     threading.Thread(target=run, daemon=True).start()
+    return True

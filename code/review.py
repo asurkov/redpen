@@ -766,6 +766,8 @@ class Review:
 
     def listing(self):
         files, heads, tops = [], {}, {}
+        # Asked before the files are read: a search that ends meanwhile may have added some after.
+        is_scanning = self.session in scans
         rows = self.rows()
         moves = self.moves(rows)
         by_key = {row[0]: row for row in rows}
@@ -858,7 +860,7 @@ class Review:
                 # When a comment made now reaches Claude (delivery()), and how many sent ones nobody took.
                 'delivery': self.delivery(),
                 # Whether a git review's files are still being found.
-                'isScanning': self.session in scans,
+                'isScanning': is_scanning,
                 # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
                 'scope': len(files) if is_scoped else None,
                 # Scoped to its docs: the page shows them rendered.
@@ -3598,6 +3600,10 @@ def get(h, path):
     found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|file/([0-9a-f]{16}))', path)
     if not found:
         raise Refusal(404, 'Not found.')
+    if found.group(2) == 'files' and 'away=1' in urllib.parse.urlsplit(h.path).query.split('&'):
+        # The page was away (came forward, or went without an answer for a while): its kind does what it
+        # does as its page loads, before the list is read, without the lock as there.
+        Review(found.group(1)).source.on_page_load(kept_lock(h))
     with kept_lock(h):
         # Read under the lock: a git review may have been carried over to another base meanwhile.
         review = Review(found.group(1))

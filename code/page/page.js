@@ -393,11 +393,62 @@ function openLinked() {
   toast(`The review has no file ${where}.`);
 }
 
+// How the view stands to the review: when the server last answered the page's read of it, when the read
+// under way was asked (0: none is) and when the page last looked; whether the view may be behind the review
+// (the page loads, came forward, had its looks held back, or its read is long in coming or failed), which
+// the page says until the next answer; and what the last read failed with.
+const reading = { at: 0, asked: 0, looked: Date.now(), isBehind: true, failure: '' };
+// The page looks at the review every two seconds while it shows.
+const lookGap = 2000;
+
+// Says that the view may be behind the review, or no more: the page dims, under "Updating…", or under
+// why the server gave no answer and how old the view is. A moment late, so an answer that comes at once
+// shows nothing of it; a read that failed says so at once.
+let behindTimer = null;
+function drawBehind() {
+  byId('behind').textContent = !reading.failure ? (reading.at ? 'Updating…' : 'Loading…')
+    : reading.at ? `${reading.failure} The review is shown as it was ${aged(Date.now() - reading.at)} ago.` : reading.failure;
+  if (reading.isBehind && !reading.failure && byId('behind').hidden) {
+    behindTimer ||= setTimeout(showBehind, 250, true);
+    return;
+  }
+  showBehind(reading.isBehind);
+}
+
+function showBehind(isShown) {
+  clearTimeout(behindTimer);
+  behindTimer = null;
+  document.body.classList.toggle('behind', isShown);
+  byId('behind').hidden = !isShown;
+}
+
+// A time gone by, in words: 40 s, 12 min, 3 h.
+function aged(time) {
+  const seconds = Math.round(time / 1000);
+  return seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`;
+}
+
+// The page came forward: its view is behind until the server answers, which it asks at once.
+function catchUp() {
+  reading.isBehind = true;
+  drawBehind();
+  queued(() => refresh().catch(() => {}));
+}
+
 // Reads the file list again and redraws what changed; opens another file when the open one left
 // the view, the next one in the list.
 async function refresh() {
   const order = listed().map(file => file.key);
-  const listing = await asked('/files');
+  // A page that was away says so: the server looks at once for what changed meanwhile (a git review's
+  // files), as it does when the page loads.
+  reading.asked = Date.now();
+  const listing = await asked(reading.isBehind && reading.at ? '/files?away=1' : '/files').catch(error => {
+    Object.assign(reading, { asked: 0, isBehind: true, failure: error instanceof TypeError ? 'The redpen server does not answer.' : error.message });
+    drawBehind();
+    throw error;
+  });
+  Object.assign(reading, { at: Date.now(), asked: 0, isBehind: false, failure: '' });
+  drawBehind();
   state.files = listing.files.sort(treeOrder);
   // A review of docs alone, or no longer: the page laid out for it, the Rendered choice and the list's
   // kept for such a page, or for the others, and the open file shown so.
@@ -1918,6 +1969,8 @@ async function drawJournal() {
 // isRedrafted: Redraft asked since the drawer opened.
 // editing: the work trees whose message shows in its box, by Edit, not as text.
 const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
+// Whether a commit made from the page is under way: the server answers nothing else of the review till it ends.
+const isCommitting = () => Object.values(commitState.results).some(result => result.isBusy);
 // Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
 // of one file or of several.
 const leftOutMeanings = {
@@ -2794,6 +2847,7 @@ function sizeListBySplitter() {
 }
 
 async function main() {
+  drawBehind();
   await loaded();
   diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp });
   diffView.openable = () => state.files.map(file => file.key);
@@ -2856,7 +2910,7 @@ async function main() {
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
-  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: () => Object.values(commitState.results).some(result => result.isBusy) });
+  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: isCommitting });
   addDrawer('history', { onOpen: drawJournal });
   byId('scopeButton').addEventListener('click', () => queued(async () => {
     await asked('/unscope', {});
@@ -2899,11 +2953,23 @@ async function main() {
     openLinked();
   }
   window.addEventListener('hashchange', openLinked);
+  // A page that comes forward, as its tab is chosen or the browser shows it again as it left it, reads at
+  // once. One whose looks were held back (a browser does so to a page it does not show), or whose read is
+  // long in coming, is behind too; not one whose own commit holds the answer up, which its drawer says.
+  document.addEventListener('visibilitychange', () => document.hidden || catchUp());
+  window.addEventListener('pageshow', event => event.persisted && catchUp());
   setInterval(() => {
-    if (!document.hidden) {
-      queued(() => refresh().catch(() => {}));
+    if (document.hidden) {
+      return;
     }
-  }, 2000);
+    const now = Date.now();
+    const isLate = since => now - since > 2.5 * lookGap;
+    reading.isBehind ||= isLate(reading.looked) || Boolean(reading.asked) && isLate(reading.asked) && !isCommitting();
+    reading.looked = now;
+    // Drawn at each look: how old the view is goes on counting.
+    drawBehind();
+    queued(() => refresh().catch(() => {}));
+  }, lookGap);
 }
 
 // Started, the page's own looks follow its code; until then the watchdog in page.html does.

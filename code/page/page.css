@@ -1596,6 +1596,29 @@ button.commitFile.out:hover:not(:disabled) {
   color: inherit;
 }
 
+/* The view may be behind the review (drawBehind() in page.js): the page dims under a word of it. */
+#behind {
+  position: fixed;
+  left: 50%;
+  top: 44px;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ground);
+  box-shadow: 0 4px 18px #0005;
+  z-index: 100;
+}
+
+#behind[hidden] {
+  display: none;
+}
+
+body.behind main {
+  opacity: 0.5;
+}
+
 /* A narrow pane is a tall one: the list stands over the editor, which keeps the whole width, and the
    header's buttons go on as many rows as they need. */
 @media (max-width: 760px) {

@@ -428,6 +428,13 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   git repository of their own under `~/.claude`, such as a skill's: they are the work, in its tree.
 - The page follows the files: an edit by Claude or the user shows up within two seconds. An action
   on a text that changed since the page showed it is refused, and the page shows it anew.
+- A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
+  again), or goes on without an answer (the browser held its looks back, the read is long in
+  coming), it dims under "Updating…" until the server answers, and reads at once, not at its next
+  look; an answer within a quarter of a second shows none of it. A read that failed says why and how
+  old the view is ("The redpen server does not answer. The review is shown as it was 3 min ago."),
+  until one succeeds. A page that was away tells the server, which then does what it does as the
+  page loads (a git review's files are found anew).
 - The page follows its own code too: the server stamps the page with its code's version as it sends it,
   and once that code changes and holds still for two looks (about four seconds; an edit of several of
   its files is not caught halfway), an open page loads itself again, unless a comment is being typed. A
@@ -484,8 +491,10 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   With everything committed it has nothing pending. With no branch checked out, what was accepted
   stays accepted while the base commit is the same; another base commit is another review.
 - The page shows the files the record has at once and looks for others behind it (the header says
-  so while it does). A file that changes after the page was opened appears when the page is reloaded
-  or the command is run again.
+  so while it does). A file that changes after the page was opened appears within seconds: the
+  page's poll looks for the work tree's changed files again every six seconds, saying nothing of it,
+  and at once as the page comes forward. A commit made while the server's code was loaded anew, which
+  forgets where `HEAD` was, is followed all the same: the next poll looks.
 - Comments reach the session that ran the command last: at once while its `review.py --wait` runs
   (the one command waits on the git reviews too), else by the mod's prompt there, or with the user's
   next message there.
