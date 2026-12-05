@@ -1353,6 +1353,28 @@ class GitFollowsHead(unittest.TestCase):
         self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a')
         self.assertCarried(review.Review(self.rv.session))
 
+    def test_the_pages_commit_holds_the_lock_for_the_records_alone_not_while_its_hook_runs(self):
+        hook, mark = self.top / '.git/hooks/pre-commit', self.top / '.git/hook-runs'
+        hook.write_text(f'#!/bin/sh\ntouch "{mark}"\nwhile [ -e "{mark}" ]; do sleep 0.05; done\n')
+        hook.chmod(0o755)
+        lock, done = threading.Lock(), []
+        commit = threading.Thread(target=lambda: done.append(self.rv.commit(str(self.top), [f'{self.top}/a.md'], 'Change a', lock=lock)))
+        commit.start()
+        for _ in range(200):
+            if mark.exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue(mark.exists())
+        # Another request, a page's poll say, has the lock while the hook runs.
+        is_free = lock.acquire(timeout=2)
+        if is_free:
+            lock.release()
+        mark.unlink()
+        commit.join(20)
+        self.assertTrue(is_free)
+        self.assertEqual(done[0]['subject'], 'Change a')
+        self.assertCarried(review.Review(self.rv.session))
+
     def polled(self, query=''):
         """The page's poll of its file list."""
         answer = io.BytesIO()

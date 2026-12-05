@@ -109,7 +109,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   <paths>`), whatever else is staged, then pushes the branch (60 seconds at most); **Commit only**
   leaves the push out. A commit made says its hash and subject under its work tree, which stays, a commit
   that took all of it too, till the drawer opens again. A commit git refuses (a hook, say) leaves
-  staged only what was, and says why;
+  staged only what was, and says why. While git commits and pushes, its hooks taking as long as they
+  do, this page and every other review's go on following their files: the server holds its lock for
+  the records alone, and takes the pages' commits one at a time;
   your click is the go-ahead, nothing commits without it. A git review's Commit offers the work tree's
   files whose changes are all accepted, whoever made them, in its scope (`--scope`, `--docs`), those with
   something pending left out; its message is drafted by the session that ran `--git` last, by a fork

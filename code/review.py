@@ -362,6 +362,8 @@ commit_style = ('in the style of its recent subjects: a subject line alone, unle
                 'change does.')
 # How long a push from the page may take.
 push_seconds = 60
+# The page's commits take turns: git stages and commits one's files before the next one's.
+commit_turn = threading.Lock()
 # The most of the changes, in characters, the question for an overview shows a model with no tools, and
 # of each line of them.
 shown_change_chars = 200_000
@@ -1723,40 +1725,48 @@ class Review:
             'covers': {**(draft.get('covers') or {}), **{top: covers[top] for top in messages}},
         }, indent=1).encode())
 
-    def commit(self, top, paths, message, is_pushed=False):
+    def commit(self, top, paths, message, is_pushed=False, lock=None):
         """The user's Commit on the page: commits in the work tree top the files named, as they read, with the
         message; only files the plan has to commit there, or leaves out as edited elsewhere, which the user
         ticked to commit whole, others' changes with them (a moved file's old place with it), and only them,
         whatever else is staged (git commit -- <paths>); then, is_pushed, pushes the branch. A commit git
-        refuses (a hook, say) leaves staged no more than was. Returns the commit and what the push said."""
-        tree = next((tree for tree in self.commit_plan()['trees'] if tree['top'] == top), None)
-        committable = (tree['files'] + [left for left in tree['left'] if left['why'] == edited_elsewhere]) if tree else []
-        if not committable:
-            raise Refusal(409, self.source.nothing_to_commit)
-        if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in committable}:
-            raise Refusal(409, 'Those are not the files the page showed to commit: open Commit again.')
-        if not isinstance(message, str) or not message.strip():
-            raise Refusal(400, 'The commit has no message.')
+        refuses (a hook, say) leaves staged no more than was. Returns the commit and what the push said.
+        The records are read and written under the lock, the server's (page_commit()); git commits and pushes
+        outside it, a commit at a time (commit_turn): a commit's hooks may take a while, and no other
+        request waits on them, of this review or another."""
+        lock = lock or threading.Lock()
+        with lock:
+            tree = next((tree for tree in self.commit_plan()['trees'] if tree['top'] == top), None)
+            committable = (tree['files'] + [left for left in tree['left'] if left['why'] == edited_elsewhere]) if tree else []
+            if not committable:
+                raise Refusal(409, self.source.nothing_to_commit)
+            if not isinstance(paths, list) or not paths or not set(paths) <= {file['path'] for file in committable}:
+                raise Refusal(409, 'Those are not the files the page showed to commit: open Commit again.')
+            if not isinstance(message, str) or not message.strip():
+                raise Refusal(400, 'The commit has no message.')
         moved = {file['path']: file['movedFrom'] for file in committable if file['movedFrom']}
         names = [os.path.relpath(place, top) for path in paths for place in [path, *([moved[path]] if path in moved else [])]]
-        staged = set((git(top, 'diff', '--cached', '--name-only', '-z', '--', *names) or b'').decode().split('\0'))
-        for args in (['add', '-A', '--', *names], ['commit', '-q', '-m', message.strip(), '--', *names]):
-            ran = subprocess.run(['git', '-C', top, *args], capture_output=True, text=True)
-            if ran.returncode:
-                unstaged = [name for name in names if name not in staged]
-                if unstaged:
-                    subprocess.run(['git', '-C', top, 'reset', '-q', '--', *unstaged], capture_output=True)
-                raise Refusal(409, f"git {args[0]} failed: {(ran.stderr or ran.stdout).strip()[-2000:]}")
-        result = {'commit': (git(top, 'rev-parse', '--short=10', 'HEAD') or b'').decode().strip(),
-                  'subject': message.strip().split('\n')[0]}
-        # A git review against HEAD follows it at once: what the commit took leaves it.
-        self.source.after_commit()
-        # What the commit took of files with nothing pending was accepted: a kind that carries it on to a
-        # later review hears of it (plugins/gdocs.py: accept once along gdocsync's chain).
-        accepted = {file['path'] for file in tree['files']}
-        for kind in kinds():
-            if hasattr(kind, 'committed'):
-                kind.committed(top, [os.path.relpath(path, top) for path in paths if path in accepted])
+        with commit_turn:
+            staged = set((git(top, 'diff', '--cached', '--name-only', '-z', '--', *names) or b'').decode().split('\0'))
+            for args in (['add', '-A', '--', *names], ['commit', '-q', '-m', message.strip(), '--', *names]):
+                ran = subprocess.run(['git', '-C', top, *args], capture_output=True, text=True)
+                if ran.returncode:
+                    unstaged = [name for name in names if name not in staged]
+                    if unstaged:
+                        subprocess.run(['git', '-C', top, 'reset', '-q', '--', *unstaged], capture_output=True)
+                    raise Refusal(409, f"git {args[0]} failed: {(ran.stderr or ran.stdout).strip()[-2000:]}")
+            result = {'commit': (git(top, 'rev-parse', '--short=10', 'HEAD') or b'').decode().strip(),
+                      'subject': message.strip().split('\n')[0]}
+        with lock:
+            # A git review against HEAD follows it at once: what the commit took leaves it. Read anew: a
+            # poll that saw HEAD move may have carried it over already.
+            Review(self.session).source.after_commit()
+            # What the commit took of files with nothing pending was accepted: a kind that carries it on to a
+            # later review hears of it (plugins/gdocs.py: accept once along gdocsync's chain).
+            accepted = {file['path'] for file in tree['files']}
+            for kind in kinds():
+                if hasattr(kind, 'committed'):
+                    kind.committed(top, [os.path.relpath(path, top) for path in paths if path in accepted])
         if is_pushed:
             try:
                 ran = subprocess.run(['git', '-C', top, 'push'], capture_output=True, text=True, timeout=push_seconds)
@@ -3526,6 +3536,9 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-resolve|gdocs-publish|gdocs-refresh)', path)
         if found:
             return send_json(h, elsewhere(h, found.group(1), found.group(2), body))
+        found = re.fullmatch(r'/api/([\w-]+)/commit', path)
+        if found:
+            return send_json(h, page_commit(h, found.group(1), body))
         with kept_lock(h):
             return post(h, path, body)
     except Refusal as e:
@@ -3654,9 +3667,20 @@ def elsewhere(h, session, what, body):
     return review.source.publish(lock) if what == 'gdocs-publish' else review.source.refresh(lock)
 
 
+def page_commit(h, session, body):
+    """The page's Commit. The review takes the lock for its records alone and lets git run without it
+    (Review.commit()), so a commit whose hooks take a while holds up no other request."""
+    lock = kept_lock(h)
+    with lock:
+        review = Review(session)
+    if getattr(review.source, 'is_read_only', False):
+        raise Refusal(400, 'A closed round is to read: its changes are committed.')
+    return review.commit(body.get('top'), body.get('paths'), body.get('message'), body.get('push') is True, lock)
+
+
 def post(h, path, body):
     found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|send|resolve|describe'
-                         r'|commit-ask|commit|unscope|renders|round)', path)
+                         r'|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
     review = Review(found.group(1))
@@ -3666,7 +3690,7 @@ def post(h, path, body):
         of = Review(review.source.of['session']) if review.source.kind == 'round' else review
         return send_json(h, {'name': KINDS['round'].made(of, body.get('id'))})
     if getattr(review.source, 'is_read_only', False) and found.group(2) in (
-            'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'commit', 'unscope'):
+            'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'unscope'):
         raise Refusal(400, 'A closed round is to read: its changes are committed.')
     # On a closed round's page, what is said in a thread of the session's review goes to that review.
     if review.source.kind == 'round' and found.group(2) in ('comment', 'resolve', 'uncomment'):
@@ -3689,8 +3713,6 @@ def post(h, path, body):
     if found.group(2) == 'unscope':
         review.set_scope([])
         return send_json(h, {})
-    if found.group(2) == 'commit':
-        return send_json(h, review.commit(body.get('top'), body.get('paths'), body.get('message'), body.get('push') is True))
     if found.group(2) == 'flip':
         return send_json(h, review.flip(body.get('id')))
     if found.group(2) == 'comment':

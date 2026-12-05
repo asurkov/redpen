@@ -1977,8 +1977,6 @@ async function drawJournal() {
 // isRedrafted: Redraft asked since the drawer opened.
 // editing: the work trees whose message shows in its box, by Edit, not as text.
 const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new Set(), results: {}, parts: {}, waits: 0, isRedrafted: false };
-// Whether a commit made from the page is under way: the server answers nothing else of the review till it ends.
-const isCommitting = () => Object.values(commitState.results).some(result => result.isBusy);
 // Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
 // of one file or of several.
 const leftOutMeanings = {
@@ -2918,7 +2916,7 @@ async function main() {
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
-  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: isCommitting });
+  addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: () => Object.values(commitState.results).some(result => result.isBusy) });
   addDrawer('history', { onOpen: drawJournal });
   byId('scopeButton').addEventListener('click', () => queued(async () => {
     await asked('/unscope', {});
@@ -2963,7 +2961,7 @@ async function main() {
   window.addEventListener('hashchange', openLinked);
   // A page that comes forward, as its tab is chosen or the browser shows it again as it left it, reads at
   // once. One whose looks were held back (a browser does so to a page it does not show), or whose read is
-  // long in coming, is behind too; not one whose own commit holds the answer up, which its drawer says.
+  // long in coming, is behind too.
   document.addEventListener('visibilitychange', () => document.hidden || catchUp());
   window.addEventListener('pageshow', event => event.persisted && catchUp());
   setInterval(() => {
@@ -2972,7 +2970,7 @@ async function main() {
     }
     const now = Date.now();
     const isLate = since => now - since > 2.5 * lookGap;
-    reading.isBehind ||= isLate(reading.looked) || Boolean(reading.asked) && isLate(reading.asked) && !isCommitting();
+    reading.isBehind ||= isLate(reading.looked) || Boolean(reading.asked) && isLate(reading.asked);
     reading.looked = now;
     // Drawn at each look: how old the view is goes on counting.
     drawBehind();
