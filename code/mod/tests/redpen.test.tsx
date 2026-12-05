@@ -584,7 +584,7 @@ test('a turn that edited the work asks for its overview and opens the review as 
 })
 
 test('a turn that ended with no window of the app on the session opens the review when one comes to it', async ($, on) => {
-  const { marks, surfaces, clock, asking, forked } = session(on, [{ path: file, numstat: '2\t1' }])
+  const { marks, surfaces, clock, asking, forked, madeReview, ran } = session(on, [{ path: file, numstat: '2\t1' }])
   asking.text = 'Write the overview as JSON.\n'
   const calls: string[] = []
   on('mcp.connect', (_, e) => ({ value: { isConnected: true as const, server: e.server } }))
@@ -646,6 +646,19 @@ test('a turn that ended with no window of the app on the session opens the revie
   await attach('desktop', 'desktop:fourth')
   await attach('desktop', 'desktop:fifth')
   expect([opens(), shows() - shown]).toEqual([1, 1])
+
+  // A turn that made a git review and edited nothing owes that review, whatever else is pending: asked
+  // of no files as the window comes, as the turn's end asked.
+  madeReview.title = 'w: main against HEAD'
+  await $.turn.start({ text: '', turnId: 'made' })
+  await $.tool.call({ tool: 'Bash', command: 'python3 /h/.claude/skills/redpen/code/review.py --git .' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'made', reason: 'answer' })
+  await clock.settle()
+  expect(opens()).toBe(1)
+  const asked = ran.length
+  await attach('desktop', 'desktop:sixth')
+  expect(opens()).toBe(2)
+  expect(ran.slice(asked).filter(command => command.includes('--current'))).toEqual(['python3 /h/.claude/skills/redpen/code/review.py --session s1 --current'])
 })
 
 test('the review that opens, and the row, follow the git review the session made', async ($, on) => {

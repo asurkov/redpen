@@ -547,6 +547,9 @@ const makesReview = /\breview\.py\b[^|;&\n]*\s--git\b/
 // would have brought the pane forward: it comes forward then.
 let isOpenOwed = false
 let isPaneOwed = false
+// What the owed review is to show, as the turn's end had it: the files the turn edited, none where the
+// turn made a git review and edited nothing. The review that shows them is asked for anew as it opens.
+let owedFiles: string[] = []
 
 // The turn edited a file of the work that still differs from its baseline: Claude is asked for the
 // overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app:
@@ -582,7 +585,10 @@ async function endedEditing($: EngineInterface, before: Map<string, number>, isP
   await trace($, `${turn}; ${drawn}`)
   isPaneOwed = false
   if (surfaces.includes('desktop')) await showRedpen($, 'desktop', undefined, mine, found).catch(error => trace($, `the page did not open: ${error}`))
-  else isOpenOwed = true
+  else {
+    isOpenOwed = true
+    owedFiles = mine
+  }
 }
 
 // The mod's own code as this session loaded it, by its file's signature: a session keeps the code it
@@ -601,16 +607,20 @@ async function sayIfCodeIsOld($: EngineInterface) {
   $.ui.log("redpen's mod changed since this session loaded it: /reload-plugins loads the new one.")
 }
 
-// A window of the desktop app came to the session after a turn's end owed it the review: it opens, while
-// the work has changes you have not looked at since (the row's Review or × elsewhere, say, saw them).
+// A window of the desktop app came to the session after a turn's end owed it the review: it opens, the one
+// that shows what that turn edited, while the work has changes you have not looked at since (the row's
+// Review or × elsewhere, say, saw them); the git review a turn made and edited nothing beside, as it is.
 async function openOwed($: EngineInterface) {
   isOpenOwed = false
+  const of = owedFiles
+  owedFiles = []
+  if (!of.length) return openRedpen($, 'desktop', undefined, false, [])
   await scan($)
   const { changed } = sortedFiles(await read($, files), (await places($)).home)
   const now: Record<string, number> = await read($, marks)
   const looked: Record<string, number> = (await read($, lookedMarks)) ?? now
   if (changed.some(file => now[file.key] !== undefined && now[file.key] !== looked[file.key])) {
-    await openRedpen($, 'desktop', undefined, false)
+    await openRedpen($, 'desktop', undefined, false, of)
   }
 }
 
