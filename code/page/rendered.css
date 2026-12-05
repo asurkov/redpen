@@ -294,6 +294,16 @@ th.reviewed {
   border-radius: 2px;
 }
 
+/* Words added or removed in a block: a dashed line under them, so that a sentence in pieces reads as
+   one, as the current change's does. */
+ins.threaded,
+del.threaded {
+  outline: none;
+  border-radius: 0;
+  border-bottom: 2px dashed var(--amber);
+  box-shadow: none;
+}
+
 /* The blocks the overview block opened is in: a bar in the margin. */
 .outlined {
   box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--changed);

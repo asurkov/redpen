@@ -496,11 +496,13 @@ body.listHidden #splitter {
 /* The file bar's path, where the bar is short, gives up its parts one after the other (pathParts() in
    page.js): first its folder, cut from its start so its nearest folders stay; then where a moved file
    was, so too; last its name, cut in its middle, its end kept whole. A part shrinks only once the one
-   before it is gone, as each next one is held to the room there is (max-width) and does not shrink. */
+   before it is gone, as each next one is held to the room there is (max-width) and does not shrink.
+   It gives up none while it is 28 characters or less: a bar whose buttons leave it less room than that
+   (a rendered doc's, with Before, Diff and After among them) puts them under it, right. */
 #filePath {
   display: flex;
   flex: 1 1 0;
-  min-width: 0;
+  min-width: calc(min(var(--chars, 0), 28) * 1ch);
   max-width: max-content;
   overflow: hidden;
   white-space: nowrap;

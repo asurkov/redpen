@@ -716,7 +716,7 @@ async function openPlain(path, place) {
   state.isText = opened.text !== null;
   drawList();
   byId('fileBar').hidden = false;
-  byId('filePath').replaceChildren(...pathParts(path.startsWith(state.top) ? path.slice(state.top.length) : path));
+  drawPath(pathParts(path.startsWith(state.top) ? path.slice(state.top.length) : path));
   byId('filePath').title = path;
   byId('filePath').className = '';
   byId('fileCounts').replaceChildren(span('state', 'unchanged'));
@@ -815,7 +815,7 @@ async function show(key, place) {
   const { shown, offered } = pickView(fileViews, ctx, state.chosen);
   state.offered = offered;
   hideViewsBut(shown);
-  byId('filePath').replaceChildren(...pathParts(shortened(file, root), file));
+  drawPath(pathParts(shortened(file, root), file));
   byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
   // The doc page's way to its other docs: the open one's name lists them all, and says its place among
@@ -1578,6 +1578,14 @@ function pathParts(path, file) {
   named.classList.toggle('moved', Boolean(file?.movedFrom));
   const folder = path.slice(0, path.length - name.length);
   return folder ? [span('folder', `‎${folder}‎`), named] : [named];
+}
+
+// Draws the file bar's path from its parts, and says how many characters it has (--chars): the bar keeps
+// it room for those, up to a length, its buttons going under it where they leave it less (page.css).
+function drawPath(parts) {
+  const path = byId('filePath');
+  path.replaceChildren(...parts);
+  path.style.setProperty('--chars', path.textContent.replace(/\u200e/g, '').length);
 }
 
 // The end of a file's name the file bar keeps whole when it cuts the name: its last 14 characters, from

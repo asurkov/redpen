@@ -183,7 +183,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   where a moved file was, and its name last, cut in its middle (`security-dep…2026-11.md`). A bar too
   narrow to give it 28 characters beside the buttons puts it on a row of its own, over the counts
   (left) and the buttons (right), for every file alike; short of room for the buttons, they go on as
-  many rows as they need, none past the bar's edge.
+  many rows as they need, none past the bar's edge. A wider bar whose buttons leave the path less
+  than its first 28 characters (a rendered doc's, with Before, Diff and After among them) puts the
+  buttons under it, right, the path whole.
 - A symbolic link made, retargeted or deleted (in a git review, or by a session's shell command), or
   a file a link took the place of or gave its place to, is a "link" row: its text is
   `symbolic link → target`, accepted or rejected whole, and **Reject** puts the link back, or takes a
@@ -238,7 +240,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
-  is the current one, and in the source at its lines; a change with a thread is outlined. A thread on
+  is the current one, and in the source at its lines; a change with a thread is outlined in dashes (words in a
+  block: a dashed line under them, a sentence in pieces reading as one). A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A click on a block
   shown unchanged makes it the current one, its threads under the
