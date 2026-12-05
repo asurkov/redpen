@@ -7,6 +7,8 @@ import datetime, json, os, pathlib, time
 
 KIND = 'session'
 ORDER = 100
+# A HEAD moved by more commits than this closes one round, not one by commit.
+stepped_commits = 20
 
 
 def opened(review):
@@ -150,64 +152,123 @@ class Source:
                 redpen.write_atomic(taken, after.encode())
 
     def checkpoint(self):
-        """Of a session's review, what a commit took of the session's changes counts as accepted: for each
-        work tree the record's files are in, the HEAD seen last is kept (review/heads.json), and where it
-        moved since, each file of the record the new commits touched gets the committed text as its
-        baseline, as one History entry, which Undo takes back. The first look at a work tree, and once
-        each record's first look since redpen does so, take only a file whose text is HEAD's though its
-        baseline is not: committed as it is before HEAD was kept (review/settled marks that once). So a part
-        accepted is never taken back to an older commit. Returns that entry, or None."""
+        """Of a session's review, a commit closes a round: what it took of the session's changes leaves the
+        review. For each work tree the record's files are in, the HEAD seen last is kept (review/heads.json),
+        and where it moved since, commit by commit (commits_between()), each file of the record a commit
+        touched gets the committed text as its baseline and as its text before the session (its orig), as
+        one History entry by commit, which Undo takes back. So a file committed as it reads has no change
+        left and shows no more, and one committed in part keeps what the commit left, measured from it.
+        The first look at a work tree, and once each record's first look since redpen does so, take only a
+        file whose text is HEAD's though its baseline is not: committed as it is before HEAD was kept
+        (review/settled marks that once). So a part accepted is never taken back to an older commit. Once
+        too (review/rounded), the files committed as they read before a commit closed a round are taken out
+        of the review as one. With a round go the agents' own files all accepted (others_settled()), which
+        no commit takes. A file committed as it reads is no more edited elsewhere: whatever changed it is
+        in the commit. Returns the newest round's entry, or None."""
         review = self.review
         place = review.folder / 'heads.json'
         seen = redpen.read_json(place, {})
-        settled_mark = review.folder / 'settled'
-        is_settling = not settled_mark.exists()
+        settled_mark, rounded_mark = review.folder / 'settled', review.folder / 'rounded'
+        is_settling, is_rounding = not settled_mark.exists(), not rounded_mark.exists()
         trees = {}
         for key, file in review.entries():
             top = None if file.get('link') else redpen.repository_top(os.path.dirname(file['path']) or '/')
             if top:
                 trees.setdefault(top, []).append((key, file))
-        heads, todo = {}, []
+        # The rounds to close, oldest first: [commit, [(key, the committed text)]].
+        heads, steps = {}, []
         for top, files in trees.items():
             head = (redpen.git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
             if not head:
                 continue
             heads[top] = head
-            settled = self.committed_as_is(top, head, files) if is_settling or not seen.get(top) else []
-            todo.extend(settled)
-            if not seen.get(top) or seen[top] == head:
-                continue
-            touched = set((redpen.git(top, 'diff', '--name-only', '-z', seen[top], head) or b'').decode().split('\0'))
-            for key, file in files:
-                name = os.path.relpath(file['path'], top)
-                if name not in touched or any(key == done[0] for done in settled):
-                    continue
-                base = redpen.read_bytes(review.places(key, file)['base'])
-                now_text = redpen.committed_text(top, head, name)
-                if now_text != base:
-                    todo.append((key, file, base, now_text, head))
-        entries = []
-        if todo:
+            if seen.get(top) and seen[top] != head:
+                for commit, touched in self.commits_between(top, seen[top], head):
+                    taken = [(key, redpen.committed_text(top, commit, os.path.relpath(file['path'], top)))
+                             for key, file in files if os.path.relpath(file['path'], top) in touched]
+                    if taken:
+                        steps.append([commit, taken])
+            if is_settling or is_rounding or not seen.get(top):
+                as_is = self.committed_as_is(top, head, files, is_rounding)
+                if as_is and steps and steps[-1][0] == head:
+                    steps[-1][1].extend(as_is)
+                elif as_is:
+                    steps.append([head, as_is])
+        newest = None
+        for index, (commit, taken) in enumerate(steps):
+            if index == len(steps) - 1:
+                taken = taken + self.others_settled({key for key, _ in taken})
+            # What the commit changes of the record: a baseline, a text before the session, or both.
+            todo = []
+            for key, text in dict(taken).items():
+                file = review.file(key)
+                places = review.places(key, file)
+                base, orig = redpen.read_bytes(places['base']), redpen.read_bytes(places['orig'])
+                if base != text or orig != text:
+                    todo.append((key, file, base, text))
             group = f'commit-{time.time_ns():x}'
-            for key, file, base, now_text, head in todo:
-                entries.append(review.applied(key, file, 'accept', None, base, now_text, group,
-                                            {'commit': head[:10], 'files': len(todo)}))
+            marks = {'commit': commit[:10], 'files': len(todo)}
+            entries = [review.applied(key, file, 'accept', None, base, text, group, marks)
+                       for key, file, base, text in todo if base != text]
+            for key, file, base, text in todo:
+                entry = review.closed(key, text, group, marks)
+                if entry:
+                    entries.append(entry)
+                if redpen.read_bytes(pathlib.Path(file['path'])) == text:
+                    (review.record / 'outside' / key).unlink(missing_ok=True)
+            newest = redpen.shown_entry(entries[0], entries) if entries else newest
         if any(seen.get(top) != head for top, head in heads.items()):
             redpen.write_atomic(place, json.dumps({**seen, **heads}, indent=1).encode())
-        if is_settling:
-            redpen.write_atomic(settled_mark, b'')
-        return redpen.shown_entry(entries[0], entries) if entries else None
+        for mark, is_new in ((settled_mark, is_settling), (rounded_mark, is_rounding)):
+            if is_new:
+                redpen.write_atomic(mark, b'')
+        return newest
 
-    def committed_as_is(self, top, head, files):
+    @staticmethod
+    def commits_between(top, old, new):
+        """The commits from old to new along the first parents, oldest first, each with the files it changed
+        from the one before: [(commit, {name})]. As one step, new with all that changed, where old is not
+        behind new (a reset, an amend) or the commits are many."""
+        whole = [(new, set((redpen.git(top, 'diff', '--name-only', '-z', old, new) or b'').decode().split('\0')) - {''})]
+        if redpen.git(top, 'merge-base', '--is-ancestor', old, new) is None:
+            return whole
+        commits = (redpen.git(top, 'rev-list', '--reverse', '--first-parent', f'{old}..{new}') or b'').decode().split()
+        if not commits or commits[-1] != new or len(commits) > stepped_commits:
+            return whole
+        steps = []
+        for before, commit in zip([old] + commits, commits):
+            names = set((redpen.git(top, 'diff', '--name-only', '-z', before, commit) or b'').decode().split('\0')) - {''}
+            steps.append((commit, names))
+        return steps
+
+    def committed_as_is(self, top, head, files, with_orig=False):
         """Of the record's files in a work tree, each whose text is HEAD's while its baseline is not, a
-        deletion too: committed as it is. [(key, file, baseline, HEAD's text, head)]"""
+        deletion too: committed as it is. with_orig: or while its text before the session is not, a file a
+        commit took before commits closed rounds. [(key, HEAD's text)]"""
         review = self.review
         found = []
         for key, file in files:
             now_text = redpen.committed_text(top, head, os.path.relpath(file['path'], top))
-            base = redpen.read_bytes(review.places(key, file)['base'])
-            if now_text != base and redpen.read_bytes(pathlib.Path(file['path'])) == now_text:
-                found.append((key, file, base, now_text, head))
+            places = review.places(key, file)
+            if redpen.read_bytes(pathlib.Path(file['path'])) != now_text:
+                continue
+            if redpen.read_bytes(places['base']) != now_text or with_orig and redpen.read_bytes(places['orig']) != now_text:
+                found.append((key, now_text))
+        return found
+
+    def others_settled(self, taken):
+        """The agents' own files and temporary ones (is_other()) with nothing pending and something accepted,
+        apart from those taken already: no commit takes them, so they leave the review with the round a
+        commit closes. [(key, the file's text)]"""
+        review = self.review
+        found = []
+        for key, file in review.entries():
+            if key in taken or file.get('link') or not self.is_other(file['path']):
+                continue
+            places = review.places(key, file)
+            text = redpen.read_bytes(pathlib.Path(file['path']))
+            if redpen.read_bytes(places['base']) == text and redpen.read_bytes(places['orig']) != text:
+                found.append((key, text))
         return found
 
     def commit_asked(self):

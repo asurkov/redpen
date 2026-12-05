@@ -164,7 +164,7 @@ class Commits(unittest.TestCase):
         write(top, {name: text})
         scratch.hook('post', who, top, 'Edit', {'file_path': str(top / name)})
 
-    def test_a_commit_makes_what_it_took_accepted_and_undo_takes_it_back(self):
+    def test_a_commit_closes_the_round_and_undo_opens_it_again(self):
         top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')
         rv = review.Review(who)
@@ -174,16 +174,131 @@ class Commits(unittest.TestCase):
         git(top, 'commit', '-qam', 'a2')
         entry = rv.checkpoint()
         self.assertEqual((entry['files'], entry['commit']), (1, git(top, 'rev-parse', 'HEAD')[:10]))
-        self.assertIsNone(listed(rv)['a.py']['pending'])
-        self.assertEqual(counts(listed(rv)['a.py'], 'accepted'), (1, 1))
-        # The next edit is all that is pending; a look with HEAD where it was does nothing.
+        # Committed as it reads, the file has no change left in the review: none pending, none accepted.
+        self.assertEqual([listed(rv)['a.py'][view] for view in ('pending', 'accepted', 'all')], [None, None, None])
+        # The next edit is all the round holds, measured from the commit; a look with HEAD where it was does nothing.
         self.edit(top, who, 'a.py', 'a3\n')
         self.assertIsNone(rv.checkpoint())
-        self.assertEqual(counts(listed(rv)['a.py']), (1, 1))
-        self.assertEqual(rv.opened(listed(rv)['a.py']['key'])['texts']['base']['sha'], review.sha(b'a2\n'))
-        # Undo: the committed change is pending again, with the one after it.
+        self.assertEqual((counts(listed(rv)['a.py']), counts(listed(rv)['a.py'], 'all')), ((1, 1), (1, 1)))
+        texts = lambda: {name: text['sha'] for name, text in rv.opened(listed(rv)['a.py']['key'])['texts'].items()}
+        self.assertEqual((texts()['orig'], texts()['base']), (review.sha(b'a2\n'), review.sha(b'a2\n')))
+        # Undo opens the round again: the committed change is pending, with the one after it.
+        self.assertTrue(rv.journal_shown()[0]['canFlip'])
         rv.flip(entry['id'])
-        self.assertEqual(rv.opened(listed(rv)['a.py']['key'])['texts']['base']['sha'], review.sha(b'a1\n'))
+        self.assertEqual((texts()['orig'], texts()['base']), (review.sha(b'a1\n'), review.sha(b'a1\n')))
+        # And Redo closes it.
+        rv.flip(entry['id'])
+        self.assertEqual((texts()['orig'], texts()['base']), (review.sha(b'a2\n'), review.sha(b'a2\n')))
+
+    def test_a_file_committed_in_part_keeps_what_the_commit_left(self):
+        top, who = repo({'a.py': 'one\ntwo\nthree\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'ONE\ntwo\nTHREE\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        rv.accept_all()
+        # The first line's change alone is committed, the file left as it is.
+        (top / 'a.py').write_text('ONE\ntwo\nthree\n')
+        git(top, 'commit', '-qam', 'one')
+        (top / 'a.py').write_text('ONE\ntwo\nTHREE\n')
+        self.assertEqual(rv.checkpoint()['files'], 1)
+        file = listed(rv)['a.py']
+        self.assertEqual((counts(file), file['accepted'], counts(file, 'all')), ((1, 1), None, (1, 1)))
+        self.assertFalse(file['isCommitted'])
+
+    def test_each_commit_closes_a_round_of_its_own(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'commit', '-qm', 'a2', 'a.py')
+        first = git(top, 'rev-parse', 'HEAD')[:10]
+        git(top, 'commit', '-qm', 'b2', 'b.py')
+        entry = rv.checkpoint()
+        # Seen at one look, two rounds: the newest is the one said.
+        self.assertEqual((entry['commit'], entry['files']), (git(top, 'rev-parse', 'HEAD')[:10], 1))
+        rounds = [(shown['commit'], os.path.basename(shown['path'])) for shown in rv.journal_shown()]
+        self.assertEqual(rounds, [(entry['commit'], 'b.py'), (first, 'a.py')])
+        self.assertEqual([listed(rv)[name]['all'] for name in ('a.py', 'b.py')], [None, None])
+
+    def test_a_file_accepted_whole_then_committed_leaves_too(self):
+        top, who = repo({'a.py': 'a1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        rv.accept_all()
+        git(top, 'commit', '-qam', 'a2')
+        # Its baseline is the committed text already: the round closes all the same.
+        entry = rv.checkpoint()
+        self.assertEqual((entry['files'], entry['target']), (1, 'orig'))
+        self.assertIsNone(listed(rv)['a.py']['all'])
+
+    def test_a_new_and_a_deleted_file_committed_leave_and_come_back_on_undo(self):
+        top, who = repo({'gone.py': 'g\n'}), scratch.session()
+        self.edit(top, who, 'new.py', 'n\n')
+        scratch.hook('pre', who, top, 'Bash', {'command': 'rm gone.py'})
+        (top / 'gone.py').unlink()
+        scratch.hook('post', who, top, 'Bash', {'command': 'rm gone.py'})
+        rv = review.Review(who)
+        rv.checkpoint()
+        self.assertEqual((listed(rv)['new.py']['isNew'], listed(rv)['gone.py']['isGone']), (True, True))
+        git(top, 'add', '-A')
+        git(top, 'commit', '-qm', 'new, gone')
+        entry = rv.checkpoint()
+        self.assertEqual(entry['files'], 2)
+        self.assertEqual([listed(rv)[name]['all'] for name in ('new.py', 'gone.py')], [None, None])
+        self.assertEqual((listed(rv)['new.py']['isNew'], listed(rv)['gone.py']['isGone']), (False, True))
+        rv.flip(entry['id'])
+        self.assertEqual((listed(rv)['new.py']['isNew'], counts(listed(rv)['new.py']), counts(listed(rv)['gone.py'])),
+                         (True, (1, 0), (0, 1)))
+
+    def test_files_committed_before_rounds_were_leave_once_as_one_round(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'commit', '-qm', 'a2', 'a.py')
+        # A record of before: the commit took a.py as accepted, its text before the session kept.
+        key = listed(rv)['a.py']['key']
+        (rv.record / 'base' / key).write_text('a2\n')
+        (rv.folder / 'heads.json').write_text(json.dumps({str(top): git(top, 'rev-parse', 'HEAD').strip()}))
+        (rv.folder / 'rounded').unlink()
+        self.assertEqual(counts(listed(rv)['a.py'], 'accepted'), (1, 1))
+        entry = rv.checkpoint()
+        self.assertEqual((entry['files'], os.path.basename(entry['path'])), (1, 'a.py'))
+        self.assertEqual((listed(rv)['a.py']['all'], counts(listed(rv)['b.py'])), (None, (1, 1)))
+        self.assertIsNone(rv.checkpoint())
+
+    def test_the_agents_own_files_all_accepted_leave_with_the_round(self):
+        top, who = repo({'a.py': 'a1\n'}), scratch.session()
+        own = review.home / '.claude' / f'notes-{who}'
+        own.mkdir(parents=True)
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(own, who, 'kept.md', 'k\n')
+        self.edit(own, who, 'pending.md', 'p\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        by_name = lambda: {os.path.basename(file['path']): file for file in rv.listing()['files']}
+        self.assertTrue(by_name()['kept.md']['isOther'])
+        rv.apply(by_name()['kept.md']['key'], 'accept', None, scratch.expected(rv, by_name()['kept.md']['key'], 'accept'))
+        git(top, 'commit', '-qam', 'a2')
+        self.assertEqual(rv.checkpoint()['files'], 2)
+        self.assertEqual((by_name()['kept.md']['all'], counts(by_name()['pending.md'])), (None, (1, 0)))
+
+    def test_a_file_committed_as_it_reads_is_no_more_edited_elsewhere(self):
+        top, who = repo({'a.py': 'a1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        key = listed(rv)['a.py']['key']
+        (rv.record / 'outside').mkdir(exist_ok=True)
+        (rv.record / 'outside' / key).write_text('')
+        self.assertTrue(listed(rv)['a.py']['isEditedElsewhere'])
+        git(top, 'commit', '-qam', 'a2')
+        rv.checkpoint()
+        self.edit(top, who, 'a.py', 'a3\n')
+        self.assertEqual((counts(listed(rv)['a.py']), listed(rv)['a.py']['isEditedElsewhere']), ((1, 1), False))
 
     def test_files_a_commit_took_show_committed_and_leave_commit_nothing_to_offer(self):
         top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
@@ -201,7 +316,7 @@ class Commits(unittest.TestCase):
         git(top, 'commit', '-qam', 'a2 b2')
         rv.checkpoint()
         self.assertEqual([by_name()[name]['isCommitted'] for name in ('a.py', 'b.py', 'n.md')], [True, True, False])
-        self.assertEqual([by_name()[name]['accepted'] is not None for name in ('a.py', 'b.py')], [True, True])
+        self.assertEqual([by_name()[name]['all'] for name in ('a.py', 'b.py')], [None, None])
         self.assertFalse(rv.listing()['hasToCommit'])
         self.assertEqual(rv.commit_plan()['trees'], [])
         # An edit after the commit is the session's to commit again.

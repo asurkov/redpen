@@ -115,18 +115,26 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   something pending left out; its message is drafted by the session that ran `--git` last, by a fork
   of it as its own is, while that session's mod runs (review.py names the ask in that session's record,
   `review/git-commit-asks.json`, where its mod looks), else the user writes it.
-- A commit is a checkpoint: what it took of the session's changes counts as accepted, as one History
-  line, "Committed in <sha> · N files", with Undo, and a toast says so on the open page. So after a
-  commit Pending holds only what came after it, and All still everything since the session began.
+- A session's review is of a **round**: the session's changes no commit took yet. A commit closes the
+  round: what it took of the session's changes leaves the review, as one History line, "Committed in
+  <sha> · N files", with Undo, which opens the round again, and a toast says so on the open page. So
+  after a commit Pending, Accepted and All hold only what the commit left: a file committed as it reads
+  shows no more, and one committed in part keeps the rest, measured from the commit.
   The review keeps each work tree's HEAD it saw last (`review/heads.json`, first noted when the record
-  gets a file there); where HEAD moved, each file of the record the new commits touched gets the
-  committed text as its baseline. Any commit counts, whoever made it; the recorder asks the server to
-  look right after a git command of the session's that moves HEAD, and the page looks as it reads its
-  list. A session's record is one, across all its commits. A file committed as it is before the review
-  kept HEAD (its text HEAD's, its baseline not) counts as accepted too, once, at the first look
-  (`review/settled` marks it done). A session's file whose text is HEAD's says **committed** in the list
-  and the file bar, in place of new or gone, and **Commit** shows only while a file of a work tree has a
-  change not committed as it reads (`hasToCommit`): a session committed from a terminal offers nothing.
+  gets a file there); where HEAD moved, commit by commit (as one past 20 commits, or after a reset or
+  an amend), each file of the record a commit touched gets the committed text as its baseline and as its
+  text before the session (`checkpoint()` in `plugins/session.py`). Any commit counts, whoever made
+  it; the recorder asks the server to look right after a git command of the session's that moves HEAD,
+  and the page looks as it reads its list. The round is the commit's entry in the journal, which holds
+  the texts before. With a round go the agents' own files and temporary ones all accepted, which no
+  commit takes. A file committed as it reads is no more **edited elsewhere**: whatever changed it is in
+  the commit, and the session's next edit of it is the session's alone. A file committed as it is
+  before the review kept HEAD (its text HEAD's, its baseline not) is taken so too, once, at the first
+  look (`review/settled` marks it done); and a review of before rounds drops the files committed as
+  they read once, as one round (`review/rounded`). A file whose text is HEAD's while a change of it
+  still shows (a move, say) says **committed** in the list and the file bar, in place of new or gone,
+  and **Commit** shows only while a file of a work tree has a change not committed as it reads
+  (`hasToCommit`): a session committed from a terminal offers nothing.
 - A file a subagent of the session edited (the Agent tool) says so in the list: "by Explore", its type.
   The record holds the session's own edits and its subagents', never another session's.
 - A file deleted is "gone", its name struck through in the removed lines' colour, in the list and

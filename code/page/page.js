@@ -407,12 +407,12 @@ async function refresh() {
   }
   // The doc page's way to its list, with more docs than the one.
   byId('listButton').hidden = state.isDocPage && state.files.filter(file => !file.isGenerated).length < 2;
-  // A commit took some of the session's changes since the page last read: they count as accepted now. The
-  // page says so once, not for one there before it loaded.
+  // A commit took some of the session's changes since the page last read: it closed the round, and they left
+  // the review. The page says so once, not for one there before it loaded.
   if ((listing.committed?.id ?? null) !== state.committedId) {
     const entry = listing.committed;
     if (entry && state.committedId !== undefined) {
-      toast(`Committed in ${entry.commit}: ${entry.files} file${entry.files === 1 ? '' : 's'} accepted`, 'Undo', () => flip(entry.id));
+      toast(`Committed in ${entry.commit}: ${entry.files} file${entry.files === 1 ? '' : 's'} left the review`, 'Undo', () => flip(entry.id));
     }
     state.committedId = entry?.id ?? null;
   }

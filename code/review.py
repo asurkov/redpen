@@ -52,8 +52,16 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
                     when asked, so an overview the session's edits since made old is not shown
   asked-edited      the record's edited when a fork was asked for an overview, till it answers
   heads.json        the HEAD of each work tree of the record's files, as last seen: a commit since
-                    takes what it committed of the session's changes as accepted
+                    closes a round, what it committed of the session's changes leaving the review
   settled           there once the files committed as they are before HEAD was kept were taken so
+  rounded           there once the files committed as they read before a commit closed a round were
+                    taken out of the review so, as one round
+
+A session's review is of a round: the session's changes no commit took yet. A commit closes it (the
+session kind's checkpoint()): each file it touched gets the committed text as its baseline and as its
+orig, so a file committed as it reads has no change left and shows no more, and one committed in part
+keeps what the commit left. The round is the commit's entry in the journal, which holds the texts
+before, and Undo opens it again.
 
 So a file has three texts: orig, base and disk (the file itself). Pending changes are base → disk:
 Accept moves one into base, Reject writes base's lines back into the file. Accepted changes are
@@ -1116,6 +1124,27 @@ class Review:
         write_atomic(self.folder / 'journal.json', json.dumps(journal, indent=1).encode())
         return shown_entry(entry, members)
 
+    def closed(self, key, text, group, marks):
+        """Of a round a commit closes (the kind's checkpoint()): the committed text becomes the file's text
+        before the session's changes, so what the commit took of them shows no more, and what it left is
+        measured from the commit. An entry of the journal in the commit's group, which Undo takes back with
+        the rest; None where that text is the committed one already."""
+        file = self.file(key)
+        before = read_bytes(self.places(key, file)['orig'])
+        if before == text:
+            return None
+        entry = {'id': f'{time.time_ns():x}', 'time': now(), 'action': 'accept', 'key': key, 'path': file['path'],
+                 'change': None, 'target': 'orig', 'before': self.kept(before), 'after': self.kept(text),
+                 'isUndone': False, 'group': group, **marks}
+        self.write(key, file, 'orig', text)
+        # Its executable bit as accepted goes with the text.
+        mode = file.get('executable') or {}
+        if not file.get('link') and None not in (mode.get('orig'), mode.get('base')) and mode['orig'] != mode['base']:
+            self.set_mode(key, 'orig', mode['base'])
+            entry['executable'] = [mode['orig'], mode['base']]
+        write_atomic(self.folder / 'journal.json', json.dumps(self.journal() + [entry], indent=1).encode())
+        return entry
+
     def journal(self):
         journal = read_json(self.folder / 'journal.json', [])
         return journal if isinstance(journal, list) else []
@@ -1174,6 +1203,15 @@ class Review:
                 self.remove_emptied(place)
             # What the review writes is not someone else's change: the session's hash follows it.
             self.source.follow_write(key, file, place)
+        elif target == 'orig':
+            # The text before the session's changes, or the mark of none (settle()): one of the two, always.
+            none = place.with_name(f'{key}.none')
+            if data is None:
+                write_atomic(none, b'')
+                place.unlink(missing_ok=True)
+            else:
+                write_atomic(place, data)
+                none.unlink(missing_ok=True)
         elif data is None:
             # A deleted file kept as deleted: no baseline, and new.
             place.unlink(missing_ok=True)

@@ -118,8 +118,10 @@ The page's **Commit** asks for a commit message; the redpen plugin drafts it by 
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits
 three minutes at most. It lists the files to commit and those left out, by why: still to review, or edited
 elsewhere (changed outside the session too, so not the session's alone: committed whole only once the user
-ticks it). A file committed as it reads, from a terminal say, shows as committed, and Commit, with nothing
-left to take, is not offered. The user commits from the page,
+ticks it). A commit, the page's or one from a terminal, closes the review's round: what it took of the
+session's changes leaves the page (History's "Committed in <sha>" line opens it again with Undo), the
+page shows only what no commit took yet, and Commit, with nothing left to take, is not offered. The user
+commits from the page,
 **Commit and push** by default or **Commit only**: never commit for them there.
 
 ### A patch of the session's work
