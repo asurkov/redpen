@@ -668,7 +668,8 @@ scope, else the session's own. The files in question are the ones the turn edite
 the row or the pane, the ones with changes pending. So a session that reviews through a scoped git review
 is led to that one, and to its own for what the scope leaves out. A git review nothing was done in for
 twelve hours is not one. While the session's own review has nothing pending and a git review it made is
-the one, the row above the prompt is that review's: its title, Review and ×. A turn that made a git
+the one, the row above the prompt is that review's: its title, Review and ×. And while Review leads to a
+git review, the row offers no Accept all, which accepts in the session's own review. A turn that made a git
 review and edited nothing the recorder saw opens it as it ends.
 
 In the desktop app the review also opens by itself, the same way, as a turn ends that edited the work:

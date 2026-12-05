@@ -426,6 +426,8 @@ async function showRedpen($: EngineInterface, surface: string, path?: string, of
   const review = found ?? await current($, of ?? (path ? [path] : await changedPaths($)))
   if (!review) return
   const { url } = review
+  // Asked of all that is pending, from the row: which review that is, is the row's to know (its Accept all).
+  if (!found && !of && !path) await update($, made, () => review.isOwn ? null : { url, title: review.title })
   if (!review.isOwn) await trace($, `the review that shows it is the git review the session made: ${review.title}`)
   const linked = path ? `${url}#${path.split('/').map(encodeURIComponent).join('/')}` : url
   await trace($, `opening the page on the ${surface}`)
@@ -721,7 +723,8 @@ export const register: Register = on => {
         </Box>
         {rest > 0 && <Box key="more"><Text dimColor>{`+${rest}`}</Text></Box>}
         <Button key="redpen" label="Review" onPress={press => void look($, false).then(() => openRedpen($, press.surface))} />
-        <Button key="acceptAll" label="Accept all" dimColor onPress={() => void acceptAll($)} />
+        {/* Accept all accepts in the session's own review: not offered while Review leads to a git review it made. */}
+        {!(await read($, made)) && <Button key="acceptAll" label="Accept all" dimColor onPress={() => void acceptAll($)} />}
         <Button key="close" label="×" plain role="dismiss" onPress={() => void look($, true)} />
       </Box>
     )

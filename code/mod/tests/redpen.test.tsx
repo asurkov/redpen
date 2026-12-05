@@ -673,26 +673,42 @@ test('the review that opens, and the row, follow the git review the session made
   // The session's own review, while it made no git review: asked of the files the turn edited.
   await turn(['k0'])
   expect(opened).toEqual([page])
+  const first = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  expect((await first.find({ key: 'acceptAll' }))?.props.label).toBe('Accept all')
+  await first.unmount()
   expect(ran).toContain(`python3 /h/.claude/skills/redpen/code/review.py --session s1 --current ${file}`)
   // It made one that holds them (review.py --current says so): that one opens, and the log says which.
   madeReview.title = 'w: main against HEAD'
   await turn(['k0'])
   expect(opened).toEqual([page, madePage])
   expect(askLog()).toContain('the review that shows it is the git review the session made: w: main against HEAD')
-  // The row's Review opens it too, asked of the files with changes pending.
+  // The row's Review opens it too, asked of the files with changes pending; and Accept all, which accepts
+  // in the session's own review, is not offered beside it.
   const band = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  expect(await band.find({ key: 'acceptAll' })).toBeUndefined()
   await band.press({ key: 'redpen' })
   await band.unmount()
   expect(opened.at(-1)).toBe(madePage)
+  // Once Review leads to the session's own again (the git review holds the files no more), it is back.
+  madeReview.title = ''
+  const own = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  await own.press({ key: 'redpen' })
+  await clock.settle()
+  await own.unmount()
+  const back = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  expect((await back.find({ key: 'acceptAll' }))?.props.label).toBe('Accept all')
+  await back.unmount()
+  expect(opened.at(-1)).toBe(page)
+  madeReview.title = 'w: main against HEAD'
 
   // A turn that made a git review and edited nothing the recorder saw opens it, with no overview asked.
   const asked = forked.length
   await turn([], () => $.tool.call({ tool: 'Bash', command: 'python3 ~/.claude/skills/redpen/code/review.py --git . --base HEAD --scope a.txt' }))
-  expect([opened.length, forked.length - asked]).toEqual([4, 0])
+  expect([opened.length, forked.length - asked]).toEqual([5, 0])
   expect(askLog()).toContain('a turn that made a git review ended; the session draws on: desktop')
   // Another shell command opens nothing.
   await turn([], () => $.tool.call({ tool: 'Bash', command: 'git status' }))
-  expect(opened.length).toBe(4)
+  expect(opened.length).toBe(5)
 })
 
 test("with nothing pending in the session's own review, the row is the git review's it made", async ($, on) => {
