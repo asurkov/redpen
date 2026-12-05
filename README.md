@@ -432,7 +432,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - Files under `~/.claude` and temporary folders are listed apart, under "other", but for those in a
   git repository of their own under `~/.claude`, such as a skill's: they are the work, in its tree.
 - The page follows the files: an edit by Claude or the user shows up within two seconds. An action
-  on a text that changed since the page showed it is refused, and the page shows it anew.
+  on a text that changed since the page showed it is refused, and the page shows it anew. It reads
+  the review one read at a time: while one waits for the server's answer, the next looks ask for
+  none, so a slow server gets no pile of them.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
   again), or goes on without an answer (the browser held its looks back, the read is long in
   coming), it dims under "Updating…" until the server answers, and reads at once, not at its next

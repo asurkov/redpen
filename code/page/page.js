@@ -2964,6 +2964,7 @@ async function main() {
   // long in coming, is behind too.
   document.addEventListener('visibilitychange', () => document.hidden || catchUp());
   window.addEventListener('pageshow', event => event.persisted && catchUp());
+  let isLookWaiting = false;
   setInterval(() => {
     if (document.hidden) {
       return;
@@ -2974,7 +2975,12 @@ async function main() {
     reading.looked = now;
     // Drawn at each look: how old the view is goes on counting.
     drawBehind();
-    queued(() => refresh().catch(() => {}));
+    // One read at a time: while the last look's waits, for its turn or for the server's answer, the next
+    // look asks for none, so reads of a slow server do not pile up to run one after another.
+    if (!isLookWaiting) {
+      isLookWaiting = true;
+      queued(() => refresh().catch(() => {})).finally(() => (isLookWaiting = false));
+    }
   }, lookGap);
 }
 
