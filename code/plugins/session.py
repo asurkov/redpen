@@ -79,8 +79,12 @@ class Source:
 
     def listing_extra(self):
         """A session's own: and the rounds its commits closed, each with a page of its own (plugins/round.py)."""
+        kind = redpen.KINDS['round']
+        found = kind.rounds(self.review)
         return {'isGit': False, 'canReject': True, 'canCommit': True, 'hasTree': True, 'rebased': None,
-                'rounds': redpen.KINDS['round'].closed(self.review)}
+                'rounds': kind.closed(self.review),
+                # The current round's threads: one begun on a file before a commit took it went with that round.
+                'threads': [thread for thread in self.review.threads() if not kind.thread_round(found, thread)]}
 
     def changes_named(self):
         return 'your changes'
@@ -166,7 +170,10 @@ class Source:
         too (review/rounded), the files committed as they read before a commit closed a round are taken out
         of the review as one. With a round go the agents' own files all accepted (others_settled()), which
         no commit takes. A file committed as it reads is no more edited elsewhere: whatever changed it is
-        in the commit. Returns the newest round's entry, or None."""
+        in the commit. The overview goes with the round (outline_with_round()). Where HEAD moved off its
+        commits (an amend, a rebase, a reset), the rounds follow them (follow_rewrite()): a round of a commit
+        made anew is that commit's, and takes what an amend changed; what moved the files otherwise is one
+        History entry and no round (isMoved). Returns the newest entry, or None."""
         review = self.review
         place = review.folder / 'heads.json'
         seen = redpen.read_json(place, {})
@@ -177,7 +184,7 @@ class Source:
             top = None if file.get('link') else redpen.repository_top(os.path.dirname(file['path']) or '/')
             if top:
                 trees.setdefault(top, []).append((key, file))
-        # The rounds to close, oldest first: [commit, [(key, the committed text)]].
+        # The rounds to close, oldest first: [commit, [(key, the committed text)], whether HEAD moved on to it].
         heads, steps = {}, []
         for top, files in trees.items():
             head = (redpen.git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
@@ -185,20 +192,24 @@ class Source:
                 continue
             heads[top] = head
             if seen.get(top) and seen[top] != head:
+                is_forward = redpen.git(top, 'merge-base', '--is-ancestor', seen[top], head) is not None
+                if not is_forward:
+                    self.follow_rewrite(top, {key for key, _ in files}, head)
                 for commit, touched in self.commits_between(top, seen[top], head):
                     taken = [(key, redpen.committed_text(top, commit, os.path.relpath(file['path'], top)))
                              for key, file in files if os.path.relpath(file['path'], top) in touched]
                     if taken:
-                        steps.append([commit, taken])
+                        steps.append([commit, taken, is_forward])
             if is_settling or is_rounding or not seen.get(top):
                 as_is = self.committed_as_is(top, head, files, is_rounding)
                 if as_is and steps and steps[-1][0] == head:
                     steps[-1][1].extend(as_is)
                 elif as_is:
-                    steps.append([head, as_is])
+                    steps.append([head, as_is, True])
         newest = None
-        for index, (commit, taken) in enumerate(steps):
-            if index == len(steps) - 1:
+        closing = [index for index, step in enumerate(steps) if step[2]]
+        for index, (commit, taken, is_forward) in enumerate(steps):
+            if closing and index == closing[-1]:
                 taken = taken + self.others_settled({key for key, _ in taken})
             # What the commit changes of the record: a baseline, a text before the session, or both.
             todo = []
@@ -207,17 +218,34 @@ class Source:
                 places = review.places(key, file)
                 base, orig = redpen.read_bytes(places['base']), redpen.read_bytes(places['orig'])
                 if base != text or orig != text:
-                    todo.append((key, file, base, text))
-            group = f'commit-{time.time_ns():x}'
-            marks = {'commit': commit[:10], 'files': len(todo)}
-            entries = [review.applied(key, file, 'accept', None, base, text, group, marks)
-                       for key, file, base, text in todo if base != text]
-            for key, file, base, text in todo:
-                entry = review.closed(key, text, group, marks)
-                if entry:
-                    entries.append(entry)
-                if redpen.read_bytes(pathlib.Path(file['path'])) == text:
+                    todo.append((key, file, base, orig, text))
+            if not todo:
+                continue
+            # HEAD moved off where it was: the round of this commit, where follow_rewrite() found it one (an
+            # amend, whose changes it takes), else no round, the files moved with HEAD.
+            journal = review.journal()
+            amended = None if is_forward else next(
+                (entry['group'] for entry in journal if entry.get('commit') == commit[:10] and entry.get('group')
+                 and not entry['isUndone'] and not entry.get('isGone') and not entry.get('isMoved')), None)
+            group = amended or f'commit-{time.time_ns():x}'
+            marks = {'commit': commit[:10], 'files': len(todo), **({} if is_forward or amended else {'isMoved': True})}
+            members = {(entry['key'], entry['target']): entry['id'] for entry in journal if entry.get('group') == amended} if amended else {}
+            for target in ('base', 'orig'):
+                for key, file, base, orig, text in todo:
+                    if (base if target == 'base' else orig) == text:
+                        continue
+                    if (key, target) in members:
+                        review.amended(members[key, target], text)
+                    elif target == 'base':
+                        review.applied(key, file, 'accept', None, base, text, group, marks)
+                    else:
+                        review.closed(key, text, group, marks)
+            whole = {key for key, file, base, orig, text in todo if redpen.read_bytes(pathlib.Path(file['path'])) == text}
+            if is_forward:
+                for key in whole:
                     (review.record / 'outside' / key).unlink(missing_ok=True)
+                self.outline_with_round(group, {key for key, *_ in todo}, whole)
+            entries = self.counted(group)
             newest = redpen.shown_entry(entries[0], entries) if entries else newest
         if any(seen.get(top) != head for top, head in heads.items()):
             redpen.write_atomic(place, json.dumps({**seen, **heads}, indent=1).encode())
@@ -225,6 +253,76 @@ class Source:
             if is_new:
                 redpen.write_atomic(mark, b'')
         return newest
+
+    def counted(self, group):
+        """The group's entries, each saying how many files the group is of, as History's line does."""
+        review = self.review
+        journal = review.journal()
+        entries = [entry for entry in journal if entry.get('group') == group]
+        files = len({entry['key'] for entry in entries})
+        if any(entry.get('files') != files for entry in entries):
+            for entry in entries:
+                entry['files'] = files
+            redpen.write_atomic(review.folder / 'journal.json', json.dumps(journal, indent=1).encode())
+        return entries
+
+    def follow_rewrite(self, top, keys, head):
+        """HEAD moved off where it was, not on from it (an amend, a rebase, a reset): each round of the work
+        tree's files whose commit is behind HEAD no more follows it. A commit made anew, found among HEAD's
+        last ones by its author, its author's date and its subject, or, its subject changed, HEAD itself
+        where that has the commit's parent (an amend): the round is that commit's now (its entries say which
+        it was, was). Else the commit is gone, and its round one no more (isGone)."""
+        review = self.review
+        journal = review.journal()
+        rounds = {}
+        for entry in journal:
+            if entry.get('commit') and entry.get('group') and entry.get('key') in keys and entry.get('target') == 'orig' \
+                    and not entry.get('isGone') and not entry.get('isMoved'):
+                rounds[entry['group']] = entry['commit']
+        lost = {commit for commit in rounds.values() if redpen.git(top, 'merge-base', '--is-ancestor', commit, head) is None}
+        if not lost:
+            return
+        said = lambda *args: (redpen.git(top, 'log', *args) or b'').decode()
+        recent = {}
+        for line in said('-n', '300', '--format=%H %at %ae %s', head).splitlines():
+            commit, _, stamp = line.partition(' ')
+            recent.setdefault(stamp, commit)
+        parent = lambda commit: said('-1', '--format=%P', commit).split()[:1]
+        now = {}
+        for commit in lost:
+            stamp = said('-1', '--format=%at %ae %s', commit).strip()
+            now[commit] = recent.get(stamp) if stamp else None
+            if not now[commit] and stamp and parent(commit) == parent(head):
+                now[commit] = head
+        for entry in journal:
+            if entry.get('group') in rounds and rounds[entry['group']] in lost and entry.get('commit') == rounds[entry['group']]:
+                if now[entry['commit']]:
+                    entry.update(was=entry.get('was') or entry['commit'], commit=now[entry['commit']][:10])
+                else:
+                    entry['isGone'] = True
+        redpen.write_atomic(review.folder / 'journal.json', json.dumps(journal, indent=1).encode())
+
+    def outline_with_round(self, group, taken, whole):
+        """The overview goes with the round a commit closes: as it reads, cut to the blocks of the files the
+        round took, it is kept for the round's page (review/rounds/<group>/outline.json); and the session's
+        own keeps no block of a file committed as it reads, nor an item left with none. Not one the
+        session's edits made old."""
+        review = self.review
+        place = review.folder / 'outline.json'
+        outline = redpen.read_json(place, None)
+        if not isinstance(outline, dict) or self.is_outline_old(outline):
+            return
+        items = outline.get('items') or []
+        of_round = [{**item, 'blocks': blocks} for item in items
+                    for blocks in [[block for block in item.get('blocks') or [] if block.get('key') in taken]] if blocks]
+        if of_round:
+            redpen.write_atomic(review.folder / 'rounds' / group / 'outline.json',
+                                json.dumps({'time': outline.get('time'), 'items': of_round}, indent=1).encode())
+        left = [{**item, 'blocks': blocks} for item in items
+                for blocks in [[block for block in item.get('blocks') or [] if block.get('key') not in whole]]
+                if blocks or not item.get('blocks')]
+        if left != items:
+            redpen.write_atomic(place, json.dumps({**outline, 'items': left}, indent=1).encode())
 
     @staticmethod
     def commits_between(top, old, new):

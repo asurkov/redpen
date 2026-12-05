@@ -992,19 +992,24 @@ function roundItems() {
     ...(state.rounds.length ? [null] : []),
     ...state.rounds.map(round => ({
       label: `${round.commit} ${round.subject}`.trim(),
-      note: files(round.files),
-      title: `What the commit ${round.commit} took of the session's changes, to read`,
+      note: `${files(round.files)}${round.threads ? ` · ${round.threads} thread${round.threads === 1 ? '' : 's'}` : ''}`,
+      title: `What the commit ${round.commit} took of the session's changes, to read${round.threads ? ', with the threads open on its files' : ''}`,
       isChosen: state.round?.id === round.id,
-      act: () => state.round?.id !== round.id && queued(async () => {
-        try {
-          const { name } = await asked('/round', { id: round.id });
-          location.assign(`../${name}/`);
-        } catch (error) {
-          toast(error.message);
-        }
-      }),
+      act: () => state.round?.id !== round.id && openRound(round.id),
     })),
   ];
+}
+
+// Opens a closed round's page, which the server makes as it is asked for.
+function openRound(id) {
+  return queued(async () => {
+    try {
+      const { name } = await asked('/round', { id });
+      location.assign(`../${name}/`);
+    } catch (error) {
+      toast(error.message);
+    }
+  });
 }
 
 // Opens an overview's place, a block or a change it leaves out, in its file: in a view drawn over the
@@ -1858,13 +1863,23 @@ async function drawJournal() {
     row.className = entry.isUndone ? 'undone' : '';
     const files = `${entry.files} file${entry.files === 1 ? '' : 's'}`;
     const done = entry.item ? placeName(entry) : entry.generated ? `${entry.files} generated file${entry.files === 1 ? '' : 's'}` : entry.folder ? `${files} in` : whatOf(entry.change);
-    // A commit's: what it took of the session's changes, accepted.
-    const what = row.appendChild(span('what', entry.commit ? `Committed in ${entry.commit}` : entry.all ? 'Accepted all' : `${doneWords[entry.action]} ${done}`));
+    // A commit's: what it took of the session's changes, the round it closed; or HEAD moved back (a reset),
+    // the files with it.
+    const committed = entry.isMoved ? `HEAD moved to ${entry.commit}` : `Committed in ${entry.commit}${entry.isGone ? ', a commit gone since' : ''}`;
+    const what = row.appendChild(span('what', entry.commit ? committed : entry.all ? 'Accepted all' : `${doneWords[entry.action]} ${done}`));
     const where = entry.item || entry.commit || entry.all ? files : entry.generated ? '' : entry.movedFrom ? `${nameOf(entry.movedFrom)} → ${nameOf(entry.path)}` : placeName(entry);
     what.append(span('where', where), span('when', new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    // The round a commit closed has a page of its own.
+    if (entry.round && !entry.isUndone) {
+      button(row, 'Open', () => openRound(entry.round), 'quiet').title = `Open the round this commit closed: what it took of the session's changes, to read`;
+    }
+    // A closed round's History is to read: what is committed is git's to undo.
+    if (state.isReadOnly) {
+      return row;
+    }
     const flipButton = button(row, entry.isUndone ? 'Redo' : 'Undo', () => flip(entry.id));
     flipButton.disabled = !entry.canFlip;
-    flipButton.title = entry.canFlip ? '' : 'The file changed since';
+    flipButton.title = entry.canFlip ? entry.round ? 'Opens the round again: its files come back into the review' : '' : 'The file changed since';
     return row;
   });
   if (!rows.length) {

@@ -56,6 +56,8 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
   settled           there once the files committed as they are before HEAD was kept were taken so
   rounded           there once the files committed as they read before a commit closed a round were
                     taken out of the review so, as one round
+  rounds/<id>/      what went with a closed round beside its journal entries: outline.json, the
+                    overview as it read then, cut to the round's files
 
 A session's review is of a round: the session's changes no commit took yet. A commit closes it (the
 session kind's checkpoint()): each file it touched gets the committed text as its baseline and as its
@@ -1143,6 +1145,15 @@ class Review:
             self.set_mode(key, 'orig', mode['base'])
             entry['executable'] = [mode['orig'], mode['base']]
         write_atomic(self.folder / 'journal.json', json.dumps(self.journal() + [entry], indent=1).encode())
+        return entry
+
+    def amended(self, entry_id, text):
+        """Of a round whose commit was amended: the entry's text written is the amended commit's now."""
+        journal = self.journal()
+        entry = next(entry for entry in journal if entry['id'] == entry_id)
+        self.write(entry['key'], self.file(entry['key']), entry['target'], text)
+        entry['after'] = self.kept(text)
+        write_atomic(self.folder / 'journal.json', json.dumps(journal, indent=1).encode())
         return entry
 
     def journal(self):
@@ -3549,6 +3560,11 @@ def get(h, path):
             review.source.take_others_changes()
             return send_json(h, {**review.listing(), 'committed': review.last_commit()})
         if found.group(2) == 'journal':
+            # A session's History is of its current round, a closed round's of what went with it.
+            if review.source.kind == 'session':
+                return send_json(h, KINDS['round'].history(review))
+            if review.source.kind == 'round':
+                return send_json(h, KINDS['round'].history(Review(review.source.of['session']), review.source.of['group']))
             return send_json(h, review.journal_shown())
         if found.group(2) == 'outline':
             return send_json(h, review.outline_shown())
@@ -3597,6 +3613,9 @@ def post(h, path, body):
     if getattr(review.source, 'is_read_only', False) and found.group(2) in (
             'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'commit', 'unscope'):
         raise Refusal(400, 'A closed round is to read: its changes are committed.')
+    # On a closed round's page, what is said in a thread of the session's review goes to that review.
+    if review.source.kind == 'round' and found.group(2) in ('comment', 'resolve', 'uncomment'):
+        review = review.source.forwarded(found.group(2), body) or review
     if found.group(2) == 'apply':
         return send_json(h, review.apply(body.get('key'), body.get('action'), body.get('change'), body.get('expected')))
     if found.group(2) == 'apply-files':

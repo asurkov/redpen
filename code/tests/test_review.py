@@ -260,6 +260,103 @@ class Commits(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             review.KINDS['round'].made(rv, 'commit-0')
 
+    def test_history_threads_and_the_overview_go_with_their_round(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        keys = {name: file['key'] for name, file in listed(rv).items()}
+        for name in ('a.py', 'b.py'):
+            rv.apply(keys[name], 'accept', None, scratch.expected(rv, keys[name], 'accept'))
+        on_a = rv.comment({'key': keys['a.py'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'a2', 'text': 'Why a2?'})
+        on_b = rv.comment({'key': keys['b.py'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'b2', 'text': 'Why b2?'})
+        rv.set_outline({'items': [
+            {'title': 'a', 'blocks': [{'path': f'{top}/a.py', 'start': 1, 'end': 1}]},
+            {'title': 'both', 'blocks': [{'path': f'{top}/a.py', 'start': 1, 'end': 1}, {'path': f'{top}/b.py', 'start': 1, 'end': 1}]}]})
+        time.sleep(0.01)
+        git(top, 'commit', '-qm', 'a2', 'a.py')
+        entry = rv.checkpoint()
+        kind = review.KINDS['round']
+        # The current round keeps b.py's: its Accept, its thread, its block; and the commit's line, to open.
+        history = kind.history(rv)
+        self.assertEqual([(os.path.basename(shown['path']), shown.get('commit'), shown.get('round')) for shown in history],
+                         [('a.py', entry['commit'], entry['group']), ('b.py', None, None)])
+        self.assertEqual([thread['id'] for thread in rv.listing()['threads']], [on_b['id']])
+        self.assertEqual([(item['title'], [os.path.basename(block['path']) for block in item['blocks']])
+                          for item in rv.outline_shown()['items']], [('both', ['b.py'])])
+        self.assertEqual(rv.listing()['rounds'][0]['threads'], 1)
+        # The closed round has a.py's: its Accept and the commit, with nothing to undo; its thread; its blocks.
+        closed = review.Review(kind.made(rv, entry['group']))
+        mine = kind.history(rv, entry['group'])
+        self.assertEqual([(os.path.basename(shown['path']), shown.get('commit'), shown['canFlip']) for shown in mine],
+                         [('a.py', entry['commit'], False), ('a.py', None, False)])
+        self.assertEqual([thread['id'] for thread in closed.listing()['threads']], [on_a['id']])
+        self.assertEqual([(item['title'], [os.path.basename(block['path']) for block in item['blocks']])
+                          for item in closed.outline_shown()['items']], [('a', ['a.py']), ('both', ['a.py'])])
+        # A reply in that thread from the round's page, and its resolving, go to the session's review.
+        reply = {'key': keys['a.py'], 'side': 'disk', 'start': 1, 'end': 1, 'text': 'Still?', 'thread': on_a['id']}
+        self.assertEqual(closed.source.forwarded('comment', reply).record, rv.record)
+        closed.source.forwarded('comment', reply).comment(reply)
+        self.assertEqual(len(closed.listing()['threads'][0]['entries']), 2)
+        closed.source.forwarded('resolve', {'id': on_a['id']}).resolve(on_a['id'])
+        self.assertEqual((closed.listing()['threads'], rv.listing()['rounds'][0]['threads']), ([], 0))
+        # A thread begun on the round's page is the round's own, and counts with it.
+        own = closed.comment({'key': keys['a.py'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'a2', 'text': 'And this?'})
+        self.assertIsNone(closed.source.forwarded('comment', {'thread': own['id']}))
+        self.assertEqual(([thread['id'] for thread in closed.listing()['threads']], rv.listing()['rounds'][0]['threads']), ([own['id']], 1))
+
+    def test_an_amended_commit_keeps_its_round_which_takes_what_the_amend_changed(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'commit', '-qam', 'a2')
+        entry = rv.checkpoint()
+        kind = review.KINDS['round']
+        name = kind.made(rv, entry['group'])
+        # Amended with another message alone: the round is the new commit's.
+        git(top, 'commit', '-q', '--amend', '-m', 'a2, said better')
+        rv.checkpoint()
+        head = git(top, 'rev-parse', 'HEAD')[:10]
+        self.assertEqual([(found['id'], found['commit'], found['subject'], found['files']) for found in rv.listing()['rounds']],
+                         [(entry['group'], head, 'a2, said better', 1)])
+        # Amended with more of the session's work: the round takes it, and its page shows it.
+        self.edit(top, who, 'a.py', 'a3\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        git(top, 'commit', '-qa', '--amend', '-m', 'a3 b2')
+        amended = rv.checkpoint()
+        head = git(top, 'rev-parse', 'HEAD')[:10]
+        self.assertEqual((amended['commit'], amended['files'], amended.get('isMoved')), (head, 2, None))
+        self.assertEqual([(found['id'], found['commit'], found['files']) for found in rv.listing()['rounds']], [(entry['group'], head, 2)])
+        self.assertEqual([listed(rv)[each]['all'] for each in ('a.py', 'b.py')], [None, None])
+        self.assertEqual(kind.made(rv, entry['group']), name)
+        closed = review.Review(name)
+        texts = closed.opened(listed(closed)['a.py']['key'])['texts']
+        self.assertEqual((sorted(listed(closed)), texts['orig']['sha'], texts['disk']['sha']),
+                         (['a.py', 'b.py'], review.sha(b'a1\n'), review.sha(b'a3\n')))
+        # Undo opens it whole: both files back as they were before the session.
+        rv.flip(amended['id'])
+        self.assertEqual([counts(listed(rv)[each]) for each in ('a.py', 'b.py')], [(1, 1), (1, 1)])
+
+    def test_a_reset_takes_the_round_away_and_brings_its_files_back(self):
+        top, who = repo({'a.py': 'a1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'commit', '-qam', 'a2')
+        entry = rv.checkpoint()
+        self.assertEqual(len(rv.listing()['rounds']), 1)
+        git(top, 'reset', '-q', '--soft', 'HEAD~1')
+        moved = rv.checkpoint()
+        self.assertEqual((moved['isMoved'], moved['commit']), (True, git(top, 'rev-parse', 'HEAD')[:10]))
+        self.assertEqual((rv.listing()['rounds'], counts(listed(rv)['a.py'])), ([], (1, 1)))
+        gone = next(shown for shown in review.KINDS['round'].history(rv) if shown['id'] == entry['id'])
+        self.assertEqual((gone['isGone'], gone.get('round')), (True, None))
+        # Committed again, it is a round again.
+        git(top, 'commit', '-qam', 'a2 again')
+        self.assertEqual([found['subject'] for found in (rv.checkpoint(), rv.listing())[1]['rounds']], ['a2 again'])
+
     def test_a_file_accepted_whole_then_committed_leaves_too(self):
         top, who = repo({'a.py': 'a1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')

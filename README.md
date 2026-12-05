@@ -144,6 +144,18 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in its current round. Its record is made of the commit's entries in the session's journal as its page
   is first asked for (`~/.redpen/code/round-<session>-<id>/`, of a revisions review's shape with
   `round.json`); the index does not list it. A round undone in History is listed no more.
+  What belongs to a round goes with it. **History** is of the round shown: the current round's has
+  what was accepted and rejected of the files no commit took since, and a line for each round a commit
+  closed, with **Open**, to its page, and **Undo**, which opens the round again; a closed round's has
+  its commit's line and what was done of its files before, with nothing to undo. A **thread** begun on
+  a file before a commit took it shows on that round's page, not the current one's; the Rounds menu
+  says how many a round has open; a reply in it there, and its resolving, go to the session's review
+  as ever. The **overview**, as it read when the commit closed the round, is the round's, cut to its
+  files' blocks, and the session's own keeps no block of a file committed as it reads.
+  Where HEAD moves off a round's commit, the round follows: a commit amended or rebased (found again by
+  its author, date and subject, or as HEAD on the same parent) keeps its round, which takes what an
+  amend changed; after a reset the round is one no more, its line in History says the commit is gone,
+  and the files show again, measured from the new HEAD ("HEAD moved to <sha>").
 - A file a subagent of the session edited (the Agent tool) says so in the list: "by Explore", its type.
   The record holds the session's own edits and its subagents', never another session's.
 - A file deleted is "gone", its name struck through in the removed lines' colour, in the list and
