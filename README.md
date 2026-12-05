@@ -639,7 +639,9 @@ in the tab it opened before while that tab stays open, and brings the pane to th
 In the desktop app the review also opens by itself, the same way, as a turn ends that edited the work:
 a file of the work, not Claude's own, temporary or generated, that the session edited in the turn (its
 recorder's `after/` mark rewritten, a subagent's edit included) and that still differs from its
-baseline. A turn that used the Browser pane itself leaves it as the turn left it, and an interrupted or
+baseline. A turn that used the Browser pane itself leaves it as the turn left it (a git review it made
+there, say) and brings the pane forward with that, as what a tool opens there may open out of sight; with
+no window of the app on the session, when one comes, as the review does. An interrupted or
 failed turn, or one in the terminal, leaves it to the row. Such a turn's end, but an interrupted or failed
 one's, also asks for the overview, in the terminal too and whether the page opens or not, so it is there
 when you look: one fork of the session per such turn, mostly read from the prompt cache.
@@ -658,7 +660,8 @@ left waiting before the session started or reloaded its plugins go with the next
 A prompt the engine refuses leaves them for that message too, with a toast.
 
 The folder is its own marketplace, `redpen`, and the plugin is read from it as it is on disk, so an edit
-there reaches a session with `/reload-plugins`. It loads in every session once the user has installed it
+there reaches a session with `/reload-plugins`. A session keeps the mod it loaded till then: once
+`hooks/register.tsx` changed on disk since, it says so, one line in the transcript as a turn of its ends. It loads in every session once the user has installed it
 (the commands change `~/.claude/settings.json`, so they are the user's to run, from a terminal):
 
 ```bash

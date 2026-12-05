@@ -416,7 +416,13 @@ async function showRedpen($: EngineInterface, surface: string, path?: string) {
     return
   }
   if (!isOpen) await update($, redpenTab, () => ({ id: String(openingJson(shown)?.tabId ?? ''), url }))
-  // The page opens behind whatever the side shows; the app's own view server brings the pane to the front.
+  // The page opens behind whatever the side shows.
+  await showPane($)
+}
+
+// Brings the desktop's Browser pane to the front, by the app's own view server: what a tool opens there
+// opens behind whatever the side shows, or with the side shut.
+async function showPane($: EngineInterface) {
   const view = await $.mcp.connect(viewServer).catch(() => undefined)
   if (view?.isConnected) await tracedCall($, view.server, 'show_pane', { pane: 'preview' })
   else await trace($, 'no view server to reach: the pane was not brought to the front')
@@ -499,12 +505,16 @@ async function look($: EngineInterface, isClosing: boolean) {
 let marksAtStart: Map<string, number> | undefined
 let isBrowserUsed = false
 // A turn's end would have opened the review, but no window of the desktop app showed the session (a side
-// session another one started, say): it opens when one first does.
+// session another one started, say): it opens when one first does. And one that used the Browser pane itself
+// would have brought the pane forward: it comes forward then.
 let isOpenOwed = false
+let isPaneOwed = false
 
 // The turn edited a file of the work that still differs from its baseline: Claude is asked for the
-// overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app,
-// unless the turn used the Browser pane itself; with no window of the app on the session, once one is.
+// overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app.
+// A turn that used the Browser pane itself keeps what it showed there (a git review it made, say): the
+// pane comes forward with that, as what a tool opens there may open out of sight. With no window of the
+// app on the session, either waits till one is.
 async function endedEditing($: EngineInterface, before: Map<string, number>, isPaneUsed: boolean) {
   const edited = new Set([...await editMarks($)].filter(([key, mtimeMs]) => before.get(key) !== mtimeMs).map(([key]) => key))
   if (!edited.size) return
@@ -512,11 +522,35 @@ async function endedEditing($: EngineInterface, before: Map<string, number>, isP
   const { changed } = sortedFiles(await read($, files), (await places($)).home)
   if (!changed.some(file => edited.has(file.key))) return
   void askOverview($)
-  if (isPaneUsed) return trace($, 'a turn that edited the work ended; it used the Browser pane, so the page stays shut')
   const surfaces = await $.session.surfaces()
-  await trace($, `a turn that edited the work ended; the session draws on: ${surfaces.join(', ') || 'nothing'}`)
+  const drawn = `the session draws on: ${surfaces.join(', ') || 'nothing'}`
+  if (isPaneUsed) {
+    await trace($, `a turn that edited the work ended; it used the Browser pane, which comes forward as it is; ${drawn}`)
+    isOpenOwed = false
+    if (surfaces.includes('desktop')) await showPane($)
+    else isPaneOwed = true
+    return
+  }
+  await trace($, `a turn that edited the work ended; ${drawn}`)
+  isPaneOwed = false
   if (surfaces.includes('desktop')) await openRedpen($, 'desktop', undefined, false)
   else isOpenOwed = true
+}
+
+// The mod's own code as this session loaded it, by its file's signature: a session keeps the code it
+// loaded till it loads the plugins again, however the file changes, so one open for days runs an old mod
+// and misses what the mod does since. Said once, in the transcript, as a turn of the session ends.
+let loadedCode: string | undefined
+let isOldCodeSaid = false
+
+async function codeSignature($: EngineInterface) {
+  return signatureOf($, `${(await places($)).home}/.claude/skills/redpen/code/mod/hooks/register.tsx`)
+}
+
+async function sayIfCodeIsOld($: EngineInterface) {
+  if (isOldCodeSaid || !loadedCode || loadedCode === '-' || await codeSignature($) === loadedCode) return
+  isOldCodeSaid = true
+  $.ui.log("redpen's mod changed since this session loaded it: /reload-plugins loads the new one.")
 }
 
 // A window of the desktop app came to the session after a turn's end owed it the review: it opens, while
@@ -536,6 +570,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'edits', description: 'Show the files this session edited, and open their review in redpen' })
+    loadedCode = await codeSignature($)
+    isOldCodeSaid = false
     await scan($, true)
     // What the session edited before this start (a resume, a reload) is not new.
     if ((await read($, lookedMarks)) === null) {
@@ -556,8 +592,8 @@ export const register: Register = on => {
   })
 
   // A turn of the session's own that edited the work's files opens the review as it ends, as Open
-  // review does, unless the turn showed something in the Browser pane itself; an interrupted one,
-  // or one that failed, leaves it to the row above the prompt. While the main loop's turn runs, comments
+  // review does; one that showed something in the Browser pane itself brings the pane forward with that
+  // instead; an interrupted one, or one that failed, leaves it to the row above the prompt. While the main loop's turn runs, comments
   // made on the page wait for its end (beat()).
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
@@ -576,6 +612,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const ended = await next(e)
     if (e.agentId === undefined) isBusy = false
+    if (e.agentId === undefined) void sayIfCodeIsOld($).catch(() => undefined)
     const before = e.agentId === undefined ? marksAtStart : undefined
     if (!before) return ended
     marksAtStart = undefined
@@ -586,6 +623,10 @@ export const register: Register = on => {
   on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
     const attached = await next(e)
     if (isOpenOwed) void openOwed($).catch(() => undefined)
+    else if (isPaneOwed) {
+      isPaneOwed = false
+      void showPane($).catch(() => undefined)
+    }
     return attached
   })
 

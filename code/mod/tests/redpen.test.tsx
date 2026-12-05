@@ -169,8 +169,11 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     disk.add(`${record}/review/git-commit-asks.json`)
     written(`${record}/review/git-commit-asks.json`, { [review]: time })
   }
+  // The mod's own code rewritten on disk, as a commit of redpen's does under a session that runs.
+  const modCode = '/h/.claude/skills/redpen/code/mod/hooks/register.tsx'
+  const modEdited = () => times.set(modCode, (times.get(modCode) ?? 1) + 1)
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
-    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs }
+    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs, modEdited }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -550,9 +553,13 @@ test('a turn that edited the work asks for its overview and opens the review as 
   await turn([])
   await turn(['k1'])
   expect([opens(), forked.length]).toEqual([1, 1])
-  // A turn that showed something in the Browser pane keeps it there; its overview is asked for.
+  // A turn that showed something in the Browser pane keeps it there, and the pane comes forward with it,
+  // as a tool's page may have opened out of sight; its overview is asked for.
+  const shows = () => calls.filter(call => call === 'ccd_view show_pane').length
+  const shown = shows()
   await turn(['k0'], {}, () => $.tool.call({ tool: 'mcp__Claude_Browser__navigate', url: 'http://localhost:3000/' }))
-  expect([opens(), forked.length]).toEqual([1, 2])
+  expect([opens(), forked.length, shows() - shown]).toEqual([1, 2, 1])
+  expect(askLog()).toContain('a turn that edited the work ended; it used the Browser pane, which comes forward as it is; the session draws on: desktop')
   // An interrupted turn opens nothing and asks nothing.
   await turn(['k0'], { reason: 'aborted' })
   expect([opens(), forked.length]).toEqual([1, 2])
@@ -579,6 +586,7 @@ test('a turn that ended with no window of the app on the session opens the revie
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
+  on('tool.call', () => ({ result: { content: [] } }))
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
   // A side session another one started: nothing draws it yet.
   surfaces.splice(0)
@@ -616,6 +624,41 @@ test('a turn that ended with no window of the app on the session opens the revie
   await band.unmount()
   await attach('desktop', 'desktop:third')
   expect(opens()).toBe(1)
+
+  // A turn that used the Browser pane itself owes the pane, not the review: it comes forward with what
+  // the turn showed there when a window comes, once.
+  const shows = () => calls.filter(call => call === 'ccd_view show_pane').length
+  const shown = shows()
+  await $.turn.start({ text: '', turnId: 'pane' })
+  marks.set(`${record}/after/k0`, 99)
+  await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', url: 'http://127.0.0.1:7878/code/s/git-w-1-2/' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'pane', reason: 'answer' })
+  await clock.settle()
+  expect([opens(), shows() - shown]).toEqual([1, 0])
+  await attach('desktop', 'desktop:fourth')
+  await attach('desktop', 'desktop:fifth')
+  expect([opens(), shows() - shown]).toEqual([1, 1])
+})
+
+test("a session says once that the mod's code changed since it loaded it", async ($, on) => {
+  const { clock, logs, modEdited } = session(on, [{ path: file, numstat: '2\t1' }])
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  let turns = 0
+  const turn = async () => {
+    const turnId = `t${++turns}`
+    await $.turn.start({ text: '', turnId })
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' })
+    await clock.settle()
+  }
+  const said = () => logs.filter(line => line.includes('/reload-plugins'))
+  await turn()
+  expect(said()).toEqual([])
+  modEdited()
+  await turn()
+  await turn()
+  expect(said()).toEqual(["redpen's mod changed since this session loaded it: /reload-plugins loads the new one."])
 })
 
 test('the row says what is new, closes with ×, and comes back when the session edits again', async ($, on) => {
