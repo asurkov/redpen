@@ -629,6 +629,44 @@ class Commits(unittest.TestCase):
         self.assertEqual(counts(listed(rv)['a.py']), (1, 1))
 
 
+class CurrentReview(unittest.TestCase):
+    def edit(self, top, who, name, text):
+        scratch.hook('pre', who, top, 'Edit', {'file_path': str(top / name)})
+        write(top, {name: text})
+        scratch.hook('post', who, top, 'Edit', {'file_path': str(top / name)})
+
+    def test_the_git_review_a_session_made_is_its_current_one_while_it_holds_the_files(self):
+        top, who = repo({'a.py': 'a1\n', 'docs/d.md': 'd1\n'}), scratch.session()
+        # Nothing yet: no review at all.
+        self.assertIsNone(review.current_review(who, []))
+        self.edit(top, who, 'a.py', 'a2\n')
+        a, d = str(top / 'a.py'), str(top / 'docs/d.md')
+        self.assertEqual(review.current_review(who, [a]), who)
+        # The session makes a git review of the work tree: it is the one to open, for the files it holds.
+        time.sleep(0.01)
+        made = review.git_review(str(top), 'HEAD', who)
+        self.assertEqual((review.current_review(who, [a]), review.current_review(who, [])), (made, made))
+        # Scoped to the docs folder, it holds a.py no more: the session's own review shows that.
+        review.Review(made).set_scope([str(top / 'docs')])
+        self.assertEqual((review.current_review(who, [a]), review.current_review(who, [d]), review.current_review(who, [a, d])),
+                         (who, made, who))
+        # With no files named, the one touched last: the session edited since the git review was made.
+        time.sleep(0.01)
+        self.edit(top, who, 'docs/d.md', 'd2\n')
+        self.assertEqual(review.current_review(who, []), who)
+        # Another session's git review is not this one's.
+        other = scratch.session()
+        self.edit(top, other, 'a.py', 'a3\n')
+        self.assertEqual(review.current_review(other, [a]), other)
+        # A git review nothing was done in for long is left out.
+        old = time.time() - review.active_seconds - 60
+        os.utime(review.store / made / 'git.json', (old, old))
+        for mark in ('journal.json', 'sent.jsonl'):
+            if (review.store / made / 'review' / mark).exists():
+                os.utime(review.store / made / 'review' / mark, (old, old))
+        self.assertEqual(review.current_review(who, [d]), who)
+
+
 class AcceptAll(unittest.TestCase):
     def test_everything_pending_is_accepted_as_one_entry_and_undone_at_once(self):
         top = repo({'a.py': 'a\n', 'src/b.py': 'b\n'})

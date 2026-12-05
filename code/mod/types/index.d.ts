@@ -40,6 +40,11 @@ declare module 'claude-code' {
       lookedMarks: Record<string, number> | null
       isRowClosed: boolean
       overview: Overview | null
+      // The git review the session made (review.py --git) that shows its work now, where a turn's end
+      // found one: its page and its title, for the row above the prompt while the session's own review has
+      // nothing pending; and whether the person closed that row.
+      made: { url: string; title: string } | null
+      isMadeClosed: boolean
     }
   }
 }

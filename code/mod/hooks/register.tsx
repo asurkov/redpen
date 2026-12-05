@@ -23,6 +23,10 @@ const isRowClosed = atom({ plugin: 'redpen', key: 'isRowClosed' } as const, fals
 // The overview Claude wrote of the review, by purpose, as the row names what is new: when it was written,
 // and each item's title with the files its blocks are in, by their keys.
 const overview = atom({ plugin: 'redpen', key: 'overview' } as const, null)
+// The git review the session made that shows its work now, as a turn's end found it, and whether you
+// closed its row.
+const made = atom({ plugin: 'redpen', key: 'made' } as const, null)
+const isMadeClosed = atom({ plugin: 'redpen', key: 'isMadeClosed' } as const, false)
 
 type Places = { record: string; cwd: string; home: string }
 
@@ -296,15 +300,47 @@ function openingJson(result: McpToolResult | undefined): Record<string, unknown>
   }
 }
 
-// Opens this session's redpen page, the whole review (Accept and Reject, history, comments on any
-// line), in the desktop's Browser pane: in the tab it opened there before while that tab is open, else
-// in a new one. From the terminal, or with no Browser pane to reach, in the default browser. Given a
-// file, at that file: the page opens what a link into it names, #<path>.
+// Opens the review that shows this session's work (current()), the whole review (Accept and Reject,
+// history, comments on any line), in the desktop's Browser pane: in the tab it opened there before while
+// that tab is open, else in a new one. From the terminal, or with no Browser pane to reach, in the default
+// browser. Given a file, at that file: the page opens what a link into it names, #<path>. of: the files
+// the review is to show, which say which review it is.
 // isAsking: false where the page opens by itself, at a turn's end: Claude is asked for an overview only
 // when you open the review, not after every turn that edits.
-async function openRedpen($: EngineInterface, surface: string, path?: string, isAsking = true) {
-  await showRedpen($, surface, path).catch(error => trace($, `the page did not open: ${error}`))
+async function openRedpen($: EngineInterface, surface: string, path?: string, isAsking = true, of?: string[]) {
+  await showRedpen($, surface, path, of).catch(error => trace($, `the page did not open: ${error}`))
   if (isAsking) void askOverview($)
+}
+
+// The files of the work with changes pending in the session's own review, by their paths: the ones a review
+// opened from the row or the pane is to show.
+async function changedPaths($: EngineInterface) {
+  return sortedFiles(await read($, files), (await places($)).home).changed.map(file => file.path)
+}
+
+type Current = { url: string; isOwn: boolean; title: string }
+
+// The review that shows the session's work now, as review.py --current says: the git review the session
+// made last (review.py --git) if it holds the files given, in its work tree and its scope (with none
+// given: if it was made after the session's last edit), else the session's own. The script starts the
+// server too. None, said in the transcript, where it did not run.
+async function current($: EngineInterface, of: string[]): Promise<Current | undefined> {
+  const { home } = await places($)
+  const ran = await $.process.run(['python3', `${home}/.claude/skills/redpen/code/review.py`,
+    '--session', await $.session.id(), '--current', ...of]).catch(() => undefined)
+  const lines = (ran?.stdout ?? '').trim().split('\n')
+  const url = lines.pop() ?? ''
+  if (!url.startsWith('http://')) {
+    $.ui.log(`redpen did not start: ${ran?.stderr.trim() || 'its script did not run'}`)
+    return undefined
+  }
+  let said: { isOwn?: boolean; title?: string } = {}
+  try {
+    said = JSON.parse(lines.pop() || '{}')
+  } catch {
+    // A script of before --current says the URL alone: the session's own review.
+  }
+  return { url, isOwn: said.isOwn !== false, title: said.title ?? '' }
 }
 
 
@@ -386,15 +422,11 @@ async function failedOverview($: EngineInterface, script: string, session: strin
   $.ui.log(`redpen could not get the overview: ${why}`)
 }
 
-async function showRedpen($: EngineInterface, surface: string, path?: string) {
-  const { home } = await places($)
-  const ran = await $.process.run(['python3', `${home}/.claude/skills/redpen/code/review.py`,
-    '--session', await $.session.id()]).catch(() => undefined)
-  const url = ran?.stdout.trim().split('\n').pop() ?? ''
-  if (!url.startsWith('http://')) {
-    $.ui.log(`redpen did not start: ${ran?.stderr.trim() || 'its script did not run'}`)
-    return
-  }
+async function showRedpen($: EngineInterface, surface: string, path?: string, of?: string[], found?: Current) {
+  const review = found ?? await current($, of ?? (path ? [path] : await changedPaths($)))
+  if (!review) return
+  const { url } = review
+  if (!review.isOwn) await trace($, `the review that shows it is the git review the session made: ${review.title}`)
   const linked = path ? `${url}#${path.split('/').map(encodeURIComponent).join('/')}` : url
   await trace($, `opening the page on the ${surface}`)
   const browser = surface === 'desktop' ? await $.mcp.connect(browserServer).catch(() => undefined) : undefined
@@ -501,9 +533,13 @@ async function look($: EngineInterface, isClosing: boolean) {
   await update($, isRowClosed, () => isClosing)
 }
 
-// The marks as the main loop's turn found them, and whether the turn used the Browser pane itself.
+// The marks as the main loop's turn found them, whether the turn used the Browser pane itself, and whether
+// it made a git review (ran review.py --git).
 let marksAtStart: Map<string, number> | undefined
 let isBrowserUsed = false
+let isReviewMade = false
+// A shell command that makes or refreshes a git review of the session's.
+const makesReview = /\breview\.py\b[^|;&\n]*\s--git\b/
 // A turn's end would have opened the review, but no window of the desktop app showed the session (a side
 // session another one started, say): it opens when one first does. And one that used the Browser pane itself
 // would have brought the pane forward: it comes forward then.
@@ -511,29 +547,39 @@ let isOpenOwed = false
 let isPaneOwed = false
 
 // The turn edited a file of the work that still differs from its baseline: Claude is asked for the
-// overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app.
-// A turn that used the Browser pane itself keeps what it showed there (a git review it made, say): the
-// pane comes forward with that, as what a tool opens there may open out of sight. With no window of the
-// app on the session, either waits till one is.
-async function endedEditing($: EngineInterface, before: Map<string, number>, isPaneUsed: boolean) {
+// overview, by the question Review asks (nothing in the chat), and the review opens in the desktop app:
+// the one that shows what the turn edited, the git review the session made if that holds those files,
+// else its own (current()). A turn that made a git review and edited nothing the recorder saw opens that
+// review. A turn that used the Browser pane itself keeps what it showed there (a git review it made,
+// say): the pane comes forward with that, as what a tool opens there may open out of sight. With no
+// window of the app on the session, either waits till one is.
+async function endedEditing($: EngineInterface, before: Map<string, number>, isPaneUsed: boolean, hasMadeReview: boolean) {
   const edited = new Set([...await editMarks($)].filter(([key, mtimeMs]) => before.get(key) !== mtimeMs).map(([key]) => key))
-  if (!edited.size) return
-  await scan($)
+  if (!edited.size && !hasMadeReview) return
+  if (edited.size) await scan($)
   const { changed } = sortedFiles(await read($, files), (await places($)).home)
-  if (!changed.some(file => edited.has(file.key))) return
-  void askOverview($)
+  const mine = changed.filter(file => edited.has(file.key)).map(file => file.path)
+  if (!mine.length && !hasMadeReview) return
+  if (mine.length) void askOverview($)
+  // The git review the session made, where it is the one to look in: the row's, while the session's own
+  // review has nothing pending.
+  const found = await current($, mine)
+  await update($, made, () => found && !found.isOwn ? { url: found.url, title: found.title } : null)
+  await update($, isMadeClosed, () => false)
+  if (!mine.length && found?.isOwn !== false) return
   const surfaces = await $.session.surfaces()
   const drawn = `the session draws on: ${surfaces.join(', ') || 'nothing'}`
+  const turn = `a turn that ${mine.length ? 'edited the work' : 'made a git review'} ended`
   if (isPaneUsed) {
-    await trace($, `a turn that edited the work ended; it used the Browser pane, which comes forward as it is; ${drawn}`)
+    await trace($, `${turn}; it used the Browser pane, which comes forward as it is; ${drawn}`)
     isOpenOwed = false
     if (surfaces.includes('desktop')) await showPane($)
     else isPaneOwed = true
     return
   }
-  await trace($, `a turn that edited the work ended; ${drawn}`)
+  await trace($, `${turn}; ${drawn}`)
   isPaneOwed = false
-  if (surfaces.includes('desktop')) await openRedpen($, 'desktop', undefined, false)
+  if (surfaces.includes('desktop')) await showRedpen($, 'desktop', undefined, mine, found).catch(error => trace($, `the page did not open: ${error}`))
   else isOpenOwed = true
 }
 
@@ -600,12 +646,18 @@ export const register: Register = on => {
       isBusy = true
       marksAtStart = await editMarks($)
       isBrowserUsed = false
+      isReviewMade = false
     }
     return next(e)
   })
 
   on('tool.call', { tool: /^mcp__Claude_Browser__/ }, ($, e, next) => {
     isBrowserUsed = true
+    return next(e)
+  })
+
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => {
+    if (e.agentId === undefined && makesReview.test(String((e as { command?: unknown }).command ?? ''))) isReviewMade = true
     return next(e)
   })
 
@@ -616,7 +668,7 @@ export const register: Register = on => {
     const before = e.agentId === undefined ? marksAtStart : undefined
     if (!before) return ended
     marksAtStart = undefined
-    if (e.reason === 'answer') void endedEditing($, before, isBrowserUsed).catch(() => undefined)
+    if (e.reason === 'answer') void endedEditing($, before, isBrowserUsed, isReviewMade).catch(() => undefined)
     return ended
   })
 
@@ -637,7 +689,24 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'mobile' || e.props.hasSurvey) return next(e)
     const { changed } = sortedFiles(await read($, files), (await places($)).home)
-    if (!changed.length) return next(e)
+    if (!changed.length) {
+      // Nothing pending in the session's own review, and a git review it made shows its work: that one's row.
+      const shown: { url: string; title: string } | null = await read($, made)
+      if (!shown || await read($, isMadeClosed)) return next(e)
+      const { Box, Text, Button } = $.ui.resolve(e)
+      const opened = (surface: string) => showRedpen($, surface, undefined, [], { ...shown, isOwn: false })
+        .catch(error => trace($, `the page did not open: ${error}`))
+      return (
+        <Box flexDirection="row" gap={1} alignItems="center">
+          <Text dimColor>redpen ·</Text>
+          <Box key="title" flexShrink={1} minWidth={0}>
+            <Text wrap="truncate-end">{shown.title || 'git review'}</Text>
+          </Box>
+          <Button key="redpen" label="Review" onPress={press => void opened(press.surface)} />
+          <Button key="close" label="×" plain role="dismiss" onPress={() => void update($, isMadeClosed, () => true)} />
+        </Box>
+      )
+    }
     const now: Record<string, number> = await read($, marks)
     const looked: Record<string, number> = (await read($, lookedMarks)) ?? now
     const fresh = changed.filter(file => now[file.key] !== undefined && now[file.key] !== looked[file.key])

@@ -218,7 +218,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
   accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
   it is. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
-  accepted"). A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
+  accepted"). The current change is edged where it is a block; where it is words in a block they are
+  washed in the accent over a line of it, so that a sentence in pieces (code, a link among its words)
+  reads as one. A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
   places, and stand in the doc under the block it is in: **Accept** (**Unaccept** on an accepted one),
   its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
   through the changes, on into the files around it. Changes in one block of the source go together,
@@ -262,12 +264,16 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to
   its docs (`--docs`: a work tree's, a PR's, the Google Docs'), or any whose work files are all Markdown
   or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
-  rendered until `v` there. The bar has the open doc's name (with several docs, a click on it lists
-  them, each with what waits of it, and the Files icon shows the list), how far its review is ("2 of
-  6 to review", and "4 accepted", a button that shows the accepted changes' diffs and has `n` and `p`
-  stop at them too), **Before**, **Diff** and **After**, ↑ and ↓, **Copy**, the review's own buttons
-  (the threads, Commit, Push, Publish) and **⋯**: the source (`v`), the whole doc's Revise, Accept all
-  of this doc, Reject, Unaccept, Accept all the docs, Overview, History, and the way out of the scope.
+  rendered until `v` there. The bar is one row: the open doc's name (with several docs, its place
+  among them, "operations.md · 2 of 3 docs", and a click on it lists them, each with what waits of
+  it), **Before**, **Diff** and **After**, ↑ and ↓ with the current change's place between them ("2 of
+  6": among those to review; the tooltip has the count of the accepted too), **Copy**, the review's own
+  buttons (the threads, Commit, Push, Publish) and **⋯**: the source (`v`), the whole doc's Revise,
+  Show the accepted changes (their diffs, `n` and `p` stopping at them too), Accept all of this doc,
+  Reject, Unaccept, Accept all the docs, the list of docs, Overview, History, and the way out of the
+  scope. Where the bar is short the name gives way, its folder first and then its end, and short of
+  room for that the buttons go on a row under it. The bar has no words about the keys: the buttons'
+  tooltips name them.
   A doc stays open when all of it is accepted, its changes settled. Its source (`v`) compares what is
   pending of it, where Accept is, else all of it.
 - **Copy**, in the file bar, copies the open file to share it, from a menu: its **Path** on this
@@ -379,7 +385,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   key held. Shift means nothing here: Shift+click extends a selection, as in any
   editor. A button or folder reached by Tab takes Space as its own press; one clicked leaves Space
   to accept. The keys need the page to have the focus, which the app leaves in the chat when it opens
-  the page; till then the current bar says "Click the page to use the keys" in the keys' place. With lines selected, `a`, Space and the Accept and ↓
+  the page; till then the current bar says "Click the page to use the keys" in the keys' place (a key shows after its button's word as a key's cap). With lines selected, `a`, Space and the Accept and ↓
   buttons at the selection, beside Revise, take only the selected lines of the
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
@@ -635,6 +641,15 @@ only reads the record: the review itself is the page. Open review opens
 this session's review page in the desktop app's Browser pane through its MCP server (`Claude Browser`),
 in the tab it opened before while that tab stays open, and brings the pane to the front (`ccd_view`'s
 `show_pane`); from the terminal, in the default browser.
+
+The review that opens is the one that shows the session's work (`review.py --current`): the git review
+the session made last (`review.py --git`) if it holds the files in question, in its work tree and its
+scope, else the session's own. The files in question are the ones the turn edited, at a turn's end; from
+the row or the pane, the ones with changes pending. So a session that reviews through a scoped git review
+is led to that one, and to its own for what the scope leaves out. A git review nothing was done in for
+twelve hours is not one. While the session's own review has nothing pending and a git review it made is
+the one, the row above the prompt is that review's: its title, Review and ×. A turn that made a git
+review and edited nothing the recorder saw opens it as it ends.
 
 In the desktop app the review also opens by itself, the same way, as a turn ends that edited the work:
 a file of the work, not Claude's own, temporary or generated, that the session edited in the turn (its

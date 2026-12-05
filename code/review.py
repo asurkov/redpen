@@ -6,6 +6,10 @@ Usage: review.py [--session ID] [--port N]   start the server unless it runs; pr
        review.py --git [REPO] [--base REV]   make or refresh the git review of REPO's work tree (the
                                              current folder's) against REV (the branch's upstream,
                                              else HEAD); print its page's URL
+       review.py --current [PATH...]         print the URL of the review that shows the session's work now:
+                                             the git review it made last if that holds every PATH (with
+                                             none, if made after the session's last edit), else its own;
+                                             before it, a line of JSON, {review, isOwn, title}
        review.py --round [COMMIT]            print the URL of the page of the round COMMIT closed in the
                                              session's review, what it took of the session's changes,
                                              to read; with no COMMIT, list the closed rounds
@@ -2364,6 +2368,42 @@ def waited_reviews(session):
     return found
 
 
+def current_review(session, paths):
+    """The review that shows the session's work now, its record's name: the git review the session made
+    last (review.py --git), while that is the one the user reviews in, else the session's own. With the
+    files in question given (the ones a turn edited, or the session's with changes pending), the git
+    review if it holds them all: in its work tree and in its scope. With none, the git review if it was
+    made after the session's last recorded edit. A git review nothing was done in for active_seconds is
+    left out. None where the session has neither."""
+    try:
+        own = Review(session)
+    except Refusal:
+        own = None
+    made = []
+    for name in owned(session) if session else []:
+        try:
+            review = Review(name)
+        except Refusal:
+            continue
+        info = review.source.info()
+        updated = str(info.get('updated') or '')
+        marks = [review.record / 'git.json', review.folder / 'journal.json', review.folder / 'sent.jsonl']
+        last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
+        if review.source.kind == 'git' and time.time() - last < active_seconds:
+            made.append((updated, review))
+    if not made:
+        return own.session if own else None
+    updated, review = max(made, key=lambda found: found[0])
+    if paths:
+        top = review.top() or ''
+        scope, is_docs = review.scope()
+        holds = lambda path: path.startswith(top) and review.in_scope({'path': path, 'movedFrom': None}, scope, is_docs, top)
+        is_made = bool(top) and all(holds(os.path.realpath(path)) or holds(path) for path in paths)
+    else:
+        is_made = own is None or updated > str(own.source.info().get('updated') or '')
+    return review.session if is_made or own is None else own.session
+
+
 def wait(session):
     """Prints the comments nobody took that the pages of the session and of its git reviews sent, or
     else waits for the next ones, and ends: Claude keeps it running in the background while the user
@@ -3728,6 +3768,10 @@ def main():
     parser.add_argument('--scope', nargs='*', metavar='PATH',
                         help="scope the session's review to these paths, a patch of its work, or with --git the review "
                              "to these files and folders, and print its page; none: the whole again")
+    parser.add_argument('--current', nargs='*', metavar='PATH',
+                        help="the page of the review that shows the session's work now: the git review it made last "
+                             "if that holds every PATH (with none: if it was made after the session's last edit), "
+                             "else the session's own; a line of JSON says which, before the URL")
     parser.add_argument('--round', nargs='?', const='', metavar='COMMIT',
                         help="the page of the round of the session's review that COMMIT closed, what it took of the "
                              "session's changes, to read; with no COMMIT, lists the closed rounds")
@@ -3796,6 +3840,12 @@ def main():
             sys.exit(str(e))
     elif args.round:
         session = KINDS['round'].made(Review(args.session), named[0]['id'])
+    elif args.current is not None:
+        # Which review it is, for the mod's row and its opening: its name, whether the session's own, its title.
+        session = current_review(args.session, [os.path.abspath(path) for path in args.current]) or session
+        if session and (store / session / 'files').is_dir():
+            print(json.dumps({'review': session, 'isOwn': session == args.session,
+                              'title': info_of(store / session).get('title') or ''}))
     elif args.git:
         try:
             session = (KINDS['revisions'].revisions_review(args.git, args.base or 'HEAD', args.head, args.pr, args.session)

@@ -6,6 +6,7 @@ import type { On } from 'claude-code'
 const record = '/h/.redpen/code/s1'
 const file = '/w/src/a.txt'
 const page = 'http://127.0.0.1:7878/code/s/s1/'
+const madePage = 'http://127.0.0.1:7878/code/s/git-w-1-2/'
 
 const paneSite = {
   plugin: 'redpen',
@@ -67,6 +68,8 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
   const commitDrafts: string[] = []
   const commitRefusals: string[] = []
   const waiting = { count: 0 }
+  // The git review review.py --current names, once a test gives it a title.
+  const madeReview = { title: '' }
   const forked: string[] = []
   const replies: string[] = []
   const outlines: string[] = []
@@ -140,6 +143,10 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
       const refusal = refusals.shift()
       return refusal ? { value: { exitCode: 1, stdout: '', stderr: `${refusal}\n`, isStdoutTruncated: false, isStderrTruncated: false } } : done(0)
     }
+    // The review that shows the session's work: its own, unless a test has it made a git review.
+    if (e.argv[1] === '/h/.claude/skills/redpen/code/review.py' && e.argv.includes('--current') && madeReview.title) {
+      return done(0, `${JSON.stringify({ review: 'git-w-1-2', isOwn: false, title: madeReview.title })}\n${madePage}\n`)
+    }
     if (e.argv[1] === '/h/.claude/skills/redpen/code/review.py') return done(0, `${page}\n`)
     return done(0)
   })
@@ -173,7 +180,8 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
   const modCode = '/h/.claude/skills/redpen/code/mod/hooks/register.tsx'
   const modEdited = () => times.set(modCode, (times.get(modCode) ?? 1) + 1)
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
-    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs, modEdited }
+    markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs, modEdited,
+    madeReview }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -395,7 +403,7 @@ test('Open review opens the page in the Browser pane, in the same tab while it i
   await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...paneSite, surface: 'desktop' })
   await ui.press({ key: 'redpen' })
-  expect(ran).toContain('python3 /h/.claude/skills/redpen/code/review.py --session s1')
+  expect(ran).toContain(`python3 /h/.claude/skills/redpen/code/review.py --session s1 --current ${file}`)
   expect(calls.filter(call => !call.includes('tabs_context'))).toEqual([
     `Claude Browser preview_start {"url":"${page}"}`,
     'ccd_view show_pane {"pane":"preview"}',
@@ -638,6 +646,93 @@ test('a turn that ended with no window of the app on the session opens the revie
   await attach('desktop', 'desktop:fourth')
   await attach('desktop', 'desktop:fifth')
   expect([opens(), shows() - shown]).toEqual([1, 1])
+})
+
+test('the review that opens, and the row, follow the git review the session made', async ($, on) => {
+  const { marks, clock, forked, askLog, madeReview, ran } = session(on, [{ path: file, numstat: '2\t1' }, { path: '/w/same.txt', numstat: '' }])
+  const opened: string[] = []
+  on('mcp.connect', (_, e) => ({ value: { isConnected: true as const, server: e.server } }))
+  on('mcp.call', (_, e) => {
+    if (e.tool === 'preview_start') opened.push(String((e.args as { url?: string }).url))
+    return { value: { content: [{ type: 'text', text: '{"tabs":[],"tabId":"tab-1"}' }], isError: false } }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('tool.call', () => ({ result: { content: [] } }))
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  let turns = 0
+  const turn = async (edits: string[], during?: () => Promise<unknown>) => {
+    const turnId = `t${++turns}`
+    await $.turn.start({ text: '', turnId })
+    for (const key of edits) marks.set(`${record}/after/${key}`, turns + 1)
+    await during?.()
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer' })
+    await clock.settle()
+  }
+
+  // The session's own review, while it made no git review: asked of the files the turn edited.
+  await turn(['k0'])
+  expect(opened).toEqual([page])
+  expect(ran).toContain(`python3 /h/.claude/skills/redpen/code/review.py --session s1 --current ${file}`)
+  // It made one that holds them (review.py --current says so): that one opens, and the log says which.
+  madeReview.title = 'w: main against HEAD'
+  await turn(['k0'])
+  expect(opened).toEqual([page, madePage])
+  expect(askLog()).toContain('the review that shows it is the git review the session made: w: main against HEAD')
+  // The row's Review opens it too, asked of the files with changes pending.
+  const band = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  await band.press({ key: 'redpen' })
+  await band.unmount()
+  expect(opened.at(-1)).toBe(madePage)
+
+  // A turn that made a git review and edited nothing the recorder saw opens it, with no overview asked.
+  const asked = forked.length
+  await turn([], () => $.tool.call({ tool: 'Bash', command: 'python3 ~/.claude/skills/redpen/code/review.py --git . --base HEAD --scope a.txt' }))
+  expect([opened.length, forked.length - asked]).toEqual([4, 0])
+  expect(askLog()).toContain('a turn that made a git review ended; the session draws on: desktop')
+  // Another shell command opens nothing.
+  await turn([], () => $.tool.call({ tool: 'Bash', command: 'git status' }))
+  expect(opened.length).toBe(4)
+})
+
+test("with nothing pending in the session's own review, the row is the git review's it made", async ($, on) => {
+  const { clock, madeReview } = session(on, [{ path: '/w/same.txt', numstat: '' }])
+  const opened: string[] = []
+  on('mcp.connect', (_, e) => ({ value: { isConnected: true as const, server: e.server } }))
+  on('mcp.call', (_, e) => {
+    if (e.tool === 'preview_start') opened.push(String((e.args as { url?: string }).url))
+    return { value: { content: [{ type: 'text', text: '{"tabs":[],"tabId":"tab-1"}' }], isError: false } }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('tool.call', () => ({ result: { content: [] } }))
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  const row = async () => {
+    const band = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+    const title = (await band.find({ key: 'title' }))?.text
+    return { band, title }
+  }
+  // No row: nothing changed, no git review.
+  let shown = await row()
+  expect(shown.title).toBeUndefined()
+  await shown.band.unmount()
+  // The session makes a git review: its row, by its title; Review opens its page.
+  madeReview.title = 'w: main against HEAD'
+  await $.turn.start({ text: '', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'python3 /h/.claude/skills/redpen/code/review.py --git .' })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  expect(opened).toEqual([madePage])
+  shown = await row()
+  expect(shown.title).toBe('w: main against HEAD')
+  await shown.band.press({ key: 'redpen' })
+  expect(opened).toEqual([madePage, madePage])
+  // × closes it, till a turn makes a review again.
+  await shown.band.press({ key: 'close' })
+  await shown.band.unmount()
+  shown = await row()
+  expect(shown.title).toBeUndefined()
+  await shown.band.unmount()
 })
 
 test("a session says once that the mod's code changed since it loaded it", async ($, on) => {
