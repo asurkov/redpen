@@ -122,7 +122,8 @@ ticks it). A commit, the page's or one from a terminal, closes the review's roun
 session's changes leaves the page (History's "Committed in <sha>" line opens it again with Undo), the
 page shows only what no commit took yet, and Commit, with nothing left to take, is not offered. **Rounds**,
 by the title, lists the rounds the commits closed; each opens as a page to read, what that commit took,
-where a comment still reaches you (answer it as any other: your edit lands in the current round). The user
+where a comment still reaches you (answer it as any other: your edit lands in the current round);
+`review.py --round` lists them and `review.py --round COMMIT` prints one's URL. The user
 commits from the page,
 **Commit and push** by default or **Commit only**: never commit for them there.
 

@@ -131,13 +131,19 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the commit, and the session's next edit of it is the session's alone. A file committed as it is
   before the review kept HEAD (its text HEAD's, its baseline not) is taken so too, once, at the first
   look (`review/settled` marks it done); and a review of before rounds drops the files committed as
-  they read once, as one round (`review/rounded`). A file whose text is HEAD's while a change of it
+  they read once, as one round (`review/rounded`), which then becomes the rounds its commits would have
+  closed, once (`review/split`, `split_rounds()`): each "Committed in <sha>" line History had of before
+  is a round, of what that commit took, and the one round keeps what no such line tells of. A commit of
+  someone else's change to a file the session has no change in (its last edit left the text the round
+  began with, or one a commit took since, `review/taken/`) closes no round of it: the file follows
+  the commit, with nothing in History. A file whose text is HEAD's while a change of it
   still shows (a move, say) says **committed** in the list and the file bar, in place of new or gone,
   and **Commit** shows only while a file of a work tree has a change not committed as it reads
   (`hasToCommit`): a session committed from a terminal offers nothing.
 - **Rounds**, a button by the title once a commit closed one (in the doc page's ⋯ menu): the current
   round, what no commit took yet, and under it the closed ones, the newest first, each by its commit,
-  its subject and how many files it took. A closed round opens as a page of its own, read only
+  its subject and how many files it took; the ten newest, the rest behind "N older rounds…".
+  `review.py --round` lists them, and `review.py --round COMMIT` prints the URL of that round's page. A closed round opens as a page of its own, read only
   (`plugins/round.py`): the files the commit took, each with its whole change, from its text before to
   the committed one, in the code view and the rendered one; no tabs, no Accept, Reject or Commit, and
   the server refuses them. Revise and comments work there and reach the session, whose answer is an edit

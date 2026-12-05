@@ -40,6 +40,8 @@ const views = {
   },
 };
 const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
+// How many closed rounds the Rounds menu lists before "N older rounds…".
+const shownRounds = 10;
 // The two texts each action reads, whatever view it is asked from (review.py's actions): a rendered doc
 // accepts and unaccepts from one view, its ends not the tab's.
 const actionSides = { accept: ['base', 'disk'], reject: ['base', 'disk'], unaccept: ['orig', 'base'] };
@@ -980,8 +982,11 @@ function drawRounds() {
   made.classList.toggle('chosen', Boolean(state.round));
 }
 
-function roundItems() {
+function roundItems(areAllShown = false) {
   const files = count => `${count} file${count === 1 ? '' : 's'}`;
+  // The newest ones, and the one shown; the older ones wait behind a line of their own.
+  const shown = areAllShown ? state.rounds : state.rounds.filter((round, index) => index < shownRounds || round.id === state.round?.id);
+  const older = state.rounds.length - shown.length;
   return [
     {
       label: 'Current round',
@@ -990,13 +995,18 @@ function roundItems() {
       act: () => state.round && location.assign(`../${state.round.session}/`),
     },
     ...(state.rounds.length ? [null] : []),
-    ...state.rounds.map(round => ({
+    ...shown.map(round => ({
       label: `${round.commit} ${round.subject}`.trim(),
       note: `${files(round.files)}${round.threads ? ` · ${round.threads} thread${round.threads === 1 ? '' : 's'}` : ''}`,
       title: `What the commit ${round.commit} took of the session's changes, to read${round.threads ? ', with the threads open on its files' : ''}`,
       isChosen: state.round?.id === round.id,
       act: () => state.round?.id !== round.id && openRound(round.id),
     })),
+    ...(older ? [{
+      label: `${older} older round${older === 1 ? '' : 's'}…`,
+      title: 'List every round a commit closed',
+      act: () => setTimeout(() => toggleMenu(byId(state.isDocPage ? 'moreButton' : 'roundButton'), roundItems(true).filter(item => item || !state.isDocPage))),
+    }] : []),
   ];
 }
 

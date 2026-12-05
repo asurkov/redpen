@@ -406,6 +406,80 @@ class Commits(unittest.TestCase):
         self.assertEqual((listed(rv)['a.py']['all'], counts(listed(rv)['b.py'])), (None, (1, 1)))
         self.assertIsNone(rv.checkpoint())
 
+    def test_a_review_of_before_rounds_gets_a_round_by_commit(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n', 'c.py': 'c1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        for mark in ('rounded', 'split'):
+            (rv.folder / mark).unlink()
+        keys = lambda: {name: file['key'] for name, file in listed(rv).items()}
+        on_a = rv.comment({'key': keys()['a.py'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'a2', 'text': 'Why a2?'})
+
+        def committed(message, texts):
+            """A commit as a review of before rounds took it: what it committed accepted, as one line."""
+            git(top, 'commit', '-qam', message)
+            head = git(top, 'rev-parse', 'HEAD').strip()
+            group = f'commit-{len(rv.journal()) + 1:x}'
+            for name, (was, now_text) in texts.items():
+                rv.applied(keys()[name], rv.file(keys()[name]), 'accept', None, was, now_text, group,
+                           {'commit': head[:10], 'files': len(texts)})
+            (rv.folder / 'heads.json').write_text(json.dumps({str(top): head}))
+            return head[:10]
+
+        first = committed('First', {'a.py': (b'a1\n', b'a2\n')})
+        self.edit(top, who, 'a.py', 'a3\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        second = committed('Second', {'a.py': (b'a2\n', b'a3\n'), 'b.py': (b'b1\n', b'b2\n')})
+        self.edit(top, who, 'c.py', 'c2\n')
+        self.assertEqual(counts(listed(rv)['a.py'], 'accepted'), (1, 1))
+        rv.checkpoint()
+        # The files committed as they read left as one round, which became the two its commits would have closed.
+        rounds = rv.listing()['rounds']
+        self.assertEqual([(found['commit'], found['subject'], found['files'], found['threads']) for found in rounds],
+                         [(second, 'Second', 2, 0), (first, 'First', 1, 1)])
+        self.assertEqual(([listed(rv)[name]['all'] for name in ('a.py', 'b.py')], counts(listed(rv)['c.py'])), ([None, None], (1, 1)))
+        kind = review.KINDS['round']
+        texts = lambda closed, name: tuple(text['sha'] for side, text in closed.opened(listed(closed)[name]['key'])['texts'].items() if side != 'base')
+        older, newer = (review.Review(kind.made(rv, found['id'])) for found in reversed(rounds))
+        self.assertEqual((sorted(listed(older)), texts(older, 'a.py')), (['a.py'], (review.sha(b'a1\n'), review.sha(b'a2\n'))))
+        self.assertEqual((sorted(listed(newer)), texts(newer, 'a.py'), texts(newer, 'b.py')),
+                         (['a.py', 'b.py'], (review.sha(b'a2\n'), review.sha(b'a3\n')), (review.sha(b'b1\n'), review.sha(b'b2\n'))))
+        # The thread begun before the first commit is that round's; once, and the journal of before is kept.
+        self.assertEqual([thread['id'] for thread in older.listing()['threads']], [on_a['id']])
+        self.assertEqual([shown['commit'] for shown in kind.history(rv)], [second, first])
+        self.assertTrue((rv.folder / 'journal-before-split.json').exists())
+        journal = rv.journal()
+        rv.checkpoint()
+        self.assertEqual(rv.journal(), journal)
+        # The newest round undone, its files are back with what its commit took alone.
+        rv.flip(next(shown['id'] for shown in kind.history(rv) if shown.get('round') == rounds[0]['id']))
+        self.assertEqual(texts(rv, 'a.py'), (review.sha(b'a2\n'), review.sha(b'a3\n')))
+
+    def test_a_commit_of_someone_elses_change_to_a_file_i_have_no_change_in_closes_no_round(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'commit', '-qm', 'a2', 'a.py')
+        rv.checkpoint()
+        # Theirs, committed: a.py follows the commit, and no round is of it, nor a line in History.
+        write(top, {'a.py': 'a3, theirs\n'})
+        git(top, 'commit', '-qm', 'theirs', 'a.py')
+        self.assertIsNone(rv.checkpoint())
+        self.assertEqual(([found['subject'] for found in rv.listing()['rounds']], listed(rv)['a.py']['all']), (['a2'], None))
+        self.assertEqual(len(review.KINDS['round'].history(rv)), 1)
+        # My next edit of it is all of its change, measured from theirs, and mine alone.
+        self.edit(top, who, 'a.py', 'a4\n')
+        file = listed(rv)['a.py']
+        self.assertEqual((counts(file), counts(file, 'all'), file['isEditedElsewhere']), ((1, 1), (1, 1), False))
+        self.assertEqual(rv.opened(file['key'])['texts']['orig']['sha'], review.sha(b'a3, theirs\n'))
+        # Theirs with mine pending in the file is a round all the same: the commit took the file as it read.
+        write(top, {'b.py': 'b2\ntheirs\n'})
+        git(top, 'commit', '-qm', 'b2 and theirs', 'b.py')
+        self.assertEqual(rv.checkpoint()['files'], 1)
+
     def test_the_agents_own_files_all_accepted_leave_with_the_round(self):
         top, who = repo({'a.py': 'a1\n'}), scratch.session()
         own = review.home / '.claude' / f'notes-{who}'

@@ -6,6 +6,9 @@ Usage: review.py [--session ID] [--port N]   start the server unless it runs; pr
        review.py --git [REPO] [--base REV]   make or refresh the git review of REPO's work tree (the
                                              current folder's) against REV (the branch's upstream,
                                              else HEAD); print its page's URL
+       review.py --round [COMMIT]            print the URL of the page of the round COMMIT closed in the
+                                             session's review, what it took of the session's changes,
+                                             to read; with no COMMIT, list the closed rounds
        review.py --wait [--session ID]       print the comments nobody took that the pages of the
                                              session and of its git reviews sent, or else wait for
                                              the next ones; Claude keeps it running in the background
@@ -58,6 +61,8 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
                     taken out of the review so, as one round
   rounds/<id>/      what went with a closed round beside its journal entries: outline.json, the
                     overview as it read then, cut to the round's files
+  split             there once that one round was made the rounds its commits would have closed (the
+                    session kind's split_rounds()); journal-before-split.json, the journal as it was
 
 A session's review is of a round: the session's changes no commit took yet. A commit closes it (the
 session kind's checkpoint()): each file it touched gets the committed text as its baseline and as its
@@ -1119,6 +1124,10 @@ class Review:
             flips.append((member, file, there))
         for member, file, there in flips:
             self.write(member['key'], file, member['target'], there)
+            # A round opened again or closed anew: what said nothing of the session's is left in the file
+            # (review/taken/, the session kind's) holds no more.
+            if member['target'] == 'orig':
+                (self.folder / 'taken' / member['key']).unlink(missing_ok=True)
             # The executable bit it moved goes back too, where there is a file to have it.
             if member.get('executable') and (member['target'] != 'disk' or there is not None):
                 self.set_mode(member['key'], member['target'], member['executable'][0 if not member['isUndone'] else 1])
@@ -3719,6 +3728,9 @@ def main():
     parser.add_argument('--scope', nargs='*', metavar='PATH',
                         help="scope the session's review to these paths, a patch of its work, or with --git the review "
                              "to these files and folders, and print its page; none: the whole again")
+    parser.add_argument('--round', nargs='?', const='', metavar='COMMIT',
+                        help="the page of the round of the session's review that COMMIT closed, what it took of the "
+                             "session's changes, to read; with no COMMIT, lists the closed rounds")
     parser.add_argument('--git', nargs='?', const='.', metavar='REPO')
     parser.add_argument('--base', metavar='REV', help="default: the branch's upstream, else HEAD")
     parser.add_argument('--head', metavar='REV',
@@ -3755,6 +3767,19 @@ def main():
         return Review(args.session).drop_ask()
     if args.ask_commit or args.commit_message or args.commit_message_failed is not None:
         return commit_draft(args.session, args.commit_message, args.commit_message_failed)
+    if args.round is not None:
+        # The round a commit closed, named by the commit, as much of it as tells it from the others.
+        try:
+            rounds = KINDS['round'].closed(Review(args.session))
+        except Refusal as e:
+            sys.exit(str(e))
+        if not args.round:
+            return print('\n'.join(f"{each['commit']}  {each['files']} file{'s' if each['files'] != 1 else ''}  {each['subject']}"
+                                   for each in rounds) or "No commit closed a round of the session's review yet.")
+        named = [each for each in rounds if each['commit'].startswith(args.round) or args.round.startswith(each['commit'])]
+        if len(named) != 1:
+            sys.exit(f"--round {args.round}: {'no round of that commit' if not named else 'more than one round'}; "
+                     'review.py --round lists them.')
     if args.docs and not args.git:
         sys.exit('--docs goes with --git: a session\'s review is scoped to the files of a patch (--scope).')
     if args.scope is not None and not args.git:
@@ -3769,6 +3794,8 @@ def main():
             session = KINDS['gdocs'].gdocs_review(args.gdocs, args.publish, args.refresh, args.session)
         except Refusal as e:
             sys.exit(str(e))
+    elif args.round:
+        session = KINDS['round'].made(Review(args.session), named[0]['id'])
     elif args.git:
         try:
             session = (KINDS['revisions'].revisions_review(args.git, args.base or 'HEAD', args.head, args.pr, args.session)

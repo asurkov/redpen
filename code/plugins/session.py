@@ -170,7 +170,9 @@ class Source:
         too (review/rounded), the files committed as they read before a commit closed a round are taken out
         of the review as one. With a round go the agents' own files all accepted (others_settled()), which
         no commit takes. A file committed as it reads is no more edited elsewhere: whatever changed it is
-        in the commit. The overview goes with the round (outline_with_round()). Where HEAD moved off its
+        in the commit. A commit of someone else's change to a file the session has no change in closes no
+        round of it: the file follows the commit, with nothing in History. The overview goes with the round
+        (outline_with_round()). Where HEAD moved off its
         commits (an amend, a rebase, a reset), the rounds follow them (follow_rewrite()): a round of a commit
         made anew is that commit's, and takes what an amend changed; what moved the files otherwise is one
         History entry and no round (isMoved). Returns the newest entry, or None."""
@@ -217,8 +219,18 @@ class Source:
                 file = review.file(key)
                 places = review.places(key, file)
                 base, orig = redpen.read_bytes(places['base']), redpen.read_bytes(places['orig'])
-                if base != text or orig != text:
-                    todo.append((key, file, base, orig, text))
+                if base == text and orig == text:
+                    continue
+                left = self.left(key)
+                if is_forward and base == orig and left and (
+                        left == redpen.sha(orig) or left == (redpen.read_bytes(review.folder / 'taken' / key) or b'').decode()):
+                    # Nothing of the session's is in the file: its last edit left the text the round began
+                    # with, or one a commit took since (review/taken/). The commit took someone else's
+                    # change, which the file follows, in no round.
+                    for target in ('base', 'orig'):
+                        review.write(key, file, target, text)
+                    continue
+                todo.append((key, file, base, orig, text))
             if not todo:
                 continue
             # HEAD moved off where it was: the round of this commit, where follow_rewrite() found it one (an
@@ -241,9 +253,15 @@ class Source:
                     else:
                         review.closed(key, text, group, marks)
             whole = {key for key, file, base, orig, text in todo if redpen.read_bytes(pathlib.Path(file['path'])) == text}
+            for key in set() if is_forward else {key for key, *_ in todo}:
+                # HEAD moved back: what a commit took of the file is the session's to commit again.
+                (review.folder / 'taken' / key).unlink(missing_ok=True)
             if is_forward:
                 for key in whole:
                     (review.record / 'outside' / key).unlink(missing_ok=True)
+                    # Nothing of the session's is left in it, till its next edit (take_others_changes() too).
+                    if self.left(key):
+                        redpen.write_atomic(review.folder / 'taken' / key, self.left(key).encode())
                 self.outline_with_round(group, {key for key, *_ in todo}, whole)
             entries = self.counted(group)
             newest = redpen.shown_entry(entries[0], entries) if entries else newest
@@ -252,7 +270,73 @@ class Source:
         for mark, is_new in ((settled_mark, is_settling), (rounded_mark, is_rounding)):
             if is_new:
                 redpen.write_atomic(mark, b'')
+        # Once: the one round a review of before rounds dropped its committed files as, by its commits.
+        if not (review.folder / 'split').exists():
+            self.split_rounds()
+            redpen.write_atomic(review.folder / 'split', b'')
         return newest
+
+    def split_rounds(self):
+        """Makes the one round a review of before rounds dropped its committed files as (review/rounded) the
+        rounds its commits would have closed, once (review/split). Before rounds, a commit that took
+        something not accepted yet left a line in the journal, "Committed in <sha>", with each file's text
+        as committed. Each such line becomes a round: of each of its files, from the text before (the
+        session's, or the line's before it) to the one it committed; and the round that held the file keeps
+        what its own commit took after the last of them, or lets the file go where that is nothing. A commit
+        that left no line (all it took was accepted already) stays part of that round. The journal as it
+        was is kept beside it (journal-before-split.json)."""
+        review = self.review
+        journal = review.journal()
+        found = redpen.KINDS['round'].rounds(review)
+        ids = {each['id'] for each in found}
+        # The commits' lines of before rounds, by file, the oldest first.
+        lines = {}
+        for entry in journal:
+            if entry.get('commit') and entry.get('group') and entry['group'] not in ids and entry.get('target') == 'base' \
+                    and not entry['isUndone'] and not entry.get('isGone') and not entry.get('isMoved'):
+                lines.setdefault(entry['key'], []).append(entry)
+        # merged: a line of the round's own commit is that round's, not one beside it.
+        made, gone, changed, merged = [], [], set(), {}
+        for each in found:
+            for entry in [entry for entry in journal if entry.get('group') == each['id'] and entry['target'] == 'orig']:
+                # The texts by their names among the blobs, their hashes.
+                text = entry['before']
+                for line in [line for line in lines.get(entry['key'], []) if line['time'] < entry['time']]:
+                    lines[entry['key']].remove(line)
+                    if line['commit'] == each['commit']:
+                        merged[line['group']] = each['id']
+                        changed.add(each['id'])
+                        continue
+                    if line['after'] == text:
+                        continue
+                    made.append({'id': f'{time.time_ns():x}', 'time': line['time'], 'action': 'accept', 'key': entry['key'],
+                                 'path': entry['path'], 'change': None, 'target': 'orig', 'before': text, 'after': line['after'],
+                                 'isUndone': False, 'group': line['group'], 'commit': line['commit'], 'files': 0})
+                    text = line['after']
+                    changed.update((line['group'], each['id']))
+                if text == entry['after']:
+                    gone.append(entry)
+                else:
+                    entry['before'] = text
+        if not changed:
+            return
+        redpen.write_atomic(review.folder / 'journal-before-split.json', json.dumps(review.journal(), indent=1).encode())
+        journal = [entry for entry in journal if not any(entry is other for other in gone)] + made
+        for entry in journal:
+            if entry.get('group') in merged:
+                entry['group'] = merged[entry['group']]
+        journal.sort(key=lambda entry: str(entry.get('time')))
+        redpen.write_atomic(review.folder / 'journal.json', json.dumps(journal, indent=1).encode())
+        for group in changed:
+            self.counted(group)
+
+    def left(self, key):
+        """The hash of the text the session's last edit left the file with, as the recorder keeps it; None
+        where it kept none."""
+        try:
+            return (self.review.record / 'after' / key).read_text()
+        except OSError:
+            return None
 
     def counted(self, group):
         """The group's entries, each saying how many files the group is of, as History's line does."""
