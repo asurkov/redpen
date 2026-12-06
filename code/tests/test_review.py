@@ -589,6 +589,22 @@ class Commits(unittest.TestCase):
         self.assertEqual(rv.opened(files['a.py']['key'])['texts']['base']['sha'], review.sha(b'a3 again\n'))
         self.assertFalse(files['a.py']['isEditedElsewhere'])
 
+    def test_what_my_running_command_writes_is_not_taken_as_someone_elses(self):
+        top, mine = repo({'a.py': 'a1\n'}), scratch.session()
+        self.edit(top, mine, 'a.py', 'a2\n')
+        rv = review.Review(mine)
+        rv.accept_all()
+        # A shell command of mine rewrites the file; the page looks while it still runs, before the recorder
+        # has said the change is mine.
+        looked = []
+        scratch.shell(mine, top, "python3 - <<'EOF'\nopen('a.py', 'w').write('a3\\n')\nEOF\n", 'c1',
+                      between=lambda: looked.append((rv.take_others_changes(), counts(listed(rv)['a.py']))))
+        self.assertEqual(looked, [(None, (1, 1))])
+        # The command ended: the change is mine, pending, and not said edited elsewhere.
+        rv.take_others_changes()
+        file = listed(rv)['a.py']
+        self.assertEqual((counts(file), file['isEditedElsewhere']), ((1, 1), False))
+
     def test_a_file_all_accepted_takes_others_changes_each_time_and_writes_nothing_between(self):
         top, mine, theirs = repo({'a.py': 'a1\n'}), scratch.session(), scratch.session()
         self.edit(top, mine, 'a.py', 'a2\n')

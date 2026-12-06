@@ -53,8 +53,8 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 
 The page shows what the session's Edit and Write calls changed, and what its shell commands changed
 in a git work tree (a `sed -i`, a script, an `rm` or `mv`), but not outside one: of a shell command,
-only the files it names, by name anywhere in it (in a script on its input too), by a glob, or, for an
-`rm` or `mv`, by a folder of theirs. A hook cannot tell who wrote a file, so a change the command does
+only the files it names, by name anywhere in it (in a script on its input too, whatever other paths its
+words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs. A hook cannot tell who wrote a file, so a change the command does
 not name (a formatter's on `.`, a background job's, another session's, an editor's) is left out rather
 than guessed; a [git review](#a-git-review) shows a work tree's every change.
 
@@ -462,6 +462,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   session edits it again: the page takes the file's text as its baseline (it shows under Unchanged,
   edited elsewhere, the text it took at marked in the record's `review/taken/`), the row above the
   prompt does not count it, and the session's next edit of it is all of its diff, not edited elsewhere.
+  Nothing is taken so while a shell command of the session's runs: what it writes is the session's, and
+  the recorder says so only as the command ends.
 - A link into the page, `<page URL>#<path>:<line>`, opens it at that file and line (see SKILL.md).
 
 ### A git review

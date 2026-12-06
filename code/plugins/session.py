@@ -140,8 +140,12 @@ class Source:
         edit left (after/) is its baseline (all accepted), HEAD's (committed), or the one it was when
         others' changes were taken before (review/taken/), the session not having edited it since. A change
         since is someone else's (another session's, the user's), each time: the file's text now becomes its
-        baseline. Not in History, as nothing of the session's is to undo; it says edited elsewhere."""
+        baseline. Not in History, as nothing of the session's is to undo; it says edited elsewhere. Not while
+        a shell command of the session's runs (is_command_running()): what it writes is the session's, which
+        the recorder says only as the command ends."""
         review = self.review
+        if self.is_command_running():
+            return
         heads = {}
         for key, file, places, signatures in review.rows():
             try:
@@ -156,6 +160,16 @@ class Source:
             if base == after or (redpen.read_bytes(taken) or b'').decode() == after or review.head_hash(file, heads) == after:
                 review.write(key, file, 'base', review.read(file, 'disk', places['disk']))
                 redpen.write_atomic(taken, after.encode())
+
+    def is_command_running(self):
+        """Whether a shell command of the session's runs now, by the mark the recorder keeps of one from its
+        start to its end (pending/shell-*.json); a mark older than the recorder's stale_hours is of a command
+        cut short."""
+        stale = redpen.recorder().stale_hours * 3600
+        for staged in (self.review.record / 'pending').glob('shell-*.json'):
+            if time.time() - ((redpen.read_json(staged) or {}).get('time') or 0) < stale:
+                return True
+        return False
 
     def checkpoint(self):
         """Of a session's review, a commit closes a round: what it took of the session's changes leaves the

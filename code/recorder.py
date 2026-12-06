@@ -310,6 +310,11 @@ def stage_shell(session, data, name):
             # In a large tree git's status takes seconds: it is asked of the paths the command names
             # in the tree alone, and of a tree it names none in, not at all, unless it names no path.
             paths = [path for path, owner in owners.items() if owner == top]
+            # And of the files a script on its input names (a heredoc's), which its words do not: a file it
+            # edits there is the command's as much as one it names as a word.
+            if paths:
+                paths += [path for path in dict.fromkeys(os.path.realpath(found) for found in mentioned_paths(command, cwd))
+                          if path not in paths and tree_of(path) == top]
             if not is_moving and time.time() - slow.get(top, 0) < slow_hours * 3600:
                 # One whose whole status took long: asked only of the files the command's text names,
                 # in a script on its input too; of none, not at all.

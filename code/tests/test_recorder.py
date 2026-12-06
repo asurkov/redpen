@@ -57,6 +57,18 @@ class ShellCommands(unittest.TestCase):
         shell(who, top, "sed -i.bak 's/b1/B1/' b.py && rm b.py.bak", 'two')
         self.assertEqual(recorded(who), {'a.py': (False, 'a1\n', False), 'b.py': (False, 'b1\n', False)})
 
+    def test_a_file_a_script_on_the_commands_input_edits_is_its_though_its_words_name_others(self):
+        top, who = repo({'src/a.py': 'a\n', 'lib/b.py': 'b\n'}), session()
+        # The command's words name src alone; the heredoc's script edits a file elsewhere in the tree.
+        shell(who, top, "python3 - <<'EOF'\nopen('lib/b.py', 'w').write('B\\n')\nEOF\ngrep -c a src/*.py src/a.py")
+        self.assertEqual(recorded(who), {'b.py': (False, 'b\n', False)})
+        # Edited so again, the text its edit left is the session's: no one else's change.
+        left = lambda: (scratch.home / '.redpen/code' / who / 'after' / scratch.recorder.key(str(top / 'lib/b.py'))).read_text()
+        before = left()
+        shell(who, top, "python3 - <<'EOF'\nopen('lib/b.py', 'w').write('BB\\n')\nEOF\ngrep -c a src/*.py src/a.py", 'second')
+        self.assertNotEqual(left(), before)
+        self.assertEqual(left(), scratch.recorder.sha(b'BB\n'))
+
     def test_a_file_changed_before_the_command_is_marked(self):
         top, who = repo({'a.py': 'a1\n'}), session()
         write(top, {'a.py': 'a1\nsomeone else\n'})
