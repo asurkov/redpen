@@ -1600,6 +1600,13 @@ class Revisions(unittest.TestCase):
         self.rv.uncomment(comment['id'])
         self.assertEqual(self.rv.listing()['threads'], [])
 
+    def test_a_file_the_pr_has_no_change_in_takes_no_comment_as_github_takes_none_there(self):
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.comment({'plain': str(self.top / 'long.md'), 'start': 2, 'end': 2, 'quote': 'l2', 'text': 'Why so long?'})
+        self.assertEqual(refused.exception.status, 409)
+        listing = self.rv.listing()
+        self.assertEqual((listing['threads'], listing['toPush']), ([], 0))
+
     def stand_in(self, answers):
         """GitHub's API as a test's stand-in: each call's answer by its method and the URL's path, the calls
         kept in self.calls; nothing reaches GitHub."""
