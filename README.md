@@ -432,7 +432,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   row (`www` in `tests/www/unit`), or on "N more" widens it to everything in it, its folders folded; a
   click on the name of a widened one narrows it again; the arrow and the rest of the row fold it.
   **Unchanged**, in the header, starts each folder holding a changed file widened; the browser keeps
-  the choice. An unchanged file is greyed and opens as it is, with nothing to accept or comment on;
+  the choice. An unchanged file is greyed and opens as it is, with nothing to accept; it has **Revise** in its
+  bar and at a selection (`r`), as a changed file has, and the comment reaches the session with its
+  path and lines, said to be of a file the review has no change in. Its thread stands at its lines
+  there, `t` steps to it, and it stays with the file once the file has a change. A PR's review, whose
+  comments go to GitHub, has none on such a file;
   `n` and `p` still step through the changed files. The open folders follow the disk within two
   seconds.
 - Files under `~/.claude` and temporary folders are listed apart, under "other", but for those in a

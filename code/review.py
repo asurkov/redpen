@@ -1289,7 +1289,15 @@ class Review:
             return self.kept_comment(self.item_comment(body, text.strip()[:4000]), body)
         if body.get('folder') is not None:
             return self.kept_comment(self.folder_comment(body, text.strip()[:4000]), body)
-        file = self.file(body.get('key'))
+        # On a file the review has no change in, shown as it is (plain: its path): on its text on disk,
+        # under the key a change of it would have, so the thread stays with the file once it has one.
+        plain = body.get('plain')
+        if plain is not None:
+            if self.source.delivery():
+                raise Refusal(409, "This review's comments go to GitHub, which takes them on the changed files alone.")
+            file, file_key = unchanged_text(self.top(), plain), key(plain)
+        else:
+            file, file_key = self.file(body.get('key')), body['key']
         try:
             start, end = int(body.get('start')), int(body.get('end'))
         except (TypeError, ValueError):
@@ -1297,9 +1305,9 @@ class Review:
         comment = {
             'id': f'{time.time_ns():x}',
             'time': now(),
-            'key': body['key'],
+            'key': file_key,
             'path': file['path'],
-            'side': body['side'] if body.get('side') in sides else 'disk',
+            'side': body['side'] if plain is None and body.get('side') in sides else 'disk',
             'start': start,
             'end': end,
             'quote': str(body.get('quote') or '')[:4000],
@@ -1320,6 +1328,8 @@ class Review:
         # A comment on the whole file, its lines all of the text it was made on.
         if body.get('isFile') is True:
             comment['isFile'] = True
+        if plain is not None:
+            comment['isUnchanged'] = True
         return self.kept_comment(comment, body)
 
     def item_comment(self, body, text):
@@ -2199,6 +2209,8 @@ def described(comments, review):
         side = sides.get(comment.get('side'), '')
         if git and comment.get('side') == 'orig':
             side = ' (of the file as it was at the base commit)'
+        if comment.get('isUnchanged'):
+            side = ' (a file the review has no change in)'
         out += ['', f"{comment['path']}, {lines}{side} (comment {comment.get('id')}{reply}):"]
         if comment.get('quote'):
             out.append(fenced(comment['quote']))

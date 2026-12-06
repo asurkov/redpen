@@ -48,10 +48,8 @@ export function createCodeView(diffView, shell) {
           shell.toggleAllDiff();
         }
       } else if (key === 'r') {
-        if (state.plain) {
-          toast('Comments go on the changed files.');
-        } else if (!state.isText || !diffView.startComment()) {
-          toast('Select text, or step to a change, then press r.');
+        if (!state.isText || !diffView.startComment()) {
+          toast(state.plain ? 'Select text, then press r.' : 'Select text, or step to a change, then press r.');
         }
       }
     },

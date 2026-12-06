@@ -2097,6 +2097,28 @@ class Rendered(unittest.TestCase):
         taken = review.spliced(accepted.encode(), again.encode(), added['spans'], False).decode()
         self.assertEqual(taken, accepted + '\nKeep the old one a day.\n')
 
+    def test_a_file_the_review_has_no_change_in_takes_a_comment_which_stays_with_it_once_it_has_one(self):
+        write(self.top, {'docs/b.md': '# Other\n\nUntouched.\n'})
+        git(self.top, 'add', 'docs/b.md')
+        git(self.top, 'commit', '-qm', 'other')
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n'})
+        rv = reviewed(self.top)
+        path = str(self.top / 'docs/b.md')
+        self.assertNotIn('docs/b.md', listed(rv))
+        said = rv.comment({'plain': path, 'side': 'base', 'start': 3, 'end': 3, 'quote': 'Untouched.', 'text': 'Why untouched?'})
+        # On its text on disk, under the key a change of it would have; told as a file with no change.
+        self.assertEqual((said['key'], said['path'], said['side'], said['isUnchanged']), (review.key(path), path, 'disk', True))
+        thread = next(thread for thread in rv.threads() if thread['id'] == said['id'])
+        self.assertEqual((thread['path'], thread['start'], thread['quote']), (path, 3, 'Untouched.'))
+        self.assertIn(f"{path}, line 3 (a file the review has no change in) (comment {said['id']}):", review.described([said], rv))
+        # A path the tree has not, or one outside it, takes none.
+        for bad in (str(self.top / 'docs/none.md'), '/etc/hosts'):
+            with self.assertRaises(review.Refusal):
+                rv.comment({'plain': bad, 'start': 1, 'end': 1, 'text': 'No.'})
+        # Once the file has a change the thread is its file's: the same key.
+        write(self.top, {'docs/b.md': '# Other\n\nTouched.\n'})
+        self.assertEqual(listed(reviewed(self.top))['docs/b.md']['key'], said['key'])
+
     def test_the_page_is_told_each_change_s_state_of_the_doc_before_against_the_file_now_alone(self):
         write(self.top, {'docs/a.md': '# Notes\n\nAlpha beta delta.\n\nA new paragraph.\n'})
         rv = reviewed(self.top)

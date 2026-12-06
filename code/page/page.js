@@ -704,9 +704,9 @@ async function openPlain(path, place) {
     return place === 'kept' ? show(listed()[0]?.key || null) : toast(error.message);
   }
   if (place === 'kept' && opened.sha === state.plainSha) {
+    diffView.mark(plainThreads(path));
     return drawList();
   }
-  const view = views[state.view];
   state.key = null;
   state.opened = null;
   state.signature = null;
@@ -722,6 +722,13 @@ async function openPlain(path, place) {
   byId('fileCounts').replaceChildren(span('state', 'unchanged'));
   byId('fileActions').replaceChildren();
   byId('copyButton').hidden = true;
+  // Nothing of it to accept; it can be asked about and revised, as a changed file can, where the review's
+  // comments reach the agent (a PR's go to GitHub, on its changed files alone).
+  const canComment = opened.text !== null && state.delivery !== 'github';
+  if (canComment) {
+    button(byId('fileActions'), 'Revise', () => diffView.openBox(diffView.fileTarget()))
+      .title = `Revise the whole file with ${state.agent}: what to change in it, or what to ask about it`;
+  }
   byId('work').classList.toggle('bare', !state.isText);
   // Its text in the code view alone, which offers no other.
   hideViewsBut(state.isText ? codeView : null);
@@ -734,12 +741,18 @@ async function openPlain(path, place) {
       right: opened.text,
       changeActions: [],
       canSplice: false,
-      sides: { left: view.left, right: view.right },
-      threads: [],
+      // Its one text is the file's on disk, whatever the tab.
+      sides: { left: 'disk', right: 'disk' },
+      threads: plainThreads(path),
       place,
-      canComment: false,
+      canComment,
     });
   }
+}
+
+// The threads on a file the review has no change in, shown as it is: those on its path.
+function plainThreads(path) {
+  return state.threads.filter(thread => thread.path === path && thread.item == null && thread.folder == null);
 }
 
 // Says once that the review was carried over to another base commit, to a page open then or
@@ -1381,7 +1394,9 @@ async function showThread(thread) {
     return row() ? row().scrollIntoView({ block: 'nearest' }) : toast('The list no longer shows the folder of that thread.');
   }
   if (!file) {
-    return toast('The page no longer lists the file of that thread.');
+    // On a file the review has no change in: the file as it is, at the thread's lines.
+    return thread.path ? openPlain(thread.path, thread.isFile ? undefined : thread.start)
+      : toast('The page no longer lists the file of that thread.');
   }
   const shownView = state.view;
   const isShown = side => side === views[state.view].right && file[state.view];
@@ -1476,7 +1491,7 @@ function takeKey(event) {
     if (state.shown?.takeKey) {
       state.shown.takeKey(key, event);
     } else if (key === 'r') {
-      toast(state.plain ? 'Comments go on the changed files.' : 'Select text, or step to a change, then press r.');
+      toast(state.plain ? 'Its text is not shown: there is nothing to select.' : 'Select text, or step to a change, then press r.');
     }
   } else {
     return;
@@ -2694,7 +2709,7 @@ function drawWaiting() {
 function comment(target) {
   return queued(async () => {
     try {
-      await asked('/comment', { key: state.key, ...target });
+      await asked('/comment', state.plain ? { plain: state.plain, ...target } : { key: state.key, ...target });
     } catch (error) {
       toast(error.message);
     }
