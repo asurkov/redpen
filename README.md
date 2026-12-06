@@ -54,7 +54,9 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 The page shows what the session's Edit and Write calls changed, and what its shell commands changed
 in a git work tree (a `sed -i`, a script, an `rm` or `mv`), but not outside one: of a shell command,
 only the files it names, by name anywhere in it (in a script on its input too, whatever other paths its
-words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs. A command that makes more than a thousand new files made a tree, not
+words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs; and a new file with the name of a file it
+names and took away, which is that file moved (a script given `t-*.js` that moves each into a folder its
+words do not name), shown as a move. A command that makes more than a thousand new files made a tree, not
 edits (a `node_modules` set aside under a name git does not ignore, an archive unpacked): none of them is
 recorded. A hook cannot tell who wrote a file, so a change the command does
 not name (a formatter's on `.`, a background job's, another session's, an editor's) is left out rather
@@ -798,7 +800,10 @@ files', and those the paths it names are in, a submodule's included) is recorded
 changed or deleted, with its last committed text as its baseline, and a file it made, as new; git's
 status before and after the command tells them, of the places the command names (the whole tree when
 it names none; an `mv`'s destination too, not there yet, so a folder moved is its files gone and made,
-which the page pairs as moves), each changed file by its signature. A command made of reading ones
+which the page pairs as moves; of a glob, the folders of the files it matches, as of a file named), each
+changed file by its signature. A new file with the name of a file the command names and took away is that
+file moved, and recorded, though the command's words do not name where it went (a script it runs moved
+it); another new file such a script makes, which they do not name either, is not. A command made of reading ones
 alone (`ls`, `cat`, `grep`, `git log`, `sed` without `-i`, …) writing no output into a file is not
 watched; one is about 35 ms in all, 65 with git asked in a tree like camperaid's. A file changed
 already before the command (its last committed text then is no exact baseline), or one a command

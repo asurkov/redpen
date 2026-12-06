@@ -106,6 +106,35 @@ class ShellCommands(unittest.TestCase):
         self.assertEqual(recorded(who), {'a.py': (False, 'a\n', False), 'c.py': (True, None, False),
                                          'b.py': (False, 'b\n', False), 'd.py': (True, None, False)})
 
+    def test_a_script_given_a_glob_moves_files_the_command_names_only_where_they_were(self):
+        # The command's words name the files by a glob, where they are; the script moves each into a folder
+        # it makes, and edits one there. Its own new file there, which the command does not name, is not
+        # recorded.
+        top, who = repo({'tests/t-weather.js': "import './helper.js';\n", 'tests/t-weather-browser.js': 'b\n',
+                         'tests/other.js': 'o\n', 'move.sh': 'sub=$1; shift\nfor f in "$@"; do\n'
+                         '  d=$(dirname "$f")/$sub; mkdir -p "$d"; echo x > "$d/made.js"; mv "$f" "$d/"\n'
+                         '  case "$f" in *-browser.js) ;; *) sed -i.bak "s#\\./#../#" "$d/$(basename "$f")"; '
+                         'rm "$d"/*.bak;; esac\ndone\n'}), session()
+        shell(who, top, 'S=move.sh\nsh $S weather tests/t-weather*.js')
+        self.assertEqual((top / 'tests/weather/t-weather.js').read_text(), "import '../helper.js';\n")
+        folder = store / who
+        # Each by its path: (whether new, whether marked as taking in changes not the session's).
+        files = {}
+        for entry in (folder / 'files').glob('*.json'):
+            file = json.loads(entry.read_text())
+            files[os.path.relpath(file['path'], top)] = (file['new'], (folder / 'outside' / entry.stem).exists())
+        self.assertEqual(files, {'tests/t-weather.js': (False, False), 'tests/t-weather-browser.js': (False, False),
+                                 'tests/weather/t-weather.js': (True, False),
+                                 'tests/weather/t-weather-browser.js': (True, False)})
+
+    def test_a_new_file_named_as_a_file_gone_before_the_command_is_not_its_move(self):
+        # gone.py was deleted before the command, whose script deletes another file: a gone.py made
+        # meanwhile (by someone else) is no file the command moved.
+        top, who = repo({'gone.py': 'g\n', 'a.py': 'a\n', 'drop.sh': 'for f in "$@"; do unlink "$f"; done\n'}), session()
+        write(top, {'gone.py': None})
+        shell(who, top, 'sh drop.sh a.py', between=lambda: write(top, {'sub/gone.py': 'g\n'}))
+        self.assertEqual(sorted(recorded(who)), ['a.py'])
+
     def test_another_sessions_edit_during_the_command_is_theirs(self):
         top, who, other = repo({'a.py': 'a\n', 'b.py': 'b\n'}), session(), session()
 

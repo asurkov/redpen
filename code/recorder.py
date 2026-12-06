@@ -31,7 +31,9 @@ sed without -i, …, with no output into a file), pre keeps what git says is cha
 in the work trees the session works in, of the places the command names (all of the trees when it
 names none), with each changed file's signature, and post records what the command changed of it, of
 the files it names: by name anywhere in it (in a script given on its input too), by a glob, or, for
-a command that deletes or moves, by a folder of theirs. A hook cannot tell who wrote a file, so a
+a command that deletes or moves, by a folder of theirs; and a new file with the name of a file it
+names and took away, which is that file moved (by a script it runs, to a place its words do not
+name). A hook cannot tell who wrote a file, so a
 change the command does not name (a formatter's on ".", a background job's, another session's, an
 editor's) is not recorded. Of what it names: a tracked file it changed or deleted, with its last
 committed text as its baseline, and a file it made, as new; a link as a link. A file that was changed
@@ -50,7 +52,7 @@ Once a day post deletes the records, sessions' and git reviews', that nothing wa
 no edit, no action or comment on their page. Their review is the files' history by then, not the
 page's; the files themselves are never touched.
 """
-import datetime, fnmatch, hashlib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, time
+import datetime, fnmatch, glob, hashlib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, time
 
 home = pathlib.Path.home()
 store = home / '.redpen/code'
@@ -369,6 +371,12 @@ def commit_shell(session, name, agent=None):
         now = changed(top, kept['paths'])
         # A command that made more files than made_files made a tree, not edits: none of them is recorded.
         is_flood = sum(kind == 'made' and path not in was for path, kind in now.items()) > made_files
+        # The files the command names and took away, by their names: a new file of such a name is that file,
+        # moved, though the command names it only where it was (a script it runs moved the files a glob gave
+        # it, each into a folder its words do not name).
+        cwd = before.get('cwd') or '/'
+        taken_away = {os.path.basename(path) for path, kind in now.items()
+                      if kind == 'gone' and was.get(path) != 'gone' and is_named(path, command, cwd, kept['paths'])}
         for path, kind in now.items():
             if is_flood and kind == 'made' and path not in was:
                 continue
@@ -376,7 +384,8 @@ def commit_shell(session, name, agent=None):
             if was.get(path) == kind and (kind == 'gone' or marks.get(path, file_signature(path)) == file_signature(path)):
                 continue
             # A change the command does not name may be anyone's: a hook cannot tell who wrote a file.
-            if not is_named(path, command, before.get('cwd') or '/', kept['paths']):
+            is_moved = kind == 'made' and path not in was and os.path.basename(path) in taken_away
+            if not is_moved and not is_named(path, command, cwd, kept['paths']):
                 continue
             # Another session's own edit, made while the command ran, is that session's.
             if kind != 'gone' and is_others_edit(session, path, began):
@@ -396,9 +405,9 @@ def commit_shell(session, name, agent=None):
                     continue
                 record(session, path, *old)
             # Changed before the command, or perhaps by someone else while a long one ran, or one the
-            # command does not mention (your editor's save while it ran, say): its diff may take in changes
-            # not the session's.
-            if kind != 'gone' and (path in was or is_long or os.path.basename(path) not in command):
+            # command does not mention (your editor's save while it ran, say), unless it is a file it moved:
+            # its diff may take in changes not the session's.
+            if kind != 'gone' and (path in was or is_long or os.path.basename(path) not in command and not is_moved):
                 write_atomic(store / session / 'outside' / key(path), b'')
             added = True
     # A command that edits a file and commits it leaves it clean, so git's status says nothing of it: a file
@@ -610,10 +619,11 @@ def command_words(command):
 def named_paths(command, cwd):
     """The places a shell command names, read from the command's folder and from each folder a cd in
     it goes to: of a word that is a file, its folder, where a file moved next to it lands too; of one
-    that is a folder, the folder; of one with a / in it, or given to an mv, that is not there yet
-    but its folder is, the path (where a folder moved lands), a * in it matching as in a git pathspec;
-    and of one given to a mkdir, the folder, its own folder there or not (where a file moved into it
-    lands)."""
+    that is a folder, the folder; of a glob, the same of each file and folder it matches, as the shell
+    gives them to the command (a script given t-*.js moves each into a folder beside it); of one with a
+    / in it, or given to an mv, that is not there yet but its folder is, the path (where a folder moved
+    lands), a * in it matching as in a git pathspec; and of one given to a mkdir, the folder, its own
+    folder there or not (where a file moved into it lands)."""
     words = command_words(command)
     folders = [cwd] + [os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
                        for before, word in zip([''] + words, words) if before == 'cd']
@@ -636,12 +646,13 @@ def named_paths(command, cwd):
         if word and not word.startswith('-') and before not in ('cd', '-C'):
             for folder in folders:
                 path = os.path.normpath(os.path.join(folder, os.path.expanduser(word)))
-                if os.path.isdir(path) and not os.path.islink(path):
-                    paths.add(path)
-                elif os.path.lexists(path):
-                    paths.add(os.path.dirname(path))
-                elif is_making or ('/' in word or is_moving) and os.path.isdir(os.path.dirname(path)):
-                    paths.add(path)
+                for place in [path, *(glob.glob(path) if glob_marks.search(word) else ())]:
+                    if os.path.isdir(place) and not os.path.islink(place):
+                        paths.add(place)
+                    elif os.path.lexists(place):
+                        paths.add(os.path.dirname(place))
+                    elif is_making or ('/' in word or is_moving) and os.path.isdir(os.path.dirname(place)):
+                        paths.add(place)
         if is_last:
             is_moving = is_making = False
     return sorted(paths)
