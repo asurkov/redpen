@@ -357,6 +357,19 @@ class Commits(unittest.TestCase):
         git(top, 'commit', '-qam', 'a2 again')
         self.assertEqual([found['subject'] for found in (rv.checkpoint(), rv.listing())[1]['rounds']], ['a2 again'])
 
+    def test_a_file_a_commit_moved_leaves_at_both_its_places(self):
+        text = ''.join(f'line {n}\n' for n in range(20))
+        top, who = repo({'t-a.js': text, 'b.py': 'b\n'}), scratch.session()
+        scratch.shell(who, top, 'mkdir sub && mv t-a.js sub/t-a.js')
+        rv = review.Review(who)
+        rv.checkpoint()
+        self.assertEqual([file['movedFrom'] is not None for file in rv.listing()['files'] if file['all']], [True])
+        # git says the commit renamed the file: its old place is among what the commit changed all the same.
+        git(top, 'add', '-A')
+        git(top, 'commit', '-qm', 'moved')
+        entry = rv.checkpoint()
+        self.assertEqual((entry['files'], [file['path'] for file in rv.listing()['files'] if file['all']]), (2, []))
+
     def test_a_file_whose_folder_went_with_it_leaves_with_its_commit(self):
         top, who = repo({'old/a.py': 'a\n', 'old/b.py': 'b\n', 'c.py': 'c\n'}), scratch.session()
         scratch.shell(who, top, 'rm -r old')

@@ -129,7 +129,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   shows no more, and one committed in part keeps the rest, measured from the commit.
   The review keeps each work tree's HEAD it saw last (`review/heads.json`, first noted when the record
   gets a file there); where HEAD moved, commit by commit (as one past 20 commits, or after a reset or
-  an amend), each file of the record a commit touched gets the committed text as its baseline and as its
+  an amend), each file of the record a commit touched (one it moved, at both its places) gets the committed text as its baseline and as its
   text before the session (`checkpoint()` in `plugins/session.py`). Any commit counts, whoever made
   it; the recorder asks the server to look right after a git command of the session's that moves HEAD,
   and the page looks as it reads its list. The round is the commit's entry in the journal, which holds

@@ -10,8 +10,9 @@ ORDER = 100
 # A HEAD moved by more commits than this closes one round, not one by commit.
 stepped_commits = 20
 # What review/rounded says once the files committed as they read were taken out of the review: a mark that
-# says otherwise is of a look that missed some (a file whose folder went with it had no work tree found).
-rounded_as = b'2'
+# says otherwise is of a look that missed some (a file whose folder went with it had no work tree found; the
+# old place of a file a commit moved was not among the files git said the commit changed).
+rounded_as = b'3'
 
 
 def opened(review):
@@ -444,7 +445,8 @@ class Source:
         """The commits from old to new along the first parents, oldest first, each with the files it changed
         from the one before: [(commit, {name})]. As one step, new with all that changed, where old is not
         behind new (a reset, an amend) or the commits are many."""
-        whole = [(new, set((redpen.git(top, 'diff', '--name-only', '-z', old, new) or b'').decode().split('\0')) - {''})]
+        # No renames: a file moved is one gone and one made, each named, as the record has them.
+        whole = [(new, set((redpen.git(top, 'diff', '--name-only', '--no-renames', '-z', old, new) or b'').decode().split('\0')) - {''})]
         if redpen.git(top, 'merge-base', '--is-ancestor', old, new) is None:
             return whole
         commits = (redpen.git(top, 'rev-list', '--reverse', '--first-parent', f'{old}..{new}') or b'').decode().split()
@@ -452,7 +454,7 @@ class Source:
             return whole
         steps = []
         for before, commit in zip([old] + commits, commits):
-            names = set((redpen.git(top, 'diff', '--name-only', '-z', before, commit) or b'').decode().split('\0')) - {''}
+            names = set((redpen.git(top, 'diff', '--name-only', '--no-renames', '-z', before, commit) or b'').decode().split('\0')) - {''}
             steps.append((commit, names))
         return steps
 
