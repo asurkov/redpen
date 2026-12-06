@@ -18,11 +18,11 @@ const views = {
   pending: {
     left: 'base',
     right: 'disk',
-    // A change is accepted, or revised (Revise, in its bar); Reject, never used per change, is the file's
-    // alone, and quiet.
+    // A change is accepted, or revised (Revise, in its bar): what is not wanted is said to the agent, which
+    // takes it back. The page writes nothing into the work: it has no Reject.
     changeActions: [['accept', 'Accept', 'a']],
-    fileActions: [['reject', 'Reject file', 'quiet'], ['accept', 'Accept file', 'main']],
-    none: 'Nothing is pending: every change is accepted or rejected.',
+    fileActions: [['accept', 'Accept file', 'main']],
+    none: 'Nothing is pending: every change is accepted.',
   },
   accepted: {
     left: 'orig',
@@ -39,12 +39,13 @@ const views = {
     none: 'The session changed no file.',
   },
 };
+// What History says of each action: Rejected for one of before, when the page had Reject.
 const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
 // How many closed rounds the Rounds menu lists before "N older rounds…".
 const shownRounds = 10;
 // The two texts each action reads, whatever view it is asked from (review.py's actions): a rendered doc
 // accepts and unaccepts from one view, its ends not the tab's.
-const actionSides = { accept: ['base', 'disk'], reject: ['base', 'disk'], unaccept: ['orig', 'base'] };
+const actionSides = { accept: ['base', 'disk'], unaccept: ['orig', 'base'] };
 // The icons buttons show in place of their words where the room is short, and the Rendered toggle's and the
 // commit message's Redraft and Edit at all times: Icons8's iOS line icons (https://icons8.com), each a path on a 50 by 50 grid.
 const iconPaths = {
@@ -88,8 +89,7 @@ const state = {
   isAllDiffShown: false,
   // Whether the review is a git review, its changes anyone's.
   isGit: false,
-  // What its kind offers: Reject, something to reject into; the full tree, a work tree to list.
-  canReject: true,
+  // What its kind offers: the full tree, a work tree to list.
   hasTree: true,
   // A closed round, what a commit took of the session's changes: to read, nothing to do to it. The rounds
   // the session's commits closed, the newest first, and the one this page is of (none: the current one).
@@ -480,9 +480,8 @@ async function refresh() {
   state.agent = listing.agent || 'Claude';
   // Commit, with changes of the work: a session's own, or a git review's, whoever made them.
   state.isGit = Boolean(listing.isGit);
-  // What the review's kind offers: Reject (something to reject into), Commit, a work tree to list in full; a
-  // review of two revisions has none of them.
-  state.canReject = listing.canReject !== false;
+  // What the review's kind offers: Commit, a work tree to list in full; a review of two revisions has
+  // neither.
   state.hasTree = listing.hasTree !== false;
   state.isReadOnly = Boolean(listing.isReadOnly);
   state.rounds = listing.rounds || [];
@@ -637,7 +636,7 @@ function showPlain(path) {
 }
 
 // Opens a file reviewed in full where what was done to it shows: in Accepted, where it can be
-// unaccepted, or with nothing accepted (rejected, but for lines that stayed), in All.
+// unaccepted, or with nothing accepted, in All.
 function openReviewed(file) {
   state.view = file.accepted ? 'accepted' : 'all';
   drawViews();
@@ -877,12 +876,7 @@ async function show(key, place) {
   for (const [action, label, kind] of state.isDocPage ? [] : fileActionsOf(view)) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
     if (file.movedFrom) {
-      made.title = { accept: 'Keep the move', reject: `Put the file back at ${file.movedFrom}`, unaccept: 'Make the move pending again' }[action];
-    } else if (file.isLink && action === 'reject') {
-      made.title = 'Put the link back as it was, or take a new one away';
-    }
-    if (file.isEditedElsewhere && action === 'reject') {
-      made.title = `${made.title ? `${made.title}. ` : ''}The file was edited elsewhere too: this undoes those edits as well`;
+      made.title = { accept: 'Keep the move', unaccept: 'Make the move pending again' }[action];
     }
   }
   byId('work').classList.toggle('bare', !isShown);
@@ -983,7 +977,7 @@ function docMenu() {
     });
   }
   items.push(...(state.shown?.more?.() || []));
-  const words = { accept: 'Accept all of this doc', reject: 'Reject this doc’s changes', unaccept: 'Unaccept all of this doc' };
+  const words = { accept: 'Accept all of this doc', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
   const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
   items.push(...(actions.length || pending > 1 ? [null] : []),
@@ -1039,9 +1033,9 @@ function hideViewsBut(shown) {
   state.shown = shown;
 }
 
-// The view's whole-file actions the review's kind offers: Reject only where there is something to reject into.
+// The view's whole-file actions: none where the review is to read, a closed round's.
 function fileActionsOf(view) {
-  return state.isReadOnly ? [] : view.fileActions.filter(([action]) => action !== 'reject' || state.canReject);
+  return state.isReadOnly ? [] : view.fileActions;
 }
 
 // The way between the session's rounds, in the header: the current one, what no commit took yet, and those
@@ -1447,7 +1441,7 @@ function stepThread(direction) {
 
 // The page's keys: n or j and p or k step through the changes, as Alt+↓ and Alt+↑ do; a carries out
 // the current change's own action and stays, Space that and on to the next change; r opens a comment on the selected text, or else on that change; t and Shift+t step through the
-// threads; d shows or hides All's diff; Cmd+Z (Ctrl+Z) undoes the last Accept or Reject, Cmd+Shift+Z
+// threads; d shows or hides All's diff; Cmd+Z (Ctrl+Z) undoes the last Accept or Unaccept, Cmd+Shift+Z
 // redoes it.
 // Whether the focus came by Tab, not by a pointer: the keys show where it is.
 let isFocusTabbed = false;
@@ -1530,7 +1524,7 @@ function editedElsewhere(file, view) {
     return [];
   }
   const made = span('state again', 'edited elsewhere');
-  made.title = 'Changed since this session\'s last edit to it by someone or something else (another session, you, a formatter, a shell command): its diff shows those changes as the session\'s, and Reject undoes them too';
+  made.title = 'Changed since this session\'s last edit to it by someone or something else (another session, you, a formatter, a shell command): its diff shows those changes as the session\'s';
   return [made];
 }
 
@@ -1552,7 +1546,7 @@ function modeChange(file, view) {
     return [];
   }
   const made = span('state mode', after ? '+x' : '−x');
-  made.title = after ? 'Made executable; Accept or Reject the file takes it along' : 'No longer executable; Accept or Reject the file takes it along';
+  made.title = after ? 'Made executable; Accept file takes it along' : 'No longer executable; Accept file takes it along';
   return [made];
 }
 
@@ -1733,7 +1727,7 @@ function drawList() {
     }
     made.append(span('spring', ''));
     if (file.isLink) {
-      made.appendChild(span('state', 'link')).title = 'A symbolic link: its change is where it points, accepted or rejected whole';
+      made.appendChild(span('state', 'link')).title = 'A symbolic link: its change is where it points, accepted whole';
     }
     made.append(...modeChange(file, isFaded ? 'all' : state.view), ...editedElsewhere(file, state.view));
     // Committed says more than made or deleted, which the name's style still shows, and leaves the name room.
@@ -1823,7 +1817,7 @@ function drawList() {
       head.append(span('spring', ''));
       // The view's whole-file actions on every file in it with something in the view: shown on hover.
       const acted = under.filter(file => file[state.view]);
-      const labels = { accept: 'Accept', reject: 'Reject', unaccept: 'Unaccept' };
+      const labels = { accept: 'Accept', unaccept: 'Unaccept' };
       const tools = head.appendChild(span('folderActions', ''));
       if (!thread && !writing) {
         iconed(button(tools, 'Revise', event => {
@@ -1841,7 +1835,7 @@ function drawList() {
             actFolder(action, folder, acted);
           }, 'quiet');
           const count = `${acted.length} file${acted.length === 1 ? '' : 's'}`;
-          made.title = { accept: `Accept the ${count} in it`, reject: `Reject the ${count} in it: their changes undone, deleted ones put back`, unaccept: `Unaccept the ${count} in it` }[action];
+          made.title = { accept: `Accept the ${count} in it`, unaccept: `Unaccept the ${count} in it` }[action];
         }
       }
       if (isGone) {
@@ -1976,7 +1970,7 @@ async function drawJournal() {
     return row;
   });
   if (!rows.length) {
-    rows.push(Object.assign(document.createElement('li'), { className: 'none', textContent: 'Nothing accepted or rejected yet.' }));
+    rows.push(Object.assign(document.createElement('li'), { className: 'none', textContent: 'Nothing accepted yet.' }));
   }
   byId('journal').replaceChildren(...rows);
 }
@@ -1999,7 +1993,7 @@ const commitState = { plan: null, texts: {}, editing: new Set(), unticked: new S
 // Why a file is left out of the commit, by review.py's word for it: what that means and what to do, said
 // of one file or of several.
 const leftOutMeanings = {
-  'still to review': isMany => `Not all reviewed: accept or reject what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
+  'still to review': isMany => `Not all reviewed: accept what is pending in ${isMany ? 'them' : 'it'}, and ${isMany ? 'they go' : 'it goes'} in.`,
   'edited elsewhere': isMany => `Changed outside this session too (by another session, by you, or by a tool), so ${isMany ? 'they hold' : 'it holds'} changes that are not this session's. Tick ${isMany ? 'one' : 'it'} to commit it whole, those changes with it.`,
 };
 // The files left out as edited elsewhere that the user ticked, to commit whole: kept while the page is

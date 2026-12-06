@@ -57,8 +57,7 @@ open the address as redpen's skill says, and tell the user the files and change 
 ## Proposing wording with it
 
 When proposing edits to docs, apply them to the real files (uncommitted), open the work tree's review,
-and let the user review the rendered page; Revise under a change asks for another wording, and "Reject
-this doc's changes", behind the bar's ⋯, takes the edits back. Never commit or stage as part of this
+and let the user review the rendered page; Revise under a change asks for another wording, or asks you to take the edit back: the page has no Reject. Never commit or stage as part of this
 skill.
 
 ## Older reviews

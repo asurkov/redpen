@@ -13,12 +13,12 @@ export function createNoteView(shell) {
       const note = byId('note');
       if (ctx.isTooChanged) {
         const lines = `${ctx.changedLines.toLocaleString('en')} lines changed`;
-        note.replaceChildren(`${ctx.hasGivenUp ? `The editor gave up comparing the texts (${lines})` : `${lines}: too many to compare line by line without stalling the page`}. The file as a whole can still be accepted or rejected. `);
+        note.replaceChildren(`${ctx.hasGivenUp ? `The editor gave up comparing the texts (${lines})` : `${lines}: too many to compare line by line without stalling the page`}. The file as a whole can still be accepted. `);
         button(note, 'Show the diff anyway', () => shell.forceDiff(ctx.key), 'quiet').title = 'It may stall the page for seconds, and show the file as one change';
       } else if (ctx.isEndingsOnly) {
-        note.textContent = `Only the line endings changed: ${ctx.endings[0] || 'none'} → ${ctx.endings[1] || 'none'}. The file as a whole can be accepted or rejected.`;
+        note.textContent = `Only the line endings changed: ${ctx.endings[0] || 'none'} → ${ctx.endings[1] || 'none'}. The file as a whole can be accepted.`;
       } else {
-        note.textContent = 'Not a text the page can show: too large, or not UTF-8. The file as a whole can still be accepted or rejected.';
+        note.textContent = 'Not a text the page can show: too large, or not UTF-8. The file as a whole can still be accepted.';
       }
     },
     hide() {

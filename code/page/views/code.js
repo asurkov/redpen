@@ -14,7 +14,7 @@ export function createCodeView(diffView, shell) {
         path: ctx.file.path,
         left: ctx.left.text,
         right: ctx.right.text,
-        // A link is accepted or rejected whole; a moved file's changes one by one too, its move whole.
+        // A link is accepted whole; a moved file's changes one by one too, its move whole.
         changeActions: ctx.file.isLink ? [] : ctx.sides.changeActions,
         canSplice: DiffView.splits(ctx.left.text) && DiffView.splits(ctx.right.text),
         sides: { left: ctx.sides.left, right: ctx.sides.right },

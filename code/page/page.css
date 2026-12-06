@@ -275,7 +275,7 @@ body.listHidden #splitter {
   color: var(--added);
 }
 
-/* A folder's Accept and Reject, for all its files: shown while the pointer or the keys are on its row. */
+/* A folder's Accept, or Unaccept, for all its files: shown while the pointer or the keys are on its row. */
 .folderActions {
   display: none;
   flex: none;

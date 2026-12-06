@@ -1,6 +1,6 @@
 ---
 name: redpen
-description: "Review Codex's file edits change by change: on a local page (Accept/Reject per change and per file, undo, comments that reach Codex, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions). Use when the user invokes redpen, or asks to review, accept or reject Codex's edits, to review a CL, or to see the edits in Cursor."
+description: "Review Codex's file edits change by change: on a local page (Accept per change and per file, undo, comments that reach Codex, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions). Use when the user invokes redpen, or asks to review, accept or reject Codex's edits, to review a CL, or to see the edits in Cursor."
 ---
 
 # redpen
@@ -24,7 +24,7 @@ python3 ~/.claude/skills/redpen/code/review.py
 
 The script starts redpen's server unless it runs, and prints the page's URL for this thread,
 `http://127.0.0.1:7878/code/s/<thread>/`. Open that URL in the in-app browser, or else with `open <URL>`
-in the default browser, and tell the user it is open. Do not click Accept, Reject or Unaccept there
+in the default browser, and tell the user it is open. Do not click Accept or Unaccept there
 yourself, nor press `a`: those are the user's. `--session <id>` prints another session's page; the
 server's index, http://127.0.0.1:7878/, lists every review.
 

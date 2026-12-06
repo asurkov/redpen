@@ -63,10 +63,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - **Pending** is what is not accepted yet (accepted text → the file). **Accept** records a change as
   accepted and leaves the file alone. A change's bar has **Accept**, its **↓**, and **Revise**: what the
   review of a change comes to is accepting it, or telling Claude what to change or what to ask first (History
-  never once held a change rejected, so its bar has no Reject). **Reject file**, quiet in the file bar,
-  writes the file's old lines back on disk, right away; rejecting a file the session created moves it to the Trash, and takes away the folders that
-  leaves empty (a moved folder's), never the review's top nor above it, nor a folder with anything
-  in it.
+  never once held a change rejected, so its bar has no Reject). Nor has the file bar a Reject file: in
+  198 reviews' History it was used once against 2,600 Accepts, and it was the page's one action that
+  wrote into the work. What is not wanted is said to Claude with Revise, which takes it back. The
+  server still knows the action (`reject` in `review.py`), and History undoes one made before.
 - **Accepted** is what was accepted (the text before the session → accepted text). **Unaccept** makes
   a change pending again; the file is not touched. A file with changes still pending (an edit made after
   an accept) has a line under its bar in the source saying they are not shown, with **Show pending**,
@@ -151,7 +151,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   its subject and how many files it took; the ten newest, the rest behind "N older rounds…".
   `review.py --round` lists them, and `review.py --round COMMIT` prints the URL of that round's page. A closed round opens as a page of its own, read only
   (`plugins/round.py`): the files the commit took, each with its whole change, from its text before to
-  the committed one, in the code view and the rendered one; no tabs, no Accept, Reject or Commit, and
+  the committed one, in the code view and the rendered one; no tabs, no Accept or Commit, and
   the server refuses them. Revise and comments work there and reach the session, whose answer is an edit
   in its current round. Its record is made of the commit's entries in the session's journal as its page
   is first asked for (`~/.redpen/code/round-<session>-<id>/`, of a revisions review's shape with
@@ -180,10 +180,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   its diff against its old text; the file bar says it so too, after the folder
   (`roadmap/archive/2026/12/a.md ← roadmap/active/`), the whole paths in its tooltip. Its changes
   are accepted and rejected one by one as any file's, at its new place; the move itself goes whole,
-  with the file's: **Accept file** keeps the move, **Reject file** puts the file back at its old
-  place, the new one to the Trash; History has one line for it, and one Undo. A file renamed by its
+  with the file's: **Accept file** keeps the move; History has one line for it, and one Undo. A file renamed by its
   case alone (`git mv Foo.js foo.js`), which macOS's file system finds under either name, is such a
-  rename, `Foo.js → foo.js`; its Reject takes the new name away first, then puts the old one back. A
+  rename, `Foo.js → foo.js`. A
   case rename git does not see (a plain `mv`) is not shown.
 - The file bar's path, where the bar is short, gives up its folder first, cut from its start, then
   where a moved file was, and its name last, cut in its middle (`security-dep…2026-11.md`). A bar too
@@ -194,11 +193,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   buttons under it, right, the path whole.
 - A symbolic link made, retargeted or deleted (in a git review, or by a session's shell command), or
   a file a link took the place of or gave its place to, is a "link" row: its text is
-  `symbolic link → target`, accepted or rejected whole, and **Reject** puts the link back, or takes a
-  new one away, not a file with its target's path in it. A file edited through a link is that file.
+  `symbolic link → target`, accepted whole. A file edited through a link is that file.
 - A file made executable, or no longer (the bit git keeps), says `+x` or `−x`, in the list and the
-  file bar; one that changed no more than that is listed `+0 −0`. The whole file's Accept, Reject and
-  Unaccept take the bit along, and Undo puts it back; a deleted script put back is executable again.
+  file bar; one that changed no more than that is listed `+0 −0`. The whole file's Accept and
+  Unaccept take the bit along, and Undo puts it back.
   A git review reads the bit from git, a session from the file at its first edit and from a `chmod`
   that names the file.
 - A file that is not text (not UTF-8, or past 16 MB) is "binary" and accepted or rejected whole. An
@@ -264,7 +262,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   not show", in a line over the doc, with **Accept them**, offered while taking them
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
   rendered change: it is offered once that one is accepted), and whatever they render once every
-  change the doc shows is accepted: they are then all that is left. **Accept file**, **Reject file** and the
+  change the doc shows is accepted: they are then all that is left. **Accept file** and the
   file's **Revise** act as ever. Where the blocks cannot be placed in the source, the line says so and
   the actions wait for the source. An overview block, or a change it leaves out, opens there at the
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
@@ -283,7 +281,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   6": among those to review; the tooltip has the count of the accepted too), **Copy**, the review's own
   buttons (the threads, Commit, Push, Publish) and **⋯**: the source (`v`), the whole doc's Revise,
   Show the accepted changes (their diffs, `n` and `p` stopping at them too), Accept all of this doc,
-  Reject, Unaccept, Accept all the docs, the list of docs, Overview, History, and the way out of the
+  Unaccept, Accept all the docs, the list of docs, Overview, History, and the way out of the
   scope. Where the bar is short the name gives way, its folder first and then its end, and short of
   room for that the buttons go on a row under it. The bar has no words about the keys: the buttons'
   tooltips name them.
@@ -380,9 +378,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   as changed since when they are gone. **Not in the overview** lists the changes no block covers, so
   nothing hides behind it. An overview of a session's review asked for before the session's latest
   edits is not shown, as its items would pass for theirs: the drawer says when it was written, and the
-  end of the turn asks for one anew (the page's Reject and a commit leave it shown). A git review's
+  end of the turn asks for one anew (a commit leaves it shown). A git review's
   goes so once any change, anyone's, makes a work file's text other than the one it saw (`seen`;
-  the page's own Reject and Undo follow it), and Describe asks for one anew. **Describe** asks Claude for the overview, or for a new one, the way a
+  the page's own Undo follows it), and Describe asks for one anew. **Describe** asks Claude for the overview, or for a new one, the way a
   comment goes: at once while the waiting command runs, else with the next message; but in a session
   with the Claude Code mod, the mod sees it waiting within two seconds and asks it of a fork of the
   session at once, as Review's own ask, nothing in the chat. **Revise** on an
@@ -405,8 +403,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   `t` and `Shift+t` step to the next and the previous thread, through every file's.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and a title of 180px (then on
-  two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept and Reject
-  keep their words. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
+  two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept
+  keeps its word. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
   Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
   desktop app's Browser pane shows no tooltip of the browser's.
 - The header says how many files are reviewed (nothing of them pending) of those the review has; in
@@ -418,8 +416,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   (`tests/www/unit`). A folder has ✓ when nothing in it is pending and ◐ when part of it is accepted,
   and, folded, its lines added and removed. Stepping into a file opens the folders it is in. A
   folder's row, under the pointer, has the view's whole-file actions for every file in it with
-  something in the view (Accept and Reject in Pending, Unaccept in Accepted): one line in History,
-  one Undo. On a folder gone with its files, Accept takes their deletion, Reject puts them back.
+  something in the view (Accept in Pending, Unaccept in Accepted): one line in History,
+  one Undo. On a folder gone with its files, Accept takes their deletion.
   **Revise** there ("these belong under `lib/`") goes to Claude as a line's does, naming the folder
   and listing its changed files as they were; its thread stands under the folder's row, and the strip
   at the bottom lists it as "Folder: <path>", a click unfolding the folder at it.
@@ -462,9 +460,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A session's diff is against the file before the session's first edit to it, so a change made
   since by someone or something else (another session, the user, a formatter, a shell command the
   recorder does not follow) shows as the session's. Such a file says **edited elsewhere**, in the
-  list and the file bar, from the moment it differs from how the session's last edit (or the page's
-  Reject) left it, for good once the session edits it again; Reject's tooltip warns that it undoes
-  those changes too. In Pending, a file with nothing pending does not say it (a formatter or a commit
+  list and the file bar, from the moment it differs from how the session's last edit left it, for
+  good once the session edits it again. In Pending, a file with nothing pending does not say it (a formatter or a commit
   hook touched it since its review was done); Accepted and All, whose diffs show those changes, do. But once all of the session's changes to a file are accepted (or committed: the
   text its last edit left is HEAD's), a change since holds none of the session's, each time until the
   session edits it again: the page takes the file's text as its baseline (it shows under Unchanged,
@@ -480,7 +477,7 @@ The same page for a git work tree: every file that differs from a commit, whoeve
 (any session, a shell command, the user), untracked files included and ignored ones not, and in each
 submodule that differs, its files that differ from the commit the base keeps for it (a submodule
 moved to another commit shows the files that commit changed; one added or taken away, or whose base
-commit it does not have, is not followed; Reject writes its files, not its commit). Use it for a
+commit it does not have, is not followed). Use it for a
 whole change, such as a CL made over several sessions. `REPO` is a folder in the work tree (default: the
 current one). The base is the commit the work tree and `REV` both come from: `--base origin/main` for a
 branch with its commits, `--base HEAD` for uncommitted work alone. With no `--base`, `REV` is the
@@ -493,9 +490,9 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   scope stays with the review, through the next `--git`, till `--scope` with no paths, or "Show all the
   files" behind the doc page's ⋯ (the header's "Docs · N files · show all"), shows all of it again.
 
-- Pending, Accept, Reject, Accepted, Unaccept, History, comments and keys work as for a session, with
-  the base commit's text in place of the text before the session. Reject writes into the work tree;
-  git's index and commits are never written.
+- Pending, Accept, Accepted, Unaccept, History, comments and keys work as for a session, with
+  the base commit's text in place of the text before the session. Nothing is written into the work
+  tree, nor into git's index and commits.
 - The review of a branch against another commit than `HEAD` follows its base. After a rebase, the
   page, loaded again, or the command, run again, carries the record over to the new base commit, under
   the same URL (the `<commit>` in it is the one the review started from): a file upstream did not
@@ -529,8 +526,7 @@ are kept in the record (`head/<key>`), where the page reads a file's newer text,
 has no change in (a spec's include, an image a doc shows) is read from the revision of the text shown.
 
 - Accept marks a change reviewed: the review's baseline, as ever, with Unaccept, History and Undo.
-  There is nothing to reject into nor to commit: the page offers neither Reject nor Commit, nor the
-  full tree's unchanged files.
+  There is nothing to commit: the page offers no Commit, nor the full tree's unchanged files.
 - With `--pr`, the review is the PR's, named by it and the clone (`pr-<owner>_<repo>-<N>-<hash>`):
   run again with the PR's new head, the head's texts are read anew and what was accepted stays, so a
   change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
@@ -623,7 +619,7 @@ the files in the window's folders that sessions of the last 12 hours changed and
 their baselines, generated ones aside. It updates as each edit lands, without a reload, and hides with
 nothing to review. A click opens the session's review page in Cursor's Simple Browser, beside the
 code, starting redpen's server unless it runs; with several sessions, it asks which (its tooltip lists
-them). Accept, Reject and comments are the page's; the item only reads the record. The command
+them). Accept and comments are the page's; the item only reads the record. The command
 palette has it as "redpen: Open Review".
 
 Install or update the extension with `python3 ~/.claude/skills/redpen/code/extension/install.py`, which
