@@ -49,7 +49,7 @@ with **Show since** for what changed since, alone. Under the current change stan
 source**; the bar, one row, has the current change's place between its ↑ and ↓ ("2 of 6"), its doc's
 name says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
 actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
-in any file's bar) copies the file's path, a doc as Markdown or formatted text with its links pointing at
+in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at
 the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
 alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
 

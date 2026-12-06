@@ -285,8 +285,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   tooltips name them.
   A doc stays open when all of it is accepted, its changes settled. Its source (`v`) compares what is
   pending of it, where Accept is, else all of it.
-- **Copy**, in the file bar, copies the open file to share it, from a menu: its **Path** on this
-  machine; a Markdown doc's text as **Markdown** (its relative links to the repository's other files
+- **Copy**, in a doc's file bar (a Markdown file's or a spec's; code has no such button), copies the
+  open doc to share it, from a menu: its **Path** on this machine; a Markdown doc's text as **Markdown** (its relative links to the repository's other files
   pointing where readers elsewhere find those: the file on the remote, or else its Google Doc; a link
   to a file that is nowhere else stays relative, and so does an image) or as **Formatted text** (the
   same rendered: HTML, its images embedded, with the Markdown as its plain text, for mail, chat or a

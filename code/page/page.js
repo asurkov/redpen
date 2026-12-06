@@ -721,6 +721,7 @@ async function openPlain(path, place) {
   byId('filePath').className = '';
   byId('fileCounts').replaceChildren(span('state', 'unchanged'));
   byId('fileActions').replaceChildren();
+  byId('copyButton').hidden = true;
   byId('work').classList.toggle('bare', !state.isText);
   // Its text in the code view alone, which offers no other.
   hideViewsBut(state.isText ? codeView : null);
@@ -838,6 +839,9 @@ async function show(key, place) {
   const lineCounts = state.isDocPage && shown?.name === 'rendered' ? [] : counts(file[viewName]);
   byId('fileCounts').replaceChildren(...endingsChange, ...modeChange(file, viewName), ...editedElsewhere(file, viewName), ...committed(file), ...lineCounts);
   byId('fileActions').replaceChildren();
+  // Copy is a doc's: its text to share, as Markdown or formatted, and where it is published. Code has
+  // none of that to copy.
+  byId('copyButton').hidden = !renderedView.isFor(file);
   // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes, those
   // of one choice among several as one control. The doc page keeps its one bar to those, and to the way
   // back from the source: the switch, the whole file's Revise and its actions are behind its ⋯ (docMenu()).
@@ -899,7 +903,7 @@ function layPage() {
   }
 }
 
-// Opens what Copy offers of the open file (the server's /copy): its path on this machine, a doc's text as
+// Opens what Copy offers of the open doc (the server's /copy): its path on this machine, a doc's text as
 // Markdown or formatted, its links elsewhere. A doc's text is the one shown, the file before the review
 // where the doc shows that. A text the server makes is asked for as the menu opens, so that the copy on
 // its click need not wait.
