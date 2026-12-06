@@ -224,11 +224,19 @@ th.reviewed {
 /* The current change's buttons, or the current block's, under the block it is in (placeChip() in
    rendered.js): the page's own words, not the doc's. */
 .chip {
+  /* In sight while its place is further down: a tall block's buttons, a selection near its top, stand at
+     the foot of the view till the view reaches them. */
+  position: sticky;
+  bottom: 6px;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 6px 0 12px;
+  /* Its ground, and a rim of it, over the text it stands on there. */
+  background: var(--ground);
+  box-shadow: 0 0 0 6px var(--ground);
   list-style: none;
   font: 12px/1.4 system-ui, -apple-system, sans-serif;
   user-select: none;

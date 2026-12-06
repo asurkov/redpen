@@ -234,7 +234,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   accepted"). The current change is edged where it is a block; where it is words in a block they are
   washed in the accent over a line of it, so that a sentence in pieces (code, a link among its words)
   reads as one. A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
-  places, and stand in the doc under the block it is in: **Accept** (**Unaccept** on an accepted one),
+  places, and stand in the doc under the block it is in, at the foot of the view while that place is
+  further down (a tall block's, with text selected near its top; a selection drawn across blocks makes
+  current what it ends in): **Accept** (**Unaccept** on an accepted one),
   its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
   through the changes, on into the files around it. Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank

@@ -43,6 +43,12 @@ export class RenderedView {
     const doc = this.frame.contentDocument;
     doc.addEventListener('keydown', this.handlers.takeKey, true);
     doc.addEventListener('click', event => this.follow(event));
+    // A selection drawn from one block into another ends in no click on either: picked where it ends.
+    doc.addEventListener('mouseup', event => {
+      if (!this.chip?.contains(event.target) && this.selectionEnd()) {
+        this.pickAt(this.selectionEnd());
+      }
+    });
     const groups = new Map();
     for (const mark of doc.querySelectorAll('[data-g]')) {
       groups.set(mark.dataset.g, [...(groups.get(mark.dataset.g) || []), mark]);
@@ -213,20 +219,36 @@ export class RenderedView {
     }
   }
 
+  // The element the text selected in the doc ends in, where the reader let go; none with nothing selected.
+  selectionEnd() {
+    const selection = this.frame.contentWindow?.getSelection();
+    const node = selection && !selection.isCollapsed ? selection.focusNode : null;
+    return node && (node.nodeType === 1 ? node : node.parentElement);
+  }
+
+  // Makes current what is at an element of the doc: the change it is in, or else the first one of its
+  // block; with none there, the block, shown unchanged.
+  pickAt(element) {
+    const item = this.items().find(candidate => candidate.contains(element));
+    const mark = element.closest('[data-g]') || item?.querySelector('[data-g]');
+    if (mark) {
+      const index = this.changes.findIndex(change => change.marks.includes(mark));
+      if (index !== this.current) {
+        this.pick(index);
+      }
+    } else if (item && item !== this.block) {
+      this.pickBlock(item, true);
+    }
+  }
+
   // A click on a change picks it, and so does one elsewhere in a block it changes; one on a block shown
-  // unchanged picks that. A link in the doc to a place in it scrolls there; one to the web opens apart from
+  // unchanged picks that; with text selected, what the selection ends in. A link in the doc to a place in it scrolls there; one to the web opens apart from
   // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
     if (this.chip?.contains(event.target)) {
       return;
     }
-    const item = this.items().find(candidate => candidate.contains(event.target));
-    const mark = event.target.closest('[data-g]') || item?.querySelector('[data-g]');
-    if (mark) {
-      this.pick(this.changes.findIndex(change => change.marks.includes(mark)));
-    } else if (item && item !== this.block) {
-      this.pickBlock(item, true);
-    }
+    this.pickAt(this.selectionEnd() || event.target);
     const link = event.target.closest('a[href]');
     if (!link) {
       return;
