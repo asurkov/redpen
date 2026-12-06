@@ -806,7 +806,7 @@ it names none; an `mv`'s destination too, not there yet, so a folder moved is it
 which the page pairs as moves; of a glob, the folders of the files it matches, as of a file named), each
 changed file by its signature. A new file with the name of a file the command names and took away is that
 file moved, and recorded, though the command's words do not name where it went (a script it runs moved
-it), and so is a new file beside it in a folder the command made (one with no file in it before that git
+it; again too, over the new file an earlier move left), and so is a new file beside it in a folder the command made (one with no file in it before that git
 told of or tracks); a new file the script makes in a folder that was there, which the words do not name
 either, is not. A command made of reading ones
 alone (`ls`, `cat`, `grep`, `git log`, `sed` without `-i`, …) writing no output into a file is not

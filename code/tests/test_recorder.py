@@ -128,6 +128,37 @@ class ShellCommands(unittest.TestCase):
                                  'tests/weather/t-weather-browser.js': (True, False),
                                  'tests/weather/made.js': (True, False)})
 
+    def test_a_move_done_again_over_the_file_the_first_left_is_the_sessions_own(self):
+        # The files are back where they were, one with another text (a checkout), and the script moves them
+        # again, over the new files of the record: as the session's command left them, not edited elsewhere.
+        top, who = repo({'map/t-loc-a.js': 'a\n', 'map/t-loc-b.js': 'b\n', 'move.sh':
+                         'sub=$1; shift\nfor f in "$@"; do d=$(dirname "$f")/$sub; mkdir -p "$d"; mv "$f" "$d/"; done\n'}), session()
+        shell(who, top, 'sh move.sh locations map/t-loc-*.js')
+        write(top, {'map/t-loc-a.js': 'a, upstream\n', 'map/t-loc-b.js': 'b\n'})
+        shell(who, top, 'sh move.sh locations map/t-loc-*.js', 'again')
+        folder = store / who
+        for name in ('a', 'b'):
+            path = str(top / f'map/locations/t-loc-{name}.js')
+            self.assertEqual((folder / 'after' / recorder.key(path)).read_text(), recorder.sha(recorder.disk_text(path)))
+            self.assertFalse((folder / 'outside' / recorder.key(path)).exists())
+        self.assertEqual((top / 'map/locations/t-loc-a.js').read_text(), 'a, upstream\n')
+
+    def test_a_cd_ended_by_a_semicolon_is_a_folder_the_commands_paths_are_read_from(self):
+        # Run from the top, as a session's commands are: its cd, a ; right after the folder, is where the glob
+        # is read, and the stray / of a grep, a place in no work tree, leaves the tree asked of all the same.
+        top, who = repo({'map/t-loc-a.js': 'a\n', 'map/t-loc-b.js': 'b\n', 'map/move.sh':
+                         'sub=$1; shift\nfor f in "$@"; do mkdir -p "$sub"; mv "$f" "$sub/"; done\n'}), session()
+        command = f'cd {top}/map; S=move.sh; ls -p | grep -v /; sh $S locations t-loc-*.js; ls locations'
+        shell(who, top, command)
+        write(top, {'map/t-loc-a.js': 'a, upstream\n'})
+        shell(who, top, command, 'again')
+        folder = store / who
+        files = {os.path.relpath(json.loads(entry.read_text())['path'], top): entry.stem for entry in (folder / 'files').glob('*.json')}
+        self.assertEqual(sorted(files), ['map/locations/t-loc-a.js', 'map/locations/t-loc-b.js', 'map/t-loc-a.js', 'map/t-loc-b.js'])
+        again = str(top / 'map/locations/t-loc-a.js')
+        self.assertEqual((folder / 'after' / files['map/locations/t-loc-a.js']).read_text(), recorder.sha(recorder.disk_text(again)))
+        self.assertEqual(list((folder / 'outside').glob('*')) if (folder / 'outside').exists() else [], [])
+
     def test_a_new_file_beside_a_moved_one_in_a_folder_that_was_there_is_not_the_commands(self):
         # The script moves the file into a folder with a tracked file in it: another new file there, which
         # the command does not name, may be anyone's.

@@ -391,8 +391,8 @@ def commit_shell(session, name, agent=None):
             if was.get(path) == kind and (kind == 'gone' or marks.get(path, file_signature(path)) == file_signature(path)):
                 continue
             # A change the command does not name may be anyone's: a hook cannot tell who wrote a file.
-            is_moved = kind == 'made' and path not in was and (os.path.basename(path) in moved_names
-                                                               or os.path.dirname(path) in made_folders)
+            # Moved over a new file that was there too (a move done again, onto the file the first one left).
+            is_moved = kind == 'made' and (os.path.basename(path) in moved_names or os.path.dirname(path) in made_folders)
             if not is_moved and not is_named(path, command, cwd, kept['paths']):
                 continue
             # Another session's own edit, made while the command ran, is that session's.
@@ -445,8 +445,7 @@ def is_named(path, command, cwd, named):
     if moving.search(command) and any(path.startswith(place.rstrip(os.sep) + os.sep) for place in named):
         return True
     words = command_words(command)
-    folders = [os.path.realpath(folder) for folder in [cwd] + [os.path.join(cwd, os.path.expanduser(word))
-                                                             for before, word in zip([''] + words, words) if before == 'cd']]
+    folders = [os.path.realpath(folder) for folder in command_folders(words, cwd)]
     return any(fnmatch.fnmatchcase(path, os.path.normpath(os.path.join(folder, os.path.expanduser(word.rstrip(';')))))
                for word in words if glob_marks.search(word) for folder in folders)
 
@@ -635,7 +634,7 @@ def mentioned_paths(command, cwd):
     folder is there (a file the command may make), and the files a glob among its words matches; as git
     spells them, at most mentioned_cap."""
     words = command_words(command)
-    folders = [cwd] + [os.path.join(cwd, os.path.expanduser(word)) for before, word in zip([''] + words, words) if before == 'cd']
+    folders = command_folders(words, cwd)
     found = [os.path.realpath(path) for word in words if glob_marks.search(word) for folder in folders
              for path in sorted(glob.glob(os.path.normpath(os.path.join(folder, os.path.expanduser(word.rstrip(';'))))))
              if os.path.isfile(path)][:mentioned_cap]
@@ -658,6 +657,13 @@ def command_words(command):
         return command.split()
 
 
+def command_folders(words, cwd):
+    """The folders a shell command, by its words, reads a path from: its own, and each a cd in it goes to,
+    whether the command ends there with && or with a ; right after the folder (cd tests; ls)."""
+    return [cwd] + [os.path.normpath(os.path.join(cwd, os.path.expanduser(word.rstrip(';'))))
+                    for before, word in zip([''] + words, words) if before == 'cd']
+
+
 def named_paths(command, cwd):
     """The places a shell command names, read from the command's folder and from each folder a cd in
     it goes to: of a word that is a file, its folder, where a file moved next to it lands too; of one
@@ -667,8 +673,7 @@ def named_paths(command, cwd):
     lands), a * in it matching as in a git pathspec; and of one given to a mkdir, the folder, its own
     folder there or not (where a file moved into it lands)."""
     words = command_words(command)
-    folders = [cwd] + [os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
-                       for before, word in zip([''] + words, words) if before == 'cd']
+    folders = command_folders(words, cwd)
     paths = set()
     # Whether the words are an mv's (git mv's too), or a mkdir's, until the command ends.
     is_moving = is_making = False
@@ -716,8 +721,7 @@ def named_files(command, cwd):
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    folders = [cwd] + [os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
-                       for before, word in zip([''] + words, words) if before == 'cd']
+    folders = command_folders(words, cwd)
     paths = {os.path.normpath(os.path.join(folder, os.path.expanduser(word)))
              for word in words if not word.startswith(('-', '+')) for folder in folders}
     return sorted(path for path in paths if os.path.isfile(path) and not os.path.islink(path))
