@@ -43,6 +43,11 @@ export class RenderedView {
     const doc = this.frame.contentDocument;
     doc.addEventListener('keydown', this.handlers.takeKey, true);
     doc.addEventListener('click', event => this.follow(event));
+    // What the buttons take follows the text selected: said once the selection rests.
+    doc.addEventListener('selectionchange', () => {
+      clearTimeout(this.selectionTimer);
+      this.selectionTimer = setTimeout(() => this.handlers.selected?.(), 200);
+    });
     // A selection drawn from one block into another ends in no click on either: picked where it ends.
     doc.addEventListener('mouseup', event => {
       if (!this.chip?.contains(event.target) && this.selectionEnd()) {
@@ -187,6 +192,28 @@ export class RenderedView {
   // The nth of the doc's blocks shown unchanged whose words are these.
   reading(text, nth) {
     return this.stills().filter(still => still.text === text)[nth]?.block || null;
+  }
+
+  // The blocks of the text the doc shows, in that text's order, as the server lists them with their lines:
+  // those shown unchanged, a block changed in its words, and each block a change added or rewrote, in its
+  // box (.now). Blocks removed are the other text's.
+  shownBlocks() {
+    const split = block => (/^(UL|OL|DL)$/.test(block.tagName) ? [...block.children] : [block]);
+    return this.items().flatMap(item => {
+      if (!item.matches('.blk')) {
+        return [item];
+      }
+      const now = item.querySelector(':scope > .now');
+      // A list's item added or rewritten is its box itself.
+      return !now ? [] : item.tagName === 'DIV' ? [...now.children].flatMap(split) : [item];
+    });
+  }
+
+  // Which of those blocks the text selected is in, by their places among them; none with nothing selected.
+  selectedBlocks() {
+    const selection = this.frame.contentWindow?.getSelection();
+    return selection && !selection.isCollapsed
+      ? this.shownBlocks().flatMap((block, at) => (selection.containsNode(block, true) ? [at] : [])) : [];
   }
 
   // The doc's blocks the text selected in it is in, in order; none with nothing selected.

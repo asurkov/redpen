@@ -2109,6 +2109,13 @@ class Rendered(unittest.TestCase):
         diff = self.reviewed_of(old, again, accepted)
         self.assertEqual([(placed['state'], placed['earlier']) for placed in diff['lines'].values()],
                          [('pending', 'edited'), ('pending', None), ('pending', 'part')])
+        # Two paragraphs of several added in one block, accepted with the blank lines beside them, as a
+        # selection in the doc takes them: the block is accepted in part, none of it edited since.
+        old = '# Rollout\n\nHow a change moves.\n\n## Keys\n\nKeys live in the file.\n'
+        paragraphs = [f'Paragraph {n} of the new step.' for n in range(1, 5)]
+        grown = old.replace('## Keys', '## Step\n\n' + '\n\n'.join(paragraphs) + '\n\n- first point\n- second point\n\n## Keys')
+        some = old.replace('## Keys', '\n' + '\n\n'.join(paragraphs[1:3]) + '\n\n## Keys')
+        self.assertEqual([(placed['state'], placed['earlier']) for placed in self.reviewed_of(old, grown, some)['lines'].values()], [('pending', 'part')])
         # The accepted text against the file has what changed since alone, each change's own spans what
         # Accept takes of it: the paragraph added since is accepted without the edit of the first line.
         since = self.reviewed_of(accepted, again, None)

@@ -238,7 +238,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   further down (a tall block's, with text selected near its top; a selection drawn across blocks makes
   current what it ends in): **Accept** (**Unaccept** on an accepted one),
   its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
-  through the changes, on into the files around it. Changes in one block of the source go together,
+  through the changes, on into the files around it. With text selected in part of what waits (some
+  paragraphs of a section added, say), the button reads **Accept selection** and takes the lines of the
+  selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
+  accepted text; the rest of the change stays to review, "Accepted in part", and Revise and Copy source
+  take the selected blocks' own lines too. Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
   line after it. A block added or
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff

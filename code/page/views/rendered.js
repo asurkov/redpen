@@ -128,7 +128,7 @@ export const renderedFileView = {
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
-  renderedView = new RenderedView(byId('renderedDoc'), { takeKey: shell.takeKey, picked: drawRenderedBar, reviewOf });
+  renderedView = new RenderedView(byId('renderedDoc'), { takeKey: shell.takeKey, picked: drawRenderedBar, selected: drawRenderedBar, reviewOf });
   return renderedFileView;
 }
 
@@ -328,7 +328,7 @@ function drawRenderedBar() {
   const { changes, current } = renderedView;
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, current, block, changes.length, state.agent]);
+  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, current, block, changes.length, state.agent, selectedLines()]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
     renderedView.settle();
@@ -448,15 +448,18 @@ function fillChip(chip) {
   }
   const isAccepted = change.placed?.state === 'accepted';
   const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
-  const spans = actedSpans(change.placed, action);
+  // With text selected in part of what waits, Accept takes the selected blocks' lines alone.
+  const selected = selectedSpans(action);
+  const spans = selected || actedSpans(change.placed, action);
   // One to review again, something of it accepted before, says why it is back.
   const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && change.placed?.earlier];
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  const made = button(chip, label, () => actRendered());
+  const made = button(chip, selected ? `${label} selection` : label, () => actRendered());
   made.dataset.key = 'a';
-  made.title = `${label} the lines of the source this change comes from (a)`;
+  made.title = selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
+    : `${label} the lines of the source this change comes from (a)`;
   const goingOn = button(chip, '↓', () => actRendered(true), 'goOn');
   goingOn.dataset.key = 'Space';
   goingOn.title = `${label}, then on to the next change (Space)`;
@@ -482,6 +485,63 @@ function fillChip(chip) {
 // what changed since the accepted text, where each change is one to accept, its own.
 function actedSpans(placed, action) {
   return (mode === 'since' ? !placed?.elsewhere && placed?.spans : placed?.[action]) || [];
+}
+
+// The lines of the text shown that the blocks of the text selected come from, [first, last], as the server
+// placed each block; null with nothing selected, or where the doc's blocks are not the server's.
+function selectedLines() {
+  const blocks = state.rendered?.blocks;
+  const shown = blocks ? renderedView.shownBlocks() : [];
+  if (!blocks || blocks.length !== shown.length) {
+    return null;
+  }
+  const lines = renderedView.selectedBlocks().map(at => blocks[at]).filter(Boolean);
+  return lines.length ? [Math.min(...lines.map(([first]) => first)), Math.max(...lines.map(([, last]) => last))] : null;
+}
+
+// What Accept takes of the changes to review with text selected in the doc: the parts of their spans in the
+// lines the selected blocks come from, each with the blank lines beside them that the span has, so none
+// of them stands against its neighbour in the accepted text. A changed line goes with the old line at its
+// place in the span, as in the source (spansWithin() in editor.js), and lines removed alone when the
+// lines on both sides are selected. Null with nothing selected, where that is all the current change
+// takes anyway, and for Unaccept, whose spans are the accepted text's lines, not the file's.
+function selectedSpans(action) {
+  const lines = action === 'accept' && isMarked() ? selectedLines() : null;
+  const text = state.opened?.texts?.disk?.text;
+  if (!lines || typeof text !== 'string') {
+    return null;
+  }
+  const file = text.split('\n');
+  const isBlank = line => !(file[line] ?? '').trim();
+  const [start, end] = lines;
+  const within = span => {
+    if (span.rightStart === span.rightEnd) {
+      return start <= span.rightStart && span.rightStart < end ? span : null;
+    }
+    let [first, last] = [Math.max(start - 1, span.rightStart), Math.min(end, span.rightEnd)];
+    if (first >= last) {
+      return null;
+    }
+    while (first > span.rightStart && isBlank(first - 1)) {
+      first -= 1;
+    }
+    while (last < span.rightEnd && isBlank(last)) {
+      last += 1;
+    }
+    const leftAt = line => Math.min(span.leftStart + line - span.rightStart, span.leftEnd);
+    return { leftStart: leftAt(first), leftEnd: last === span.rightEnd ? span.leftEnd : leftAt(last), rightStart: first, rightEnd: last };
+  };
+  const whole = new Map(renderedView.changes.flatMap(change => actedSpans(state.rendered.lines?.[change.key], action))
+    .map(span => [JSON.stringify(span), span]));
+  const taken = [...whole.values()].map(within).filter(Boolean);
+  const current = actedSpans(renderedChange()?.placed, action).map(span => JSON.stringify(span));
+  const isAll = taken.length === current.length && taken.every(span => current.includes(JSON.stringify(span)));
+  return taken.length && !isAll ? taken : null;
+}
+
+// Whether the doc shows changes marked: in the diff, and in what changed since the accepted text.
+function isMarked() {
+  return mode === 'diff' || mode === 'since';
 }
 
 // Shows what changed since the accepted text, at the change of a change's lines.
@@ -512,6 +572,10 @@ function actRendered(isGoingOn = false) {
     return toast('This change is in another file of the spec: Open shows it there.');
   }
   const action = change.placed?.state === 'accepted' ? 'unaccept' : 'accept';
+  const selected = selectedSpans(action);
+  if (selected) {
+    return act(action, selected, isGoingOn);
+  }
   const spans = actedSpans(change.placed, action);
   if (!spans.length) {
     return toast('This change could not be placed in the source: v shows the source.');
@@ -627,7 +691,10 @@ function renderedTarget() {
   };
   const shown = shownSide();
   const onShown = lines => lines && { side: shown, start: lines[0], end: lines[1], quote: quote(shown, lines), ...copy(shown, lines) };
-  const selected = renderedView.selectedItems().map(itemLines).filter(Boolean);
+  // The selected blocks' own lines, where the server placed each; else those of the changes and blocks
+  // they are in.
+  const lines = selectedLines();
+  const selected = lines ? [lines] : renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
     return onShown([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
   }
