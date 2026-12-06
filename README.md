@@ -227,9 +227,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
   accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
   it is, and its change says why under it: "Edited since you accepted" where lines accepted were changed
-  since (`earlier_accept()`), "Accepted in part" where what waits is beside them. **Show since** there
+  or removed since (`earlier_accept()`), "Accepted in part" where what waits is lines beside or among them. **Show since** there
   shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since**, in
-  the bar while it lasts), where Accept takes only that newer edit; **Whole change**, **Diff** or `d`
+  the bar while it lasts), where Accept takes only that newer edit, and the line over the doc says, as in Diff, how many source
+  changes wait that the doc does not show; **Whole change**, **Diff** or `d`
   goes back, and so does the doc once nothing has changed since, or another file. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
   accepted"). The current change is edged where it is a block; where it is words in a block they are
   washed in the accent over a line of it, so that a sentence in pieces (code, a link among its words)
@@ -242,7 +243,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   paragraphs of a section added, say), the button reads **Accept selection** and takes the lines of the
   selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
   accepted text; the rest of the change stays to review, "Accepted in part", and Revise and Copy source
-  take the selected blocks' own lines too. Changes in one block of the source go together,
+  take the selected blocks' own lines too. On an accepted change **Unaccept selection** takes the
+  selected blocks back alone, with one of the blank lines beside them, so the blocks that stay keep a
+  blank line between them (the server says each block's lines in the accepted text, `accepted_lines()`). Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
   line after it. A block added or
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff

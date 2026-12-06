@@ -3089,9 +3089,21 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
             was[places[1]] = blocks[0][places[0]] if places[0] is not None else None
     shown = [[*place, block_words(diff, block), still[n], was[n][0] if still[n] and was[n] else None] if place else None
              for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]
+    # Each of those blocks' lines in the accepted text, where there is one: what taking back the selected
+    # blocks of an accepted change takes there.
+    held = {} if between is None else {'acceptedLines': accepted_lines(blocks[1], between, texts[1])}
     if elsewhere is not None:
-        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown}
-    return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
+        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown, **held}
+    return {'lines': lines, 'unrendered': unrendered, 'blocks': shown, **held}
+
+
+def accepted_lines(blocks, accepted, text):
+    """Where a text's blocks (each its lines there, (first, last) from 1, or None) lie in the accepted
+    text: each [first, last] there, or None for one that text has not."""
+    if accepted == text:
+        return [list(place[:2]) if place else None for place in blocks]
+    ops = difflib.SequenceMatcher(None, accepted.split('\n'), text.split('\n'), autojunk=False).get_opcodes()
+    return [carried(list(place[:2]), ops, True) if place else None for place in blocks]
 
 
 def parts_taken(ops, left, right, texts, is_beside_taken, stands=(None, None)):
@@ -3174,24 +3186,21 @@ def reviewed_parts(texts, between, blocks, between_blocks, lines, beside, unrend
 def earlier_accept(accept, unaccept, accepted):
     """How a change still pending stands to what was accepted of it before (accept: its spans from the
     accepted text to the file; unaccept: from the text before to the accepted one; accepted: that text's
-    lines): 'edited' where lines accepted were changed since, or lines put among them, 'part' where what
-    waits is beside them; None with nothing of it accepted, or nothing pending."""
+    lines): 'edited' where lines accepted were changed or removed since; 'part' where what waits is lines
+    put beside or among them, which an accept of some of its blocks leaves as lines added since do; None
+    with nothing of it accepted, or nothing pending."""
     if not accept or not unaccept:
         return None
     is_blank = lambda line: not accepted[line].strip()
-    for a in accept:
-        for u in unaccept:
-            # Both in the accepted text's lines: what waits there, what was accepted there, less the blank
-            # lines it took at its ends, which lines put beside it stand next to.
-            (a_low, a_high), (u_low, u_high) = (a['leftStart'], a['leftEnd']), (u['rightStart'], u['rightEnd'])
-            while u_low < u_high and is_blank(u_low):
-                u_low += 1
-            while u_low < u_high and is_blank(u_high - 1):
-                u_high -= 1
-            low, high = max(a_low, u_low), min(a_high, u_high)
-            is_among = a_low < low < a_high or u_low < low < u_high or a_low == a_high == u_low == u_high
-            if low < high or low == high and is_among:
-                return 'edited'
+    for u in unaccept:
+        # What was accepted, in the accepted text's lines, less the blank lines it took at its ends.
+        low, high = u['rightStart'], u['rightEnd']
+        while low < high and is_blank(low):
+            low += 1
+        while low < high and is_blank(high - 1):
+            high -= 1
+        if any(max(a['leftStart'], low) < min(a['leftEnd'], high) for a in accept):
+            return 'edited'
     return 'part'
 
 

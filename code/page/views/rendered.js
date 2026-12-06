@@ -202,7 +202,8 @@ async function drawRendered(key, place) {
     state.renderedReply = null;
     leftChange = null;
   }
-  state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks };
+  state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks,
+    acceptedLines: diff.acceptedLines };
   state.renderedDrawn = '';
   // The doc is drawn anew, and with it what stands in it: the current change's buttons.
   byId('renderedBar').dataset.drawn = '';
@@ -382,7 +383,7 @@ function whereWords() {
 // changes still pending that the doc does not show, with what can be done to them all.
 function renderedNotes() {
   const notes = [];
-  if (mode !== 'diff') {
+  if (!isMarked()) {
     return notes;
   }
   if (!state.rendered.lines) {
@@ -448,7 +449,7 @@ function fillChip(chip) {
   }
   const isAccepted = change.placed?.state === 'accepted';
   const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
-  // With text selected in part of what waits, Accept takes the selected blocks' lines alone.
+  // With text selected in part of it, Accept takes the selected blocks' lines alone, and so does Unaccept.
   const selected = selectedSpans(action);
   const spans = selected || actedSpans(change.placed, action);
   // One to review again, something of it accepted before, says why it is back.
@@ -488,14 +489,16 @@ function actedSpans(placed, action) {
 }
 
 // The lines of the text shown that the blocks of the text selected come from, [first, last], as the server
-// placed each block; null with nothing selected, or where the doc's blocks are not the server's.
-function selectedLines() {
+// placed each block; isAccepted: their lines in the accepted text instead. Null with nothing selected, or
+// where the doc's blocks are not the server's.
+function selectedLines(isAccepted = false) {
   const blocks = state.rendered?.blocks;
   const shown = blocks ? renderedView.shownBlocks() : [];
-  if (!blocks || blocks.length !== shown.length) {
+  const placed = isAccepted ? state.rendered?.acceptedLines : blocks;
+  if (!blocks || !placed || blocks.length !== shown.length) {
     return null;
   }
-  const lines = renderedView.selectedBlocks().map(at => blocks[at]).filter(Boolean);
+  const lines = renderedView.selectedBlocks().map(at => placed[at]).filter(Boolean);
   return lines.length ? [Math.min(...lines.map(([first]) => first)), Math.max(...lines.map(([, last]) => last))] : null;
 }
 
@@ -503,11 +506,14 @@ function selectedLines() {
 // lines the selected blocks come from, each with the blank lines beside them that the span has, so none
 // of them stands against its neighbour in the accepted text. A changed line goes with the old line at its
 // place in the span, as in the source (spansWithin() in editor.js), and lines removed alone when the
-// lines on both sides are selected. Null with nothing selected, where that is all the current change
-// takes anyway, and for Unaccept, whose spans are the accepted text's lines, not the file's.
+// lines on both sides are selected. And what Unaccept takes back of the accepted changes, in the diff: so
+// in the accepted text's lines, with the blank lines after the blocks alone, or else those before them,
+// so the blocks that stay on both sides keep a blank line between them. Null with nothing selected, and
+// where that is all the current change takes anyway.
 function selectedSpans(action) {
-  const lines = action === 'accept' && isMarked() ? selectedLines() : null;
-  const text = state.opened?.texts?.disk?.text;
+  const isBack = action === 'unaccept';
+  const lines = (isBack ? mode === 'diff' : isMarked()) ? selectedLines(isBack) : null;
+  const text = state.opened?.texts?.[isBack ? 'base' : 'disk']?.text;
   if (!lines || typeof text !== 'string') {
     return null;
   }
@@ -522,11 +528,12 @@ function selectedSpans(action) {
     if (first >= last) {
       return null;
     }
-    while (first > span.rightStart && isBlank(first - 1)) {
-      first -= 1;
-    }
+    const blocksEnd = last;
     while (last < span.rightEnd && isBlank(last)) {
       last += 1;
+    }
+    while (first > span.rightStart && isBlank(first - 1) && !(isBack && last > blocksEnd)) {
+      first -= 1;
     }
     const leftAt = line => Math.min(span.leftStart + line - span.rightStart, span.leftEnd);
     return { leftStart: leftAt(first), leftEnd: last === span.rightEnd ? span.leftEnd : leftAt(last), rightStart: first, rightEnd: last };

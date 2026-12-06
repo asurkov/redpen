@@ -2116,6 +2116,14 @@ class Rendered(unittest.TestCase):
         grown = old.replace('## Keys', '## Step\n\n' + '\n\n'.join(paragraphs) + '\n\n- first point\n- second point\n\n## Keys')
         some = old.replace('## Keys', '\n' + '\n\n'.join(paragraphs[1:3]) + '\n\n## Keys')
         self.assertEqual([(placed['state'], placed['earlier']) for placed in self.reviewed_of(old, grown, some)['lines'].values()], [('pending', 'part')])
+        # So is one whose first paragraphs were taken back: they wait among the lines that stay accepted.
+        back = grown.replace('\n\n'.join(paragraphs[:2]) + '\n\n', '')
+        self.assertEqual([(placed['state'], placed['earlier']) for placed in self.reviewed_of(old, grown, back)['lines'].values()], [('pending', 'part')])
+        # Each block of the file is told its lines in the accepted text: those of the paragraph added since
+        # are not there, the others where the accepted text has them.
+        blocks = {block[2]: lines for block, lines in zip(diff['blocks'], diff['acceptedLines'])}
+        self.assertEqual((blocks['Keys live in the file'], blocks['Rotate them'], blocks['Keep the old one a day']), ([7, 7], [9, 9], None))
+        self.assertNotIn('acceptedLines', self.reviewed_of(accepted, again, None))
         # The accepted text against the file has what changed since alone, each change's own spans what
         # Accept takes of it: the paragraph added since is accepted without the edit of the first line.
         since = self.reviewed_of(accepted, again, None)
