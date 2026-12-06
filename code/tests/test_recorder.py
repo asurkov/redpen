@@ -69,6 +69,22 @@ class ShellCommands(unittest.TestCase):
         self.assertNotEqual(left(), before)
         self.assertEqual(left(), scratch.recorder.sha(b'BB\n'))
 
+    def test_a_tree_a_command_makes_is_no_edits_to_record(self):
+        top, who = repo({'a.py': 'a\n', '.gitignore': 'vendor\n'}), session()
+        (top / 'vendor').mkdir()
+        for n in range(6):
+            (top / 'vendor' / f'f{n}.js').write_text('x\n')
+        # A folder git ignores, set aside under a name it does not: its files are new to git, every one.
+        os.environ['REDPEN_MADE_FILES'] = '5'
+        try:
+            shell(who, top, 'mv vendor vendor.aside && echo a2 > a.py')
+        finally:
+            del os.environ['REDPEN_MADE_FILES']
+        self.assertEqual(recorded(who), {'a.py': (False, 'a\n', False)})
+        # Fewer than the limit are a move's files, recorded as ever.
+        shell(who, top, 'mv vendor.aside vendor.again', 'again')
+        self.assertEqual(sorted(recorded(who)), ['a.py'] + [f'f{n}.js' for n in range(6)])
+
     def test_a_file_changed_before_the_command_is_marked(self):
         top, who = repo({'a.py': 'a1\n'}), session()
         write(top, {'a.py': 'a1\nsomeone else\n'})

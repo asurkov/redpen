@@ -93,6 +93,10 @@ slow_hours = 24
 # Bash tool stops a command it waits on after 10 minutes, and one in the background returns at once.
 stale_hours = 1
 slow_trees = store / 'slow-trees.json'
+# More new files than this from one shell command are no edits to review: a tree moved or unpacked where
+# git does not ignore it (a node_modules set aside under another name, an archive), which git lists file by
+# file, and a record of thousands of files answers no one in time.
+made_files = int(os.environ.get('REDPEN_MADE_FILES') or 1000)
 # A record nothing was done in for this many days goes, looked for once a day; the stamp says when.
 idle_days = 30
 pruned_stamp = store / '.pruned'
@@ -362,7 +366,12 @@ def commit_shell(session, name, agent=None):
     for top, kept in (before.get('trees') or {}).items():
         was = kept['changed']
         marks = kept.get('signatures') or {}
-        for path, kind in changed(top, kept['paths']).items():
+        now = changed(top, kept['paths'])
+        # A command that made more files than made_files made a tree, not edits: none of them is recorded.
+        is_flood = sum(kind == 'made' and path not in was for path, kind in now.items()) > made_files
+        for path, kind in now.items():
+            if is_flood and kind == 'made' and path not in was:
+                continue
             # As it was: in the same state, and, for a file there, as it was written.
             if was.get(path) == kind and (kind == 'gone' or marks.get(path, file_signature(path)) == file_signature(path)):
                 continue

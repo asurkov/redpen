@@ -326,12 +326,17 @@ type Current = { url: string; isOwn: boolean; title: string }
 // server too. None, said in the transcript, where it did not run.
 async function current($: EngineInterface, of: string[]): Promise<Current | undefined> {
   const { home } = await places($)
+  // Why the script did not run, where it did not: the engine's word for it (it stops one that runs long).
+  let why = ''
   const ran = await $.process.run(['python3', `${home}/.claude/skills/redpen/code/review.py`,
-    '--session', await $.session.id(), '--current', ...of]).catch(() => undefined)
+    '--session', await $.session.id(), '--current', ...of]).catch(error => {
+    why = String(error)
+    return undefined
+  })
   const lines = (ran?.stdout ?? '').trim().split('\n')
   const url = lines.pop() ?? ''
   if (!url.startsWith('http://')) {
-    $.ui.log(`redpen did not start: ${ran?.stderr.trim() || 'its script did not run'}`)
+    $.ui.log(`redpen did not start: ${ran?.stderr.trim() || why || 'its script did not run'}`)
     return undefined
   }
   let said: { isOwn?: boolean; title?: string } = {}

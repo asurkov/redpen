@@ -54,7 +54,9 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 The page shows what the session's Edit and Write calls changed, and what its shell commands changed
 in a git work tree (a `sed -i`, a script, an `rm` or `mv`), but not outside one: of a shell command,
 only the files it names, by name anywhere in it (in a script on its input too, whatever other paths its
-words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs. A hook cannot tell who wrote a file, so a change the command does
+words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs. A command that makes more than a thousand new files made a tree, not
+edits (a `node_modules` set aside under a name git does not ignore, an archive unpacked): none of them is
+recorded. A hook cannot tell who wrote a file, so a change the command does
 not name (a formatter's on `.`, a background job's, another session's, an editor's) is left out rather
 than guessed; a [git review](#a-git-review) shows a work tree's every change.
 
