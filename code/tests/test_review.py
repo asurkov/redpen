@@ -357,6 +357,46 @@ class Commits(unittest.TestCase):
         git(top, 'commit', '-qam', 'a2 again')
         self.assertEqual([found['subject'] for found in (rv.checkpoint(), rv.listing())[1]['rounds']], ['a2 again'])
 
+    def test_a_file_whose_folder_went_with_it_leaves_with_its_commit(self):
+        top, who = repo({'old/a.py': 'a\n', 'old/b.py': 'b\n', 'c.py': 'c\n'}), scratch.session()
+        scratch.shell(who, top, 'rm -r old')
+        rv = review.Review(who)
+        rv.checkpoint()
+        self.assertEqual(sorted(name for name, file in listed(rv).items() if file['isGone']), ['a.py', 'b.py'])
+        git(top, 'add', '-A')
+        git(top, 'commit', '-qm', 'old goes')
+        gone = git(top, 'rev-parse', 'HEAD')[:10]
+        entry = rv.checkpoint()
+        self.assertEqual((entry['commit'], entry['files'], [listed(rv)[name]['all'] for name in ('a.py', 'b.py')]), (gone, 2, [None, None]))
+
+    def test_a_review_whose_look_missed_files_gets_them_into_their_commits_round_once(self):
+        top, who = repo({'old/a.py': 'a\n', 'c.py': 'c\n'}), scratch.session()
+        scratch.shell(who, top, 'rm -r old')
+        self.edit(top, who, 'c.py', 'c2\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        git(top, 'add', '-A')
+        git(top, 'commit', '-qm', 'old goes, c2')
+        gone = git(top, 'rev-parse', 'HEAD')[:10]
+        rv.checkpoint()
+        # As a look of before left it: c.py in its commit's round, the deleted file missed, its deletion accepted since.
+        key = listed(rv)['old/a.py']['key']
+        missed = [entry for entry in rv.journal() if entry['key'] == key]
+        (rv.folder / 'journal.json').write_text(json.dumps([entry for entry in rv.journal() if entry['key'] != key]))
+        rv.write(key, rv.file(key), 'orig', b'a\n')
+        self.assertEqual((len(missed), counts(listed(rv)['old/a.py'], 'accepted'), rv.listing()['rounds'][0]['files']), (2, (0, 1), 1))
+        self.edit(top, who, 'c.py', 'c3\n')
+        git(top, 'commit', '-qam', 'c3')
+        (rv.folder / 'heads.json').write_text(json.dumps({str(top): git(top, 'rev-parse', 'HEAD').strip()}))
+        (rv.folder / 'rounded').write_text('')
+        rv.checkpoint()
+        # Rounded anew, once: the file is in the round of the commit that deleted it, not one beside it.
+        self.assertIsNone(listed(rv)['old/a.py']['all'])
+        self.assertEqual(sorted((found['commit'], found['files']) for found in rv.listing()['rounds'] if found['commit'] == gone), [(gone, 2)])
+        journal = rv.journal()
+        rv.checkpoint()
+        self.assertEqual(rv.journal(), journal)
+
     def test_a_file_accepted_whole_then_committed_leaves_too(self):
         top, who = repo({'a.py': 'a1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')

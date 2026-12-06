@@ -9,6 +9,9 @@ KIND = 'session'
 ORDER = 100
 # A HEAD moved by more commits than this closes one round, not one by commit.
 stepped_commits = 20
+# What review/rounded says once the files committed as they read were taken out of the review: a mark that
+# says otherwise is of a look that missed some (a file whose folder went with it had no work tree found).
+rounded_as = b'2'
 
 
 def opened(review):
@@ -194,10 +197,12 @@ class Source:
         place = review.folder / 'heads.json'
         seen = redpen.read_json(place, {})
         settled_mark, rounded_mark = review.folder / 'settled', review.folder / 'rounded'
-        is_settling, is_rounding = not settled_mark.exists(), not rounded_mark.exists()
+        # Rounded anew where the mark is of a look that missed files (rounded_as: one whose folder went with it).
+        is_settling, is_rounding = not settled_mark.exists(), redpen.read_bytes(rounded_mark) != rounded_as
         trees = {}
         for key, file in review.entries():
-            top = None if file.get('link') else redpen.repository_top(os.path.dirname(file['path']) or '/')
+            # A deleted file's folder may be gone with it: its work tree is the nearest folder's that is there.
+            top = None if file.get('link') else redpen.repository_top(redpen.existing_folder(file['path']))
             if top:
                 trees.setdefault(top, []).append((key, file))
         # The rounds to close, oldest first: [commit, [(key, the committed text)], whether HEAD moved on to it].
@@ -217,11 +222,20 @@ class Source:
                     if taken:
                         steps.append([commit, taken, is_forward])
             if is_settling or is_rounding or not seen.get(top):
-                as_is = self.committed_as_is(top, head, files, is_rounding)
-                if as_is and steps and steps[-1][0] == head:
-                    steps[-1][1].extend(as_is)
-                elif as_is:
-                    steps.append([head, as_is, True])
+                # Each with the commit that took it, the last to change it, oldest first.
+                paths = dict(files)
+                took = {}
+                for key, text in self.committed_as_is(top, head, files, is_rounding):
+                    name = os.path.relpath(paths[key]['path'], top)
+                    last = (redpen.git(top, 'log', '-1', '--format=%H %ct', head, '--', name) or b'').decode().split()
+                    commit, when = (last[0], int(last[1])) if len(last) == 2 else (head, 0)
+                    took.setdefault((when, commit), []).append((key, text))
+                for (when, commit), as_is in sorted(took.items()):
+                    step = next((step for step in steps if step[0] == commit), None)
+                    if step:
+                        step[1].extend(as_is)
+                    else:
+                        steps.append([commit, as_is, True])
         newest = None
         closing = [index for index, step in enumerate(steps) if step[2]]
         for index, (commit, taken, is_forward) in enumerate(steps):
@@ -247,12 +261,15 @@ class Source:
                 todo.append((key, file, base, orig, text))
             if not todo:
                 continue
-            # HEAD moved off where it was: the round of this commit, where follow_rewrite() found it one (an
-            # amend, whose changes it takes), else no round, the files moved with HEAD.
+            # HEAD moved off where it was (not is_forward) to a commit with no round: no round, the files moved
+            # with HEAD.
             journal = review.journal()
-            amended = None if is_forward else next(
+            # The round of this commit, where there is one already: of an amend (follow_rewrite() found it one,
+            # and it takes the amend's changes), or of a commit a file is found late to have been taken by.
+            amended = next(
                 (entry['group'] for entry in journal if entry.get('commit') == commit[:10] and entry.get('group')
-                 and not entry['isUndone'] and not entry.get('isGone') and not entry.get('isMoved')), None)
+                 and entry.get('target') == 'orig' and not entry['isUndone'] and not entry.get('isGone')
+                 and not entry.get('isMoved')), None)
             group = amended or f'commit-{time.time_ns():x}'
             marks = {'commit': commit[:10], 'files': len(todo), **({} if is_forward or amended else {'isMoved': True})}
             members = {(entry['key'], entry['target']): entry['id'] for entry in journal if entry.get('group') == amended} if amended else {}
@@ -281,9 +298,9 @@ class Source:
             newest = redpen.shown_entry(entries[0], entries) if entries else newest
         if any(seen.get(top) != head for top, head in heads.items()):
             redpen.write_atomic(place, json.dumps({**seen, **heads}, indent=1).encode())
-        for mark, is_new in ((settled_mark, is_settling), (rounded_mark, is_rounding)):
+        for mark, is_new, said in ((settled_mark, is_settling, b''), (rounded_mark, is_rounding, rounded_as)):
             if is_new:
-                redpen.write_atomic(mark, b'')
+                redpen.write_atomic(mark, said)
         # Once: the one round a review of before rounds dropped its committed files as, by its commits.
         if not (review.folder / 'split').exists():
             self.split_rounds()

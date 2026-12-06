@@ -133,7 +133,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the commit, and the session's next edit of it is the session's alone. A file committed as it is
   before the review kept HEAD (its text HEAD's, its baseline not) is taken so too, once, at the first
   look (`review/settled` marks it done); and a review of before rounds drops the files committed as
-  they read once, as one round (`review/rounded`), which then becomes the rounds its commits would have
+  they read once (`review/rounded`), each into the round of the commit that changed it last (a file
+  deleted with its folder too, which an earlier look missed: the mark says which look it was, and an
+  older one is looked at anew, once), which then become the rounds its commits would have
   closed, once (`review/split`, `split_rounds()`): each "Committed in <sha>" line History had of before
   is a round, of what that commit took, and the one round keeps what no such line tells of. A commit of
   someone else's change to a file the session has no change in (its last edit left the text the round

@@ -62,7 +62,8 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
                     closes a round, what it committed of the session's changes leaving the review
   settled           there once the files committed as they are before HEAD was kept were taken so
   rounded           there once the files committed as they read before a commit closed a round were
-                    taken out of the review so, as one round
+                    taken out of the review so, each into its commit's round; it says which look that was
+                    (the session kind's rounded_as), and an older look's is done anew
   rounds/<id>/      what went with a closed round beside its journal entries: outline.json, the
                     overview as it read then, cut to the round's files
   split             there once that one round was made the rounds its commits would have closed (the
