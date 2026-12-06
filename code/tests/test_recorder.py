@@ -108,8 +108,8 @@ class ShellCommands(unittest.TestCase):
 
     def test_a_script_given_a_glob_moves_files_the_command_names_only_where_they_were(self):
         # The command's words name the files by a glob, where they are; the script moves each into a folder
-        # it makes, and edits one there. Its own new file there, which the command does not name, is not
-        # recorded.
+        # it makes, and edits one there. Its own new file there, which the command does not name, is the
+        # command's too.
         top, who = repo({'tests/t-weather.js': "import './helper.js';\n", 'tests/t-weather-browser.js': 'b\n',
                          'tests/other.js': 'o\n', 'move.sh': 'sub=$1; shift\nfor f in "$@"; do\n'
                          '  d=$(dirname "$f")/$sub; mkdir -p "$d"; echo x > "$d/made.js"; mv "$f" "$d/"\n'
@@ -125,7 +125,37 @@ class ShellCommands(unittest.TestCase):
             files[os.path.relpath(file['path'], top)] = (file['new'], (folder / 'outside' / entry.stem).exists())
         self.assertEqual(files, {'tests/t-weather.js': (False, False), 'tests/t-weather-browser.js': (False, False),
                                  'tests/weather/t-weather.js': (True, False),
-                                 'tests/weather/t-weather-browser.js': (True, False)})
+                                 'tests/weather/t-weather-browser.js': (True, False),
+                                 'tests/weather/made.js': (True, False)})
+
+    def test_a_new_file_beside_a_moved_one_in_a_folder_that_was_there_is_not_the_commands(self):
+        # The script moves the file into a folder with a tracked file in it: another new file there, which
+        # the command does not name, may be anyone's.
+        top, who = repo({'tests/t-a.js': 'a\n', 'tests/kept/b.js': 'b\n',
+                         'move.sh': 'mv "$2" "$(dirname "$2")/$1/"; echo x > "$(dirname "$2")/$1/made.js"\n'}), session()
+        shell(who, top, 'sh move.sh kept tests/t-a.js')
+        files = sorted(os.path.relpath(json.loads(entry.read_text())['path'], top)
+                       for entry in (store / who / 'files').glob('*.json'))
+        self.assertEqual(files, ['tests/kept/t-a.js', 'tests/t-a.js'])
+
+    def test_in_a_slow_tree_a_file_a_script_moves_is_found_by_where_it_was(self):
+        # Asked of the files the command names alone, by a glob too: the folder of one it took away is
+        # asked of after it, for the file moved and what the script made beside it since the command began.
+        script = 'sub=$1; shift\nfor f in "$@"; do d=$(dirname "$f")/$sub; mkdir -p "$d"; echo x > "$d/made.js"; mv "$f" "$d/"; done\n'
+        top, who = repo({'tests/t-weather.js': 'w\n', 'tests/t-list.js': 'l\n', 'tests/other.js': 'o\n',
+                         'move.sh': script}), session()
+        write(top, {'tests/old/stray.js': 's\n'})
+        time.sleep(0.02)
+        (store / 'slow-trees.json').write_text(json.dumps({str(top): time.time()}))
+        try:
+            shell(who, top, 'sh move.sh weather tests/t-weather*.js')
+            shell(who, top, 'sh move.sh list tests/t-list.js', 'second')
+        finally:
+            (store / 'slow-trees.json').unlink()
+        files = sorted(os.path.relpath(json.loads(entry.read_text())['path'], top)
+                       for entry in (store / who / 'files').glob('*.json'))
+        self.assertEqual(files, ['tests/list/made.js', 'tests/list/t-list.js', 'tests/t-list.js', 'tests/t-weather.js',
+                                 'tests/weather/made.js', 'tests/weather/t-weather.js'])
 
     def test_a_new_file_named_as_a_file_gone_before_the_command_is_not_its_move(self):
         # gone.py was deleted before the command, whose script deletes another file: a gone.py made

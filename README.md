@@ -56,7 +56,8 @@ in a git work tree (a `sed -i`, a script, an `rm` or `mv`), but not outside one:
 only the files it names, by name anywhere in it (in a script on its input too, whatever other paths its
 words name), by a glob, or, for an `rm` or `mv`, by a folder of theirs; and a new file with the name of a file it
 names and took away, which is that file moved (a script given `t-*.js` that moves each into a folder its
-words do not name), shown as a move. A command that makes more than a thousand new files made a tree, not
+words do not name), shown as a move, with the new files beside it in a folder the command made (the
+script's own `test.js` there). A command that makes more than a thousand new files made a tree, not
 edits (a `node_modules` set aside under a name git does not ignore, an archive unpacked): none of them is
 recorded. A hook cannot tell who wrote a file, so a change the command does
 not name (a formatter's on `.`, a background job's, another session's, an editor's) is left out rather
@@ -803,7 +804,9 @@ it names none; an `mv`'s destination too, not there yet, so a folder moved is it
 which the page pairs as moves; of a glob, the folders of the files it matches, as of a file named), each
 changed file by its signature. A new file with the name of a file the command names and took away is that
 file moved, and recorded, though the command's words do not name where it went (a script it runs moved
-it); another new file such a script makes, which they do not name either, is not. A command made of reading ones
+it), and so is a new file beside it in a folder the command made (one with no file in it before that git
+told of or tracks); a new file the script makes in a folder that was there, which the words do not name
+either, is not. A command made of reading ones
 alone (`ls`, `cat`, `grep`, `git log`, `sed` without `-i`, …) writing no output into a file is not
 watched; one is about 35 ms in all, 65 with git asked in a tree like camperaid's. A file changed
 already before the command (its last committed text then is no exact baseline), or one a command
@@ -818,8 +821,10 @@ the committed one, is kept as the session's own edit. A change by something no
 session records (your editor, a terminal) during a command still lands in the session's record, marked
 as edited elsewhere when the command ran long. A tree whose
 status took git over 1.5 seconds is asked, for a day, only of the files a command's text names, in a script
-on its input too, and whole only around an `rm`, `mv`, `unlink`, `trash` or `find -delete`
-(`~/.redpen/code/slow-trees.json`). The review page keeps its own state beside them, in the record's `review/`
+on its input too, and of those a glob among its words matches, and whole only around an `rm`, `mv`, `unlink`, `trash` or `find -delete`
+(`~/.redpen/code/slow-trees.json`); where such a command took a named file away, the file's folder (but the
+tree's top) is asked of after it, for the file moved there by a script and what it made beside it, by their
+change times since the command began. The review page keeps its own state beside them, in the record's `review/`
 folder; of the comments: `comments.json`, those waiting to be sent, `sent.jsonl`, the batches sent,
 `handed.jsonl`, which of the batches Claude was handed and how (`base/channel.py` keeps it),
 `answers.jsonl`, Claude's answers and the threads the user resolved, and `outline.json`, the overview

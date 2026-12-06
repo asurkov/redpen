@@ -28,7 +28,8 @@ server's index, http://127.0.0.1:7878/, lists every review.
 
 The page shows what the session's Edit and Write calls changed, and what its shell commands changed in
 a git work tree of the files each names (by name anywhere in it, a script on its input too, by a glob,
-or, for an `rm` or `mv`, by a folder; a file a script moved, named where it was, with its new place): a
+or, for an `rm` or `mv`, by a folder; a file a script moved, named where it was, with its new place and
+what the script made beside it in a new folder): a
 change a command does not name is not recorded, so name the files a script or a formatter writes, or
 use Edit. A git review (below) shows a work tree's every
 change, whoever made it. The page names the session's agent, Claude or Codex, over its answers.

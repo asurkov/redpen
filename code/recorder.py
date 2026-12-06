@@ -33,7 +33,8 @@ names none), with each changed file's signature, and post records what the comma
 the files it names: by name anywhere in it (in a script given on its input too), by a glob, or, for
 a command that deletes or moves, by a folder of theirs; and a new file with the name of a file it
 names and took away, which is that file moved (by a script it runs, to a place its words do not
-name). A hook cannot tell who wrote a file, so a
+name), with the new files beside it in a folder the command made. A hook cannot tell who wrote a
+file, so a
 change the command does not name (a formatter's on ".", a background job's, another session's, an
 editor's) is not recorded. Of what it names: a tracked file it changed or deleted, with its last
 committed text as its baseline, and a file it made, as new; a link as a link. A file that was changed
@@ -369,14 +370,20 @@ def commit_shell(session, name, agent=None):
         was = kept['changed']
         marks = kept.get('signatures') or {}
         now = changed(top, kept['paths'])
+        # The files the command names and took away: a new file with the name of one is that file, moved,
+        # though the command names it only where it was (a script it runs moved the files a glob gave it,
+        # each into a folder its words do not name).
+        cwd = before.get('cwd') or '/'
+        taken_away = {path for path, kind in now.items()
+                      if kind == 'gone' and was.get(path) != 'gone' and is_named(path, command, cwd, kept['paths'])}
+        now.update(made_near(top, taken_away, kept['paths'], now, began))
+        moved_names = {os.path.basename(path) for path in taken_away}
+        # And a new file beside it in a folder the command made is the command's too: the script's own (an
+        # index it writes into each folder it moves files into).
+        made_folders = new_folders(top, {os.path.dirname(path) for path, kind in now.items()
+                                         if kind == 'made' and path not in was and os.path.basename(path) in moved_names}, was)
         # A command that made more files than made_files made a tree, not edits: none of them is recorded.
         is_flood = sum(kind == 'made' and path not in was for path, kind in now.items()) > made_files
-        # The files the command names and took away, by their names: a new file of such a name is that file,
-        # moved, though the command names it only where it was (a script it runs moved the files a glob gave
-        # it, each into a folder its words do not name).
-        cwd = before.get('cwd') or '/'
-        taken_away = {os.path.basename(path) for path, kind in now.items()
-                      if kind == 'gone' and was.get(path) != 'gone' and is_named(path, command, cwd, kept['paths'])}
         for path, kind in now.items():
             if is_flood and kind == 'made' and path not in was:
                 continue
@@ -384,7 +391,8 @@ def commit_shell(session, name, agent=None):
             if was.get(path) == kind and (kind == 'gone' or marks.get(path, file_signature(path)) == file_signature(path)):
                 continue
             # A change the command does not name may be anyone's: a hook cannot tell who wrote a file.
-            is_moved = kind == 'made' and path not in was and os.path.basename(path) in taken_away
+            is_moved = kind == 'made' and path not in was and (os.path.basename(path) in moved_names
+                                                               or os.path.dirname(path) in made_folders)
             if not is_moved and not is_named(path, command, cwd, kept['paths']):
                 continue
             # Another session's own edit, made while the command ran, is that session's.
@@ -405,8 +413,8 @@ def commit_shell(session, name, agent=None):
                     continue
                 record(session, path, *old)
             # Changed before the command, or perhaps by someone else while a long one ran, or one the
-            # command does not mention (your editor's save while it ran, say), unless it is a file it moved:
-            # its diff may take in changes not the session's.
+            # command does not mention (your editor's save while it ran, say), unless it is a file it moved or
+            # made beside one: its diff may take in changes not the session's.
             if kind != 'gone' and (path in was or is_long or os.path.basename(path) not in command and not is_moved):
                 write_atomic(store / session / 'outside' / key(path), b'')
             added = True
@@ -441,6 +449,37 @@ def is_named(path, command, cwd, named):
                                                              for before, word in zip([''] + words, words) if before == 'cd']]
     return any(fnmatch.fnmatchcase(path, os.path.normpath(os.path.join(folder, os.path.expanduser(word.rstrip(';')))))
                for word in words if glob_marks.search(word) for folder in folders)
+
+
+def made_near(top, taken_away, asked, now, began):
+    """The new files in the folders of the files a command took away, where git was not asked of those
+    folders (a slow tree is asked of the files a command names alone, and a file a script moves lands by
+    where it was): {path: 'made'}, of those written or moved there since the command began, which git's
+    status before it does not tell. Not at the tree's top, whose status is the whole tree's."""
+    folders = sorted({os.path.dirname(path) for path in taken_away} - {top})
+    if not asked or not folders:
+        return {}
+    folders = [folder for folder in folders
+               if not any((folder + os.sep).startswith(place.rstrip(os.sep) + os.sep) for place in asked)]
+    found = {}
+    for path, kind in (changed(top, folders) if folders else {}).items():
+        try:
+            if kind == 'made' and path not in now and os.lstat(path).st_ctime >= began:
+                found[path] = kind
+        except OSError:
+            pass
+    return found
+
+
+def new_folders(top, folders, was):
+    """Of the folders, those a command made: with no file there before it that git told of, new or
+    changed (was), and none that git tracks."""
+    folders = sorted(folder for folder in folders if not any(path.startswith(folder + os.sep) for path in was))
+    listed = git(top, 'ls-files', '-z', '--', *folders) if folders else None
+    if listed is None:
+        return set()
+    tracked = [os.path.join(top, os.fsdecode(name)) for name in listed.split(b'\0') if name]
+    return {folder for folder in folders if not any(path.startswith(folder + os.sep) for path in tracked)}
 
 
 def note_agent(session, path, agent):
@@ -593,10 +632,13 @@ def work_trees(session, cwd):
 def mentioned_paths(command, cwd):
     """The paths a shell command's text names anywhere in it, quoted in a script on its input too, read
     from its folder and from each folder a cd in it goes to: a file there, or a path with a / in it whose
-    folder is there (a file the command may make); as git spells them, at most mentioned_cap."""
+    folder is there (a file the command may make), and the files a glob among its words matches; as git
+    spells them, at most mentioned_cap."""
     words = command_words(command)
     folders = [cwd] + [os.path.join(cwd, os.path.expanduser(word)) for before, word in zip([''] + words, words) if before == 'cd']
-    found = []
+    found = [os.path.realpath(path) for word in words if glob_marks.search(word) for folder in folders
+             for path in sorted(glob.glob(os.path.normpath(os.path.join(folder, os.path.expanduser(word.rstrip(';'))))))
+             if os.path.isfile(path)][:mentioned_cap]
     for token in dict.fromkeys(path_like.findall(command)):
         for folder in folders:
             path = os.path.normpath(os.path.join(folder, os.path.expanduser(token)))
