@@ -1622,6 +1622,16 @@ class Revisions(unittest.TestCase):
         listing = self.rv.listing()
         self.assertEqual((listing['prTitle'], listing['prState'], listing['prAuthor']), ('Upper case', 'draft', 'ana'))
 
+    def test_a_pr_with_commits_the_review_has_not_is_said_to_be_behind(self):
+        def told(head, fetched):
+            said = {'title': 'T', 'state': 'open', 'author': 'ana', 'head': head}
+            write(self.rv.folder, {'github.json': json.dumps({'data': {**self.github_data(), 'pr': said}, 'checked': time.time(), 'fetched': fetched})})
+            return self.rv.listing().get('prBehind')
+        self.assertIsNone(told(self.head, time.time() + 60))
+        self.assertIs(told('f' * 40, time.time() + 60), True)
+        # Asked before the review was made, GitHub says nothing of it: the review may be of the newer head.
+        self.assertIsNone(told('f' * 40, time.time() - 3600))
+
     def test_a_prs_facts_are_its_title_its_author_its_head_and_one_state(self):
         github = review.shared('github')
         told = lambda **more: {'title': 'T', 'state': 'open', 'draft': False, 'merged': False, 'user': {'login': 'ana'},

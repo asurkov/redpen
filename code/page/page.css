@@ -1986,6 +1986,12 @@ body.docPage #changeSteps {
   font-weight: normal;
 }
 
+/* Behind: the PR has commits the review has not, look again. */
+#title .state.again,
+#prLink .state.again {
+  color: var(--accent);
+}
+
 #prLink {
   flex: none;
   white-space: nowrap;

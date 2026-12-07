@@ -17,7 +17,7 @@ PR was rebased), what was accepted is put into the new base's text where it fits
 carried over (rebased_text() in plugins/git.py).
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import difflib, json, os, pathlib, re, threading, time
+import datetime, difflib, json, os, pathlib, re, threading, time
 
 KIND = 'revisions'
 ORDER = 20
@@ -216,7 +216,8 @@ class Source:
         many of its drafts for GitHub a push would send (toPush), where the PR is on GitHub (prUrl) and its
         files as the head has them (prFilesUrl, which a file's prAnchor and a line follow, as
         base/github.py's line_url() makes them), and what GitHub last said of it, once asked: its title,
-        its state (open, draft, merged or closed) and who opened it (prTitle, prState, prAuthor)."""
+        its state (open, draft, merged or closed) and who opened it (prTitle, prState, prAuthor), and
+        whether it has commits the review has not (prBehind, is_behind())."""
         extra = {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': self.of.get('pr'),
                  'rebased': self.of.get('rebased')}
         if not self.of.get('pr'):
@@ -228,7 +229,20 @@ class Source:
                 'canPush': bool(os.environ.get('GITHUB_TOKEN')),
                 'prUrl': github.pr_url(*self.pr()), 'prFilesUrl': github.files_url(*self.pr(), self.of['head']),
                 **{name: told[fact] for name, fact in (('prTitle', 'title'), ('prState', 'state'), ('prAuthor', 'author'))
-                   if isinstance(told.get(fact), str)}}
+                   if isinstance(told.get(fact), str)},
+                **({'prBehind': True} if self.is_behind() else {})}
+
+    def is_behind(self):
+        """Whether the PR has commits the review has not: GitHub, asked since the review was last made, named
+        another head than the review's. Asked before that it says nothing, as the review may be of a newer
+        head than the one GitHub named then."""
+        cache = self.github_cache()
+        head = ((cache.get('data') or {}).get('pr') or {}).get('head')
+        try:
+            made = datetime.datetime.fromisoformat(self.of.get('updated') or '').timestamp()
+        except ValueError:
+            return False
+        return bool(head) and head != self.of['head'] and (cache.get('fetched') or 0) > made
 
     def changes_named(self):
         return (f"the changes of the PR {self.of['pr']}" if self.of.get('pr') else

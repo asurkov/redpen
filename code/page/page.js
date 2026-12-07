@@ -2948,7 +2948,7 @@ let prDrawn = null;
 function drawPr(listing) {
   const title = listing.round?.of || listing.title;
   state.pr = listing.prUrl ? { name: listing.pr, url: listing.prUrl, filesUrl: listing.prFilesUrl, title: listing.prTitle,
-    state: listing.prState, author: listing.prAuthor } : null;
+    state: listing.prState, author: listing.prAuthor, isBehind: Boolean(listing.prBehind) } : null;
   // Drawn anew only when it reads otherwise: a link made again under the pointer loses its hover.
   const drawing = JSON.stringify([title, state.pr]);
   if (drawing === prDrawn) {
@@ -2962,7 +2962,9 @@ function drawPr(listing) {
     return;
   }
   const [repo, number] = pr.name.split('#');
-  const stateWord = () => (pr.state && pr.state !== 'open' ? [span('state', pr.state)] : []);
+  // After the link: the PR's state, and "behind" once the PR has commits the review has not.
+  const stateWord = () => [...(pr.state && pr.state !== 'open' ? [span('state', pr.state)] : []),
+    ...(pr.isBehind ? [span('state again', 'behind')] : [])];
   const link = Object.assign(document.createElement('a'), { href: pr.url, target: '_blank', rel: 'noopener', title: prWords() });
   link.append(`${pr.name} ↗`);
   byId('title').replaceChildren(link, ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
@@ -2972,11 +2974,12 @@ function drawPr(listing) {
 }
 
 // What a PR's link says of it under the pointer: its title, its state and who opened it, as far as GitHub
-// was asked, and where the link goes.
+// was asked, that the review is behind it where it is, and where the link goes.
 function prWords() {
-  const { name, title, state: stateWord, author } = state.pr;
+  const { name, title, state: stateWord, author, isBehind } = state.pr;
   const facts = [stateWord, author && `by ${author}`].filter(Boolean).join(', ');
-  return [title, facts, `Open ${name} on GitHub`].filter(Boolean).join('\n');
+  const behind = isBehind && 'Behind: the PR has commits this review has not. Run the review again with its new head';
+  return [title, facts, behind, `Open ${name} on GitHub`].filter(Boolean).join('\n');
 }
 
 // Where the open file is among the PR's files on GitHub, as the review's head has them (the listing's
