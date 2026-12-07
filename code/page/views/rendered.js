@@ -8,7 +8,7 @@
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change}).
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { button, commentWords, draftEdit } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton } from '../editor.js';
 import { copyOf } from '../places.js';
 import { byId, copied, span } from '../ui.js';
 
@@ -418,10 +418,7 @@ function fillChip(chip) {
   // One button leads, filled: what the chip is there for. Accept, on a change to review; with nothing to
   // accept, what is said of the text (isLead), or the way to where the change is accepted.
   const revise = (title, isOff, isLead = false) => {
-    const made = button(chip, words.verb, () => openRenderedBox(), isLead ? 'main' : '');
-    made.dataset.key = 'r';
-    made.title = title;
-    made.disabled = isOff;
+    commentButton(chip, words, title, () => openRenderedBox(), isLead ? 'main' : '').disabled = isOff;
   };
   const copy = () => {
     button(chip, 'Copy source', copySource).title = 'Copy the lines of the source this comes from, or of the text selected';
@@ -434,11 +431,11 @@ function fillChip(chip) {
   const github = () => {
     if (shell.githubUrl(null)) {
       const target = renderedTarget();
-      button(chip, 'GitHub ↗', () => window.open(shell.githubUrl(renderedTarget()), '_blank', 'noopener'))
-        .title = !target ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: where this text is in the source is not known'
+      githubButton(chip, () => shell.githubUrl(renderedTarget()),
+        !target ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: where this text is in the source is not known'
           : shell.isOffGitHubDiff(target)
             ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: these lines are unchanged and outside the diff GitHub shows'
-            : 'Open the lines of the source this comes from among the PR\'s files on GitHub';
+            : 'Open the lines of the source this comes from among the PR\'s files on GitHub');
     }
   };
   if (renderedView.block) {
@@ -484,13 +481,12 @@ function fillChip(chip) {
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  const made = button(chip, selected ? `${label} selection` : label, () => actRendered(), isAccepted ? '' : 'main');
-  made.dataset.key = 'a';
-  made.title = selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
-    : `${label} the lines of the source this change comes from (a)`;
-  const goingOn = button(chip, '↓', () => actRendered(true), 'goOn');
-  goingOn.dataset.key = 'Space';
-  goingOn.title = `${label}, then on to the next change (Space)`;
+  const [made, goingOn] = actionPair(chip, selected ? `${label} selection` : label, 'a', actRendered, {
+    title: selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
+      : `${label} the lines of the source this change comes from (a)`,
+    named: label,
+    kind: isAccepted ? '' : 'main',
+  });
   made.disabled = goingOn.disabled = !spans.length;
   revise(`${words.title('change')} (r)`, !change.placed);
   copy();

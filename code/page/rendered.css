@@ -246,15 +246,14 @@ th.reviewed {
   user-select: none;
 }
 
+/* What the page's sheet gives its buttons, which the doc's frame is without; their size, the ↓ and the
+   key's cap are actions.css's, linked after this sheet, as a change's bar in the source has them. */
 .chip button {
-  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--ground);
   color: inherit;
   font: inherit;
-  font-size: 11px;
-  line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -278,24 +277,6 @@ th.reviewed {
 .chip button.main:hover:not(:disabled) {
   background: var(--accent);
   filter: brightness(1.08);
-}
-
-.chip button.goOn {
-  margin-left: -4px;
-  padding: 0 5px;
-}
-
-/* A button's key, as a key's cap. */
-.chip button[data-key]::after {
-  content: attr(data-key);
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 3px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--dim);
-  font: 10px/12px ui-monospace, Menlo, monospace;
-  vertical-align: 1px;
 }
 
 /* On the filled button, in its own ink. */

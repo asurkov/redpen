@@ -741,18 +741,6 @@ body.listHidden #splitter {
   user-select: none;
 }
 
-.changeBar button {
-  padding: 0 8px;
-  line-height: 18px;
-  font-size: 11px;
-}
-
-/* The action beside it, then on to the next change: close to it, and small. */
-.changeBar button.goOn {
-  margin-left: -4px;
-  padding: 0 5px;
-}
-
 /* Under the selection's buttons, or a comment box, a change's own are hidden: the widget's stand in
    their place. */
 .changeBar.yielded {
@@ -769,19 +757,6 @@ body.listHidden #splitter {
    the accent. */
 .changeBar.current {
   background: var(--chosen);
-}
-
-/* A button's key, as a key's cap. */
-.changeBar.current button[data-key]::after {
-  content: attr(data-key);
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 3px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--dim);
-  font: 10px/12px ui-monospace, Menlo, monospace;
-  vertical-align: 1px;
 }
 
 /* With the focus outside the page, in the chat say, the keys do nothing: the bar says so instead. */

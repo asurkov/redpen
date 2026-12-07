@@ -1,0 +1,31 @@
+/* A change's buttons, the same under its lines in the source (.changeBar, drawn by editor.js) and under its
+   block in a rendered doc (.chip, in the doc's own frame, which links this sheet and rendered.css, not
+   page.css): actionPair(), commentButton() and githubButton() in editor.js make them. */
+.changeBar button,
+.chip button {
+  padding: 0 8px;
+  line-height: 18px;
+  font-size: 11px;
+}
+
+/* The action beside it, then on to the next change: close to it, and small. */
+.changeBar button.goOn,
+.chip button.goOn {
+  margin-left: -4px;
+  padding: 0 5px;
+}
+
+/* A button's key, as a key's cap: on the current change's bar, and on the chip, which is the current
+   change's alone. */
+.changeBar.current button[data-key]::after,
+.chip button[data-key]::after {
+  content: attr(data-key);
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--dim);
+  font: 10px/12px ui-monospace, Menlo, monospace;
+  vertical-align: 1px;
+}

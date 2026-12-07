@@ -617,14 +617,12 @@ export class DiffView {
     // Revise: what to change, or what to ask before accepting, for the agent; with Accept, what a change's
     // review comes to. In a PR's review, whose comments are drafts for GitHub, it is Comment.
     const words = commentWords(this.agent, this.delivery);
-    const revise = button(bar, words.verb, () => this.openBox(this.changeTarget(change)));
-    revise.dataset.key = 'r';
-    revise.title = `${words.title('change')} (r)`;
+    commentButton(bar, words, `${words.title('change')} (r)`, () => this.openBox(this.changeTarget(change)));
     // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
     // githubUrl()); lines taken away, by the line of the text shown they stood at.
     const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
     if (url) {
-      button(bar, 'GitHub ↗', () => window.open(url, '_blank', 'noopener')).title = 'Open these lines among the PR\'s files on GitHub';
+      githubButton(bar, () => url, 'Open these lines among the PR\'s files on GitHub');
     }
     return zone;
   }
@@ -633,15 +631,11 @@ export class DiffView {
   // to the next change, as Space does. isKeyShown: the current bar shows the keys after the words.
   actionButtons(parent, spansActed, isKeyShown) {
     for (const [action, label, key] of this.changeActions) {
-      const made = button(parent, label, () => this.handlers.act(action, spansActed));
+      const act = isGoingOn => this.handlers.act(action, spansActed, isGoingOn);
       if (key) {
-        made.title = `${label} (${key})`;
-        const goingOn = button(parent, '↓', () => this.handlers.act(action, spansActed, true), 'goOn');
-        goingOn.title = `${label}, then on to the next change (Space)`;
-        if (isKeyShown) {
-          made.dataset.key = key;
-          goingOn.dataset.key = 'Space';
-        }
+        actionPair(parent, label, key, act, { isKeyShown });
+      } else {
+        button(parent, label, () => act(false));
       }
     }
   }
@@ -803,6 +797,40 @@ export function button(parent, label, act, kind) {
   made.textContent = label;
   made.className = kind || '';
   made.addEventListener('click', act);
+  return made;
+}
+
+// A change's button for an action and, close beside it, ↓: the same, then on to the next change, as Space
+// does; under its lines in the source and under its block in a rendered doc alike (actions.css). act(isGoingOn)
+// carries it out. key: the key that does, shown after the word with isKeyShown; title, what the button says
+// it does, where more than its word; named, the action's word in ↓'s title, where the label says more; kind,
+// the button's. Returns the two.
+export function actionPair(parent, label, key, act, { title, named = label, isKeyShown = true, kind } = {}) {
+  const made = button(parent, label, () => act(false), kind);
+  made.title = title || `${label} (${key})`;
+  const goingOn = button(parent, '↓', () => act(true), 'goOn');
+  goingOn.title = `${named}, then on to the next change (Space)`;
+  if (isKeyShown) {
+    made.dataset.key = key;
+    goingOn.dataset.key = 'Space';
+  }
+  return [made, goingOn];
+}
+
+// The button that opens the box of a comment on a change or on text, r its key: Revise, or a PR review's
+// Comment (words: commentWords()).
+export function commentButton(parent, words, title, open, kind) {
+  const made = button(parent, words.verb, open, kind);
+  made.dataset.key = 'r';
+  made.title = title;
+  return made;
+}
+
+// In a PR's review, the way to lines among the PR's files on GitHub: url(), where they are there, asked as
+// the button is pressed.
+export function githubButton(parent, url, title) {
+  const made = button(parent, 'GitHub ↗', () => window.open(url(), '_blank', 'noopener'));
+  made.title = title;
   return made;
 }
 

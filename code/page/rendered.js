@@ -37,7 +37,7 @@ export class RenderedView {
     await new Promise(resolve => {
       this.frame.addEventListener('load', resolve, { once: true });
       this.frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">'
-        + '<link rel="stylesheet" href="../../page/tokens.css"><link rel="stylesheet" href="../../page/rendered.css">'
+        + '<link rel="stylesheet" href="../../page/tokens.css"><link rel="stylesheet" href="../../page/rendered.css"><link rel="stylesheet" href="../../page/actions.css">'
         + `</head><body><main>${html}</main></body></html>`;
     });
     const doc = this.frame.contentDocument;
