@@ -564,6 +564,22 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub; its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
+- With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
+  last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
+  while there is a text to read and have their own **Describe**, it has the **Review text**, which
+  GitHub shows over a review's comments, and **Comments · N**: your drafts in the order they are stepped
+  through, each row a way to its place, the one last stepped to marked, the head's ↑ and ↓ stepping
+  through them. **Write** asks Claude for the text the way Describe asks for the overview (an ask
+  `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told
+  the drafts in that order, each with its place and the lines it quotes, and the text there is
+  (`Source.review_text_asked()` in `plugins/revisions.py`), and hands the new one in by
+  `review.py --outline <review>` with `{"body": "<Markdown>"}`, alone or beside an overview's items.
+  **Edit** changes it in place (Save or Cmd+Enter; Esc leaves it as it was), and the text is then
+  yours: Claude's replaces it only once **Write again** asks. Under the text the drawer says who left it
+  as it reads and when, and how many comments were made, edited or deleted since. It is kept with the
+  drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`). A push does not send it
+  yet: the pending review's text is still the drafts GitHub takes on no line. On the doc page a drawer
+  floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown

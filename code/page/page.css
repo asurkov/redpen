@@ -1472,6 +1472,89 @@ button.commitFile.out:hover:not(:disabled) {
   font-weight: 600;
 }
 
+/* A PR's review: its text, as a comment's reads, with when it was written under it, or the box to edit it
+   in; its comments, each row a way to its place as a block's is; and the changes by purpose folded under
+   them, the fold's head an item's. */
+#outline .reviewText .said {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+#outline .reviewText .said p,
+#outline .reviewText .said ul,
+#outline .reviewText .said ol,
+#outline .reviewText .said pre {
+  margin: 0 0 6px;
+}
+
+#outline .reviewText .said ul,
+#outline .reviewText .said ol {
+  list-style: revert;
+  padding-left: 18px;
+}
+
+#outline .reviewText .said li {
+  display: list-item;
+  margin: 0;
+  padding: 0;
+}
+
+#outline .reviewText .written {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+#outline .reviewText textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 160px;
+  margin: 4px 0;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+#outline .reviewText .foot {
+  display: flex;
+  gap: 6px;
+}
+
+#outline .comments .note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#outline .purpose > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+#outline .purpose > summary .title {
+  font-weight: 600;
+}
+
+#outline .purpose > summary .title::before {
+  content: '▸ ';
+  color: var(--dim);
+}
+
+#outline .purpose[open] > summary .title::before {
+  content: '▾ ';
+}
+
+#outline .purpose > p {
+  margin: 8px 10px;
+}
+
 .drawerHead {
   display: flex;
   justify-content: space-between;

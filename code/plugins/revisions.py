@@ -8,7 +8,9 @@ with no files checked out.
 Accept marks a change reviewed, the review's baseline as ever. There is nothing to reject into nor to
 commit: neither is offered. A PR's review: its threads on GitHub show read only, each resolved or reopened
 there on a click (with GITHUB_TOKEN); a comment made on it is a draft for GitHub, review/github-drafts.json,
-which reaches no session: Push sends the drafts as your pending review, which you submit on GitHub. Run again with another head (the PR got commits), the head's texts are read
+which reaches no session: Push sends the drafts as your pending review, which you submit on GitHub. The
+review's text, which GitHub shows over those comments, is kept with the drafts: Claude writes it when the
+page asks, you edit it there (review_text()). Run again with another head (the PR got commits), the head's texts are read
 anew and what was accepted stays, so a change still in the head stays reviewed; with another base (the
 PR was rebased), what was accepted is put into the new base's text where it fits, as a git review's is
 carried over (rebased_text() in plugins/git.py).
@@ -18,6 +20,9 @@ import difflib, json, os, pathlib, re, threading, time
 
 KIND = 'revisions'
 ORDER = 20
+# A PR review's text is kept up to this many characters: GitHub takes 65536 of a review's body, and a push
+# adds the comments it can place on no line.
+review_text_chars = 40000
 
 
 def opened(review):
@@ -292,6 +297,83 @@ class Source:
         drafts['comments'].remove(found)
         self.keep_drafts(drafts)
         return True
+
+    # The text of the user's review of a PR, which GitHub shows over the review's line comments: Claude
+    # writes it when the page asks (review.py --outline, {"body"}), the user edits it there. Kept with the
+    # drafts (text, {body, time, by, seen}): by, who left it as it reads ('claude' or 'user'); seen, the
+    # drafts it was written from, each by its id with its text's hash.
+
+    def review_text(self):
+        """The review's text as kept, {body, time, by, seen}; None before any."""
+        text = self.drafts().get('text')
+        return text if isinstance(text, dict) and isinstance(text.get('body'), str) and text['body'] else None
+
+    def waiting_drafts(self, drafts):
+        """The drafts no submitted review has, as drafted_threads() shows them."""
+        states = {r.get('id'): r.get('state') for r in ((self.github_cache().get('data') or {}).get('reviews') or [])}
+        return [c for c in drafts['comments'] if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')]
+
+    def seen_drafts(self, drafts):
+        return {c['id']: redpen.sha((c.get('text') or '').encode())[:16] for c in self.waiting_drafts(drafts)}
+
+    def set_review_text(self, body, by):
+        """Keeps the review's text as its writer left it, with the drafts as they read now; an empty one
+        takes it away."""
+        drafts = self.drafts()
+        body = body.strip()[:review_text_chars]
+        if body:
+            drafts['text'] = {'body': body, 'time': redpen.now(), 'by': by, 'seen': self.seen_drafts(drafts)}
+        else:
+            drafts.pop('text', None)
+        self.keep_drafts(drafts)
+
+    def outline_extra(self):
+        """What a PR review's page shows with the overview, in the same drawer (review): the review's text
+        (body, time, by), how many drafts were added, edited or deleted since it was written (changed), how
+        many there are (drafts), and where an ask for the text is (asked, as Review.asked_state() says)."""
+        if not self.of.get('pr'):
+            return {}
+        text = self.review_text() or {}
+        now, seen = self.seen_drafts(self.drafts()), text.get('seen') or {}
+        return {'review': {'body': text.get('body') or '', 'time': text.get('time'), 'by': text.get('by'),
+                           'changed': sum(now.get(c) != seen.get(c) for c in now.keys() | seen.keys()) if text else 0,
+                           'drafts': len(now), 'asked': self.review.asked_state('text')}}
+
+    def outline_signature(self):
+        """What changes with what outline_extra() shows: the drafts' file."""
+        return redpen.signature(self.review.folder / 'github-drafts.json')
+
+    def review_text_asked(self):
+        """What tells the model to write the review's text: the PR, the user's drafts in the order of its
+        files and their lines, each with its place and the lines it quotes, the text there is, and the
+        command that takes the new one."""
+        # As the page lists them: by where a reader meets each file, where the listing says it (readingOrder),
+        # then by path and line.
+        order = {listed['key']: listed.get('readingOrder', 0) for listed in self.review.listing()['files']}
+        drafts = sorted(self.waiting_drafts(self.drafts()),
+                        key=lambda c: (order.get(c.get('key'), len(order)), c.get('path') or '', c.get('start') or 0))
+        text = self.review_text()
+        told = [f"The user asked on the redpen review page for the text of their review of the PR {self.of['pr']}"
+                f"{self.diff_hint()}: what GitHub shows over the review's line comments once they submit it."]
+        if drafts:
+            told += ['', 'Their comments on the PR, drafts for GitHub, in the order of its files and their lines:']
+            for n, c in enumerate(drafts, 1):
+                told += ['', f"{n}. {self.pushed_form(c)['where']}:"]
+                if c.get('quote'):
+                    told.append(redpen.fenced(c['quote']))
+                told.append(f"Comment: {c.get('text') or ''}")
+        else:
+            told += ['', 'They have drafted no comment on it yet.']
+        if text:
+            whose = 'as the user edited it on the page' if text.get('by') == 'user' else 'written before these comments read as they do'
+            told += ['', f'The text there is, {whose}, which the new one replaces:', redpen.fenced(text['body'])]
+        return '\n'.join(told + [
+            '', f"Write it as JSON and run `python3 {redpen.here / 'review.py'} --outline {self.review.session}` with it on stdin:",
+            '```json', '{"body": "<the review\'s text, Markdown>"}', '```',
+            "Say in a sentence or two what the review comes to, then its main points in the comments' order, a line or "
+            'two each: what the comments bear out, not the comments again, and nothing they do not say. Keep what the '
+            'user wrote into the text there is, where it still holds. The user edits it on the page and submits it with '
+            'the comments.'])
 
     def threads(self):
         """The threads the review adds to its own: a PR's drafts for GitHub, then its threads there."""

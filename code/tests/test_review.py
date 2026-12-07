@@ -1613,6 +1613,72 @@ class Revisions(unittest.TestCase):
         self.rv.uncomment(comment['id'])
         self.assertEqual(self.rv.listing()['threads'], [])
 
+    def drafted(self, name, text):
+        return self.rv.comment({'key': listed(self.rv)[name]['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': name, 'text': text})
+
+    def test_a_prs_review_has_a_text_that_claude_writes_and_the_user_edits(self):
+        text = lambda: self.rv.outline_shown()['review']
+        self.assertEqual(text(), {'body': '', 'time': None, 'by': None, 'changed': 0, 'drafts': 0, 'asked': None})
+        on_a = self.drafted('a.md', 'Lower case, please.')
+        stamp = self.rv.listing()['outline']
+        # Claude's, alone: no overview comes with it.
+        shown = self.rv.set_outline({'body': 'Reads well. One nit on case.\n'})
+        self.assertEqual((shown['review']['body'], shown['review']['by'], shown['review']['changed'], shown['review']['drafts'], shown['items']),
+                         ('Reads well. One nit on case.', 'claude', 0, 1, []))
+        self.assertFalse((self.rv.folder / 'outline.json').exists())
+        self.assertNotEqual(self.rv.listing()['outline'], stamp)
+        # A draft made since, and one deleted: the text was written from neither.
+        self.drafted('b.md', 'Why B?')
+        self.assertEqual((text()['changed'], text()['drafts']), (1, 2))
+        self.rv.uncomment(on_a['id'])
+        self.assertEqual((text()['changed'], text()['drafts']), (2, 1))
+        # The user's edit is kept: Claude's does not replace it, unless they asked for a new one since.
+        self.rv.set_review_text('Mine.', 'user')
+        self.assertEqual((text()['body'], text()['by'], text()['changed']), ('Mine.', 'user', 0))
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.set_outline({'body': 'Claude again.'})
+        self.assertEqual((refused.exception.status, text()['body']), (409, 'Mine.'))
+        self.rv.describe('text')
+        self.rv.set_outline({'body': 'Claude again.'})
+        self.assertEqual((text()['body'], text()['by']), ('Claude again.', 'claude'))
+        # With an overview, both are kept; an empty text takes it away.
+        shown = self.rv.set_outline({'body': 'Both.', 'items': [{'title': 'A', 'blocks': [{'path': f'{self.top}/a.md'}]}]})
+        self.assertEqual((shown['review']['body'], [item['title'] for item in shown['items']]), ('Both.', ['A']))
+        self.rv.set_review_text('', 'user')
+        self.assertEqual((text()['body'], text()['by']), ('', None))
+        with self.assertRaises(review.Refusal):
+            self.rv.set_review_text(None, 'user')
+
+    def test_the_ask_for_the_reviews_text_tells_the_drafts_in_the_order_of_the_files(self):
+        self.drafted('b.md', 'Why B?')
+        self.drafted('a.md', 'Lower case, please.')
+        self.assertEqual(self.rv.describe('text'), {'asked': 'draft'})
+        self.assertEqual((self.rv.outline_shown()['review']['asked'], self.rv.asked_state(), self.rv.listing()['comments']), ('draft', None, []))
+        told = review.described(self.rv.comments(), self.rv)
+        self.assertIn('the text of their review of the PR me/docs#7', told)
+        self.assertIn(f'--outline {self.rv.session}', told)
+        self.assertLess(told.index('1. a.md:1:'), told.index('2. b.md:1:'))
+        self.assertIn('Comment: Lower case, please.', told)
+        self.assertNotIn('by purpose', told)
+        # Answered: it waits no more. The text there is goes with the next ask, and an overview is asked beside it.
+        self.rv.set_outline({'body': 'Two nits.'})
+        self.assertEqual((self.rv.comments(), self.rv.asked_state('text')), ([], None))
+        self.rv.describe()
+        self.rv.describe('text')
+        told = review.described(self.rv.comments(), self.rv)
+        self.assertIn('by purpose', told)
+        self.assertIn('The text there is, written before these comments read as they do, which the new one replaces:\n```\nTwo nits.\n```', told)
+        self.rv.set_outline({'body': 'Two nits, still.'})
+        self.assertEqual((self.rv.asked_state(), self.rv.asked_state('text')), ('draft', None))
+
+    def test_a_review_of_two_revisions_that_is_no_prs_has_no_text(self):
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, ''))
+        self.assertNotIn('review', rv.outline_shown())
+        for refused in (lambda: rv.set_outline({'body': 'Fine.'}), lambda: rv.describe('text')):
+            with self.assertRaises(review.Refusal) as said:
+                refused()
+            self.assertEqual(said.exception.status, 400)
+
     def test_a_file_the_pr_has_no_change_in_takes_no_comment_as_github_takes_none_there(self):
         with self.assertRaises(review.Refusal) as refused:
             self.rv.comment({'plain': str(self.top / 'long.md'), 'start': 2, 'end': 2, 'quote': 'l2', 'text': 'Why so long?'})

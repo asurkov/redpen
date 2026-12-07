@@ -118,6 +118,23 @@ work, with no overview or one older than those edits, of a fork of the session w
 (`$.model.fork`): nothing shows in the chat, and the fork's
 answer, the JSON alone, goes to `--outline` by the plugin, not by you.
 
+**Writing a PR review's text.** A PR review's drawer is **Review**: the text of the user's review, which
+GitHub shows over the review's comments, then their draft comments, each a way to its place, then the
+PR's changes by purpose (the overview, asked for by its own Describe). When the user presses **Write**
+there, the waiting command (or the hook) prints an ask for the text, with their drafts in the docs'
+order and the text there is. Write it as JSON on stdin of the same command:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --outline <review> <<'EOF'
+{"body": "<the review's text, Markdown>"}
+EOF
+```
+
+What the review comes to in a sentence or two, then its main points in the comments' order, a line or
+two each: what the comments bear out, not the comments again, and nothing they do not say. The user
+edits it on the page; a text they edited is kept, and the command refuses a new one until their **Write
+again** asks for it. `"body"` and an overview's `"items"` may go in one JSON.
+
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits

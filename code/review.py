@@ -21,7 +21,8 @@ Usage: review.py [--session ID] [--port N]   start the server unless it runs; pr
        review.py --generated PATH...         print those of the files their projects generate
        review.py --outline [REVIEW]          keep the overview of the changes, JSON read from stdin,
                                              for the page of REVIEW (the session's); say the changes
-                                             it leaves out
+                                             it leaves out; a PR review's, also the review's text
+                                             ({"body"})
        review.py --prompt-hook               UserPromptSubmit hook: hands the session's comments to
                                              the model, those no waiting command took
        review.py --count-comments            print how many comments of the session's and its git
@@ -858,8 +859,9 @@ class Review:
                 'threads': self.threads() + self.source.threads(),
                 # The overview kept, by its file's signature, where an ask for one is, and when the session's
                 # edits last changed the work, which may make it old.
+                # And what its kind shows with it, by what that changes with (a PR review's text and drafts).
                 'outline': {'signature': signature(self.folder / 'outline.json'), 'asked': self.asked_state(),
-                            'edited': self.edited()},
+                            'edited': self.edited(), 'extra': getattr(self.source, 'outline_signature', str)()},
                 # When a comment made now reaches Claude (delivery()), and how many sent ones nobody took.
                 'delivery': self.delivery(),
                 # Whether a git review's files are still being found.
@@ -1493,17 +1495,20 @@ class Review:
     # orig: as it was before), kept with the lines it named, so they are found again when lines above
     # them move, and marked stale when they are gone.
 
-    def describe(self):
+    def describe(self, what=None):
         """Asks Claude for the overview: an ask among the comments, sent at once while Claude's
-        command waits, else with the session's next message."""
+        command waits, else with the session's next message. With what, for what the review's kind has
+        written beside it: a PR review's text ('text')."""
+        if what is not None and (what != 'text' or not getattr(self.source, 'outline_extra', dict)()):
+            raise Refusal(400, 'Only a PR review has a text of its own to ask for.')
         channel = shared('channel')
         with channel.locked(self.sent):
-            if not any(comment.get('describe') for comment in self.comments()):
-                ask = {'id': f'{time.time_ns():x}', 'time': now(), 'describe': True}
+            if not any(map(asked_for(what), self.comments())):
+                ask = {'id': f'{time.time_ns():x}', 'time': now(), 'describe': True, **({'what': what} if what else {})}
                 write_atomic(self.folder / 'comments.json', json.dumps(self.comments() + [ask], indent=1).encode())
             if channel.watching(self.sent) == 'wait':
                 self.post(channel)
-        return {'asked': self.asked_state()}
+        return {'asked': self.asked_state(what)}
 
     def needs_overview(self):
         """Whether the work's changes have a part no overview covers: none written yet while the work has
@@ -1887,20 +1892,22 @@ class Review:
             out.append('=== Not shown, past what the question holds: ' + ', '.join(left))
         return '\n'.join(out)
 
-    def asked_state(self):
+    def asked_state(self, what=None):
         """Where the last ask for an overview is: 'draft', to go with the next message; 'sent', not
-        taken yet; 'taken', Claude writes it; None, answered, dropped or never asked."""
-        if any(comment.get('describe') for comment in self.comments()):
+        taken yet; 'taken', Claude writes it; None, answered, dropped or never asked. With what, the last
+        ask for what the review's kind has written beside the overview ('text': a PR review's text)."""
+        is_asked = asked_for(what)
+        if any(is_asked(comment) for comment in self.comments()):
             return 'draft'
         channel = shared('channel')
         asks = [(ask, comment) for ask in channel.records(self.sent) for comment in ask.get('comments') or []
-                if isinstance(comment, dict) and comment.get('describe')]
+                if is_asked(comment)]
         if not asks:
             return None
         # By the ask's own time, which now() wrote, as it writes the overview's; the log's is local.
         last, asked = asks[-1]
-        outline = read_json(self.folder / 'outline.json', {})
-        if isinstance(outline, dict) and str(outline.get('time') or '') >= str(asked.get('time') or ''):
+        written = self.source.review_text() if what else read_json(self.folder / 'outline.json', {})
+        if isinstance(written, dict) and str(written.get('time') or '') >= str(asked.get('time') or ''):
             return None
         handed = [line for line in channel.records(self.folder / 'handed.jsonl') if line.get('ask') == last.get('id')]
         if any(line.get('dropped') for line in handed):
@@ -1937,7 +1944,12 @@ class Review:
         """Keeps Claude's overview, each block's lines read from its file as it is now; refuses one that
         names a file the review does not have, or lines its file does not have, saying which. An update
         (keep, as outline_update_asked() asks for it) keeps the items of the one before that keep numbers,
-        as they are, each new item in the place of the one it replaces, else after them all."""
+        as they are, each new item in the place of the one it replaces, else after them all. A PR review's
+        text (body) is kept first, with the overview or alone (set_review_text())."""
+        if isinstance(data, dict) and data.get('body') is not None:
+            shown = self.set_review_text(data['body'])
+            if 'items' not in data and 'keep' not in data:
+                return shown
         items = data.get('items') if isinstance(data, dict) else None
         keep = data.get('keep') if isinstance(data, dict) else None
         before = (read_json(self.folder / 'outline.json', {}) or {}).get('items') or [] if keep is not None else []
@@ -2018,17 +2030,39 @@ class Review:
             }, indent=1).encode())
             asked_edited.unlink(missing_ok=True)
             asked_seen.unlink(missing_ok=True)
-            # An ask for it still waiting is answered: it goes, and is not told again.
-            left = [comment for comment in self.comments() if not comment.get('describe')]
-            if len(left) != len(self.comments()):
-                write_atomic(self.folder / 'comments.json', json.dumps(left, indent=1).encode())
-            answered = [ask for ask in channel.waiting(self.sent) if ask.get('comments')
-                        and all(isinstance(comment, dict) and comment.get('describe') for comment in ask['comments'])]
-            if answered:
-                channel.mark(self.sent, answered, 'outline')
+            self.ask_answered(channel)
         # With it, the commit message of the changes, for the page's Commit.
         if self.source.drafts_with_overview:
             self.keep_overview_commit(data.get('commit'), seen)
+        return self.outline_shown()
+
+    def ask_answered(self, channel, what=None):
+        """An ask for the overview still waiting (with what, for what the review's kind has written beside
+        it) is answered: it goes, and is not told again. Under the channel's lock, which the caller holds."""
+        is_asked = asked_for(what)
+        left = [comment for comment in self.comments() if not is_asked(comment)]
+        if len(left) != len(self.comments()):
+            write_atomic(self.folder / 'comments.json', json.dumps(left, indent=1).encode())
+        answered = [ask for ask in channel.waiting(self.sent) if ask.get('comments') and all(map(is_asked, ask['comments']))]
+        if answered:
+            channel.mark(self.sent, answered, 'outline')
+
+    def set_review_text(self, body, by='claude'):
+        """Keeps the text of a PR's review, which its kind has beside the overview (plugins/revisions.py):
+        Claude's, which answers the page's ask for it, or as the user left it on the page (by 'user').
+        Claude's does not replace the user's, unless they asked for a new one since."""
+        keep = getattr(self.source, 'set_review_text', None)
+        if not keep or not self.source.outline_extra():
+            raise Refusal(400, 'Only a PR review has a text of its own: an overview is {"items": [...]}.')
+        if not isinstance(body, str):
+            raise Refusal(400, 'The review\'s text is a string: {"body": "<Markdown>"}.')
+        channel = shared('channel')
+        with channel.locked(self.sent):
+            if by != 'user' and (self.source.review_text() or {}).get('by') == 'user' and not self.asked_state('text'):
+                raise Refusal(409, "The user edited the review's text on the page, and asked for no new one since: "
+                                   'theirs is kept. Write again on the page asks for one.')
+            keep(body, by)
+            self.ask_answered(channel, 'text')
         return self.outline_shown()
 
     def outline_shown(self, is_whole=False):
@@ -2037,8 +2071,9 @@ class Review:
         pending blocks counted; the changes no block touches; and where an ask for it is. One the session's
         edits made old has no items: it would pass for one of the changes since (isOld)."""
         # isAskedAtTurnEnd: a session's is asked for anew as a turn that edited ends; a git review's on Describe.
+        # What its kind shows with it, in the same drawer: a PR review's text (review).
         shown = {'asked': self.asked_state(), 'time': None, 'isOld': False, 'isAskedAtTurnEnd': self.source.asks_at_turn_end,
-                 'items': [], 'uncovered': []}
+                 'items': [], 'uncovered': [], **getattr(self.source, 'outline_extra', dict)()}
         outline = read_json(self.folder / 'outline.json', None)
         if not isinstance(outline, dict):
             return shown
@@ -2164,6 +2199,12 @@ class Review:
         return shown_entry(entries[0], entries)
 
 
+def asked_for(what=None):
+    """Tells an ask for the overview among the comments ({describe}), or, with what, one for what the
+    review's kind has written beside it ({describe, what})."""
+    return lambda comment: isinstance(comment, dict) and bool(comment.get('describe')) and comment.get('what') == what
+
+
 def fenced(text):
     longest = max((len(run) for run in re.findall(r'`+', text)), default=0)
     fence = '`' * max(3, longest + 1)
@@ -2174,12 +2215,16 @@ def described(comments, review):
     """The comments as the model is told them, and an ask for an overview among them, with the commit
     message of the changes (Review.commit_asked()): the review's, as its source names its changes."""
     changes = review.source.changes_named()
-    asks = [comment for comment in comments if comment.get('describe')]
+    asks = list(filter(asked_for(), comments))
+    # An ask for a PR review's text, which its kind words (plugins/revisions.py).
+    texts = list(filter(asked_for('text'), comments))
     comments = [comment for comment in comments if not comment.get('describe')]
     told = [outline_asked(changes, review.source, review.session)] if asks else []
     commit = review.commit_asked() if asks else ''
     if commit:
         told.append(commit)
+    if texts:
+        told += [''] * bool(told) + [review.source.review_text_asked()]
     if not comments:
         return '\n'.join(told)
     # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread.
@@ -2550,6 +2595,10 @@ def outline(name):
         shown = Review(name).set_outline(data)
     except Refusal as e:
         sys.exit(str(e))
+    if isinstance(data, dict) and data.get('body') is not None:
+        print(f"The review's text is on the page of {name}.")
+        if 'items' not in data and 'keep' not in data:
+            return
     if shown['isOld']:
         print(f'The overview is kept, but the page of {name} does not show it: the session edited its files since it '
               'was asked for. The end of the turn asks for one anew.')
@@ -3728,7 +3777,7 @@ def page_commit(h, session, body):
 
 def post(h, path, body):
     found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|send|resolve|describe'
-                         r'|commit-ask|unscope|renders|round)', path)
+                         r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
     review = Review(found.group(1))
@@ -3753,7 +3802,10 @@ def post(h, path, body):
     if found.group(2) == 'apply-item':
         return send_json(h, review.apply_item(body.get('index'), body.get('time'), body.get('signatures')))
     if found.group(2) == 'describe':
-        return send_json(h, review.describe())
+        return send_json(h, review.describe(body.get('what')))
+    if found.group(2) == 'review-text':
+        # A PR review's text, as the user left it on the page.
+        return send_json(h, review.set_review_text(body.get('body'), 'user'))
     if found.group(2) == 'renders':
         return send_json(h, review.keep_renders(body.get('renders')))
     if found.group(2) == 'commit-ask':

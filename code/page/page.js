@@ -160,6 +160,12 @@ const state = {
   outline: null,
   // The comment or reply being written under an overview item: its title and the text so far.
   itemReply: null,
+  // A PR's review: whether the review is one, its drawer then the Review (layReviewButton()); its text
+  // being edited there, the text so far; and whether the changes by purpose show under it, once the user
+  // folded or unfolded them.
+  isPrReview: false,
+  textEdit: null,
+  isPurposeOpen: null,
   // The comment or reply being written under a folder of the list: its path and the text so far.
   folderReply: null,
   // What Cmd+Z undid, by History's ids, the last undone last: what Cmd+Shift+Z redoes, until the next
@@ -450,6 +456,8 @@ async function refresh() {
   Object.assign(reading, { at: Date.now(), asked: 0, isBehind: false, failure: '' });
   drawBehind();
   state.files = listing.files.sort(treeOrder);
+  const wasPrReview = state.isPrReview;
+  state.isPrReview = Boolean(listing.pr);
   // A review of docs alone, or no longer: the page laid out for it, the Rendered choice and the list's
   // kept for such a page, or for the others, and the open file shown so.
   if (isDocReview(listing) !== state.isDocPage) {
@@ -462,6 +470,10 @@ async function refresh() {
     if (state.key) {
       await show(state.key);
     }
+  }
+  // A PR's review, or no longer: the drawer's button says so, where such a review has it.
+  if (state.isPrReview !== wasPrReview) {
+    layReviewButton();
   }
   // A commit took some of the session's changes since the page last read: it closed the round, and they left
   // the review. The page says so once, not for one there before it loaded.
@@ -498,8 +510,11 @@ async function refresh() {
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
   byId('scopeButton').textContent = listing.scope ? `${scopeName} · ${listing.scope} file${listing.scope === 1 ? '' : 's'} · show all` : '';
   diffView.agent = state.agent;
-  byId('describeButton').title = `Ask ${state.agent} to describe the changes`;
-  byId('overviewButton').title = `Overview: the changes by purpose, as ${state.agent} describes them, each part a way to its code`;
+  byId('describeButton').title = state.isPrReview ? `Ask ${state.agent} to write the review's text, from your comments on the PR`
+    : `Ask ${state.agent} to describe the changes`;
+  byId('overviewButton').title = state.isPrReview
+    ? `Review: the text of your review of the PR, as ${state.agent} writes it and you edit it, your comments on the PR, each a way to its place, and the PR's changes by purpose`
+    : `Overview: the changes by purpose, as ${state.agent} describes them, each part a way to its code`;
   byId('scopeButton').title = !listing.isGit ? `The review shows a patch of the session's work: the files ${state.agent} named for it. Click to show all of it`
     : `The review shows the work tree's changes ${listing.docs ? 'to its docs, Markdown and specs' : 'in the paths named'} alone (review.py --git ${listing.docs ? '--docs' : '--scope'}). Click to show all of them`;
   byId('commitButton').title = state.isGit ? `Commit the files whose changes you accepted, whoever made them, with the message ${state.agent} drafts`
@@ -902,12 +917,26 @@ function layPage() {
   const isDoc = state.isDocPage;
   document.body.classList.toggle('docPage', isDoc);
   document.body.classList.toggle('listHidden', isDoc);
+  // The drawer's button in the header, where the others go before it, before layReviewButton() places it.
+  byId('historyButton').before(byId('overviewButton'));
   if (isDoc) {
     byId('moreButton').before(byId('threadsButton'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
     byId('views').before(byId('threadsButton'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
+  layReviewButton();
+}
+
+// The drawer's button and its name: Overview, the changes by purpose; in a PR's review, Review, the review's
+// text and comments over them (reviewParts()), a click away on the doc page too: in its one bar, last
+// before ⋯, where another review's doc page has it behind ⋯.
+function layReviewButton() {
+  const made = byId('overviewButton');
+  const name = state.isPrReview ? 'Review' : 'Overview';
+  made.querySelector('.label').textContent = name;
+  byId('overviewTitle').textContent = name;
+  (state.isDocPage && state.isPrReview ? byId('moreButton') : byId('historyButton')).before(made);
 }
 
 // Opens what Copy offers of the open doc (the server's /copy): its path on this machine, a doc's text as
@@ -985,7 +1014,8 @@ function docMenu() {
     ...(pending > 1 ? [{ label: `Accept all the docs · ${pending}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
     null,
     ...(listed().length > 1 ? [{ label: document.body.classList.contains('listHidden') ? 'Show the list of docs' : 'Hide the list of docs', act: () => byId('listButton').click() }] : []),
-    { label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() },
+    // A PR's review has it in the bar, as Review.
+    ...(state.isPrReview ? [] : [{ label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() }]),
     { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
   // The header's way between the rounds, which the doc page has not.
   if (!byId('roundButton').hidden) {
@@ -1364,6 +1394,7 @@ async function showThread(thread) {
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
   diffView.currentThread = thread.id;
+  markComment();
   // A thread on an overview item stands under it, in the drawer.
   if (thread.item != null) {
     await showDrawer('overview');
@@ -2326,9 +2357,13 @@ async function drawOverview() {
 
 // Draws the drawer from the overview as last read.
 function renderOverview() {
-  const { items, uncovered, asked: askedState } = state.outline;
-  byId('describeButton').textContent = items.length ? 'Describe again' : 'Describe';
-  byId('describeButton').disabled = Boolean(askedState);
+  const { items, uncovered, asked: askedState, review } = state.outline;
+  // A PR's review: the head's button asks for the review's text, its ↑ and ↓ step through the comments; the
+  // changes by purpose, under them, have a Describe of their own (purposeFold()).
+  byId('describeButton').textContent = review ? (review.body ? 'Write again' : 'Write') : items.length ? 'Describe again' : 'Describe';
+  byId('describeButton').disabled = Boolean(review ? review.asked : askedState);
+  byId('previousBlock').title = review ? 'The previous comment' : 'The overview\'s previous block';
+  byId('nextBlock').title = review ? 'The next comment' : 'The overview\'s next block';
   const parts = [];
   if (askedState) {
     parts.push(Object.assign(document.createElement('p'), { className: 'asked', textContent: askedWords(state.agent)[askedState] }));
@@ -2391,7 +2426,161 @@ function renderOverview() {
     }
     parts.push(section);
   }
-  byId('outline').replaceChildren(...parts);
+  byId('outline').replaceChildren(...(review ? [...reviewParts(review), purposeFold(parts, items.length, askedState)] : parts));
+}
+
+// A PR review's own part of the drawer, over the changes by purpose: the review's text, which GitHub shows
+// over the review's comments, as Claude wrote it when Write asked or as the user edited it here; and the
+// user's comments on the PR, the drafts for GitHub, in the order they are stepped through, each a way to
+// its place, the one last stepped to marked.
+function reviewParts(review) {
+  const text = document.createElement('section');
+  text.className = 'item reviewText';
+  const head = text.appendChild(document.createElement('div'));
+  head.className = 'itemHead';
+  head.append(span('title', 'Review text'));
+  const editing = state.textEdit;
+  if (!editing) {
+    button(head, 'Edit', () => editReviewText(review.body), 'quiet').title = review.body ? 'Edit the review\'s text' : 'Write the review\'s text yourself';
+  }
+  if (review.asked) {
+    text.append(Object.assign(document.createElement('p'), { className: 'asked', textContent: askedWords(state.agent)[review.asked] }));
+  }
+  if (editing) {
+    const input = text.appendChild(document.createElement('textarea'));
+    input.placeholder = 'The text of your review, which GitHub shows over its comments: Markdown';
+    input.value = editing.text;
+    input.addEventListener('input', () => (editing.text = input.value));
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+        event.preventDefault();
+        saveReviewText();
+      } else if (event.key === 'Escape') {
+        cancelReviewText();
+      }
+    });
+    const foot = text.appendChild(document.createElement('div'));
+    foot.className = 'foot';
+    foot.append(span('spring', ''));
+    button(foot, 'Cancel', cancelReviewText, 'quiet');
+    button(foot, 'Save', saveReviewText, 'main').title = 'Keep the text as it reads here (Cmd+Enter)';
+    // Focused as it opens, and again when drawn anew while it has the keys.
+    if (editing.isOpening || document.activeElement === editing.input) {
+      editing.isOpening = false;
+      requestAnimationFrame(() => input.focus());
+    }
+    editing.input = input;
+  } else if (review.body) {
+    text.append(marked(review.body));
+    const time = new Date(review.time);
+    const day = time.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' };
+    const written = `${review.by === 'user' ? 'You edited it' : `${state.agent} wrote it`} at ${time.toLocaleString([], { ...day, hour: '2-digit', minute: '2-digit' })}`;
+    const since = review.changed ? ` · ${review.changed} comment${review.changed === 1 ? '' : 's'} changed since: Write again asks for one that has them` : '';
+    text.append(Object.assign(document.createElement('p'), { className: 'written', textContent: written + since }));
+  } else if (!review.asked) {
+    const from = review.drafts ? `from your ${review.drafts} comment${review.drafts === 1 ? '' : 's'} and the PR's changes` : 'from the PR\'s changes';
+    text.append(Object.assign(document.createElement('p'), { className: 'none', textContent: `No review text yet. Write asks ${state.agent} for one, ${from}.` }));
+  }
+  const drafts = draftThreads();
+  const comments = document.createElement('section');
+  comments.className = 'item comments';
+  comments.append(span('title', `Comments · ${drafts.length}`));
+  if (!drafts.length) {
+    comments.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'No comment on the PR yet.' }));
+  }
+  const list = comments.appendChild(document.createElement('ol'));
+  for (const thread of drafts) {
+    const row = list.appendChild(document.createElement('li'));
+    row.dataset.thread = thread.id;
+    row.className = thread.id === state.thread ? 'current' : '';
+    const last = thread.entries.at(-1);
+    const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
+      : blockPlace(thread.isFile ? { path: thread.path } : thread);
+    button(row, where, () => queued(() => showComment(thread)), 'where').title =`${thread.path || where}\n${last.left ? `not pushed: ${last.left}` : last.state === 'pushed' ? 'in your pending review on GitHub' : 'not pushed'}`;
+    row.append(span('note', last.text.trim().split('\n')[0]));
+  }
+  return [text, comments];
+}
+
+// A PR review's drafts for GitHub, in the order the threads are stepped through.
+const draftThreads = () => orderedThreads().filter(thread => thread.goesTo);
+
+// Marks the comment last stepped to among the Review drawer's.
+function markComment() {
+  for (const row of byId('outline').querySelectorAll('.comments li')) {
+    row.classList.toggle('current', row.dataset.thread === state.thread);
+  }
+}
+
+// Steps to the next or previous of a PR review's comments, round the ends, from the drawer's ↑ and ↓.
+function stepComment(direction) {
+  return queued(async () => {
+    const drafts = draftThreads();
+    if (!drafts.length) {
+      return toast('No comment on the PR yet.');
+    }
+    const index = drafts.findIndex(thread => thread.id === state.thread);
+    const turn = direction === 'next' ? 1 : drafts.length - 1;
+    await showComment(drafts[index < 0 ? (direction === 'next' ? 0 : turn) : (index + turn) % drafts.length]);
+  });
+}
+
+// Shows one of the Review drawer's comments at its place; one on an item of the changes by purpose, under
+// that item, its fold opened.
+function showComment(thread) {
+  if (thread.item != null && !byId('outline').querySelector('.purpose')?.open) {
+    state.isPurposeOpen = true;
+    renderOverview();
+  }
+  return showThread(thread);
+}
+
+// The review's text, to edit in the drawer: Save keeps it as the user's, Esc or Cancel leaves it as it was.
+function editReviewText(body) {
+  state.textEdit = { text: body, isOpening: true };
+  renderOverview();
+}
+
+function cancelReviewText() {
+  state.textEdit = null;
+  renderOverview();
+}
+
+function saveReviewText() {
+  return queued(async () => {
+    try {
+      state.outline = await asked('/review-text', { body: state.textEdit.text });
+      state.textEdit = null;
+    } catch (error) {
+      toast(error.message);
+    }
+    renderOverview();
+    await refresh();
+  });
+}
+
+// A PR review's changes by purpose, under its text and comments: the overview's parts as any review's
+// drawer has them, folded while there is a text to read, unless the user chose, with the Describe the
+// drawer's head has elsewhere.
+function purposeFold(parts, count, askedState) {
+  const fold = document.createElement('details');
+  fold.className = 'purpose';
+  fold.open = state.isPurposeOpen ?? !state.outline.review.body;
+  const head = fold.appendChild(document.createElement('summary'));
+  // The fold's state as the click leaves it; Describe's click is its own.
+  head.addEventListener('click', event => {
+    if (event.target.closest('button')) {
+      event.preventDefault();
+    } else {
+      state.isPurposeOpen = !fold.open;
+    }
+  });
+  head.append(span('title', `The PR's changes by purpose${count ? ` · ${count}` : ''}`), span('spring', ''));
+  const made = button(head, count ? 'Describe again' : 'Describe', () => describe(), 'quiet');
+  made.disabled = Boolean(askedState);
+  made.title = `Ask ${state.agent} to describe the PR's changes`;
+  fold.append(...parts);
+  return fold;
 }
 
 // What was said under an overview item, as a line's thread shows it, and the box to comment or reply
@@ -2653,11 +2842,12 @@ function acceptItem(index, item) {
 }
 
 // Asks Claude to describe the changes.
-function describe() {
+function describe(what) {
   return queued(async () => {
     try {
-      const { asked: askedState } = await asked('/describe', {});
-      toast(askedWords(state.agent)[askedState] || `Asked ${state.agent} for an overview.`);
+      // With what, for what a PR's review has beside the overview: its text ('text').
+      const { asked: askedState } = await asked('/describe', what ? { what } : {});
+      toast(askedWords(state.agent)[askedState] || `Asked ${state.agent} for ${what ? 'the review\'s text' : 'an overview'}.`);
     } catch (error) {
       toast(error.message);
     }
@@ -2945,9 +3135,10 @@ async function main() {
     },
     onClose: markOutlined,
   });
-  byId('describeButton').addEventListener('click', describe);
-  byId('previousBlock').addEventListener('click', () => stepBlock('previous'));
-  byId('nextBlock').addEventListener('click', () => stepBlock('next'));
+  // In a PR's review the drawer's head is its text's and its comments': Write, and ↑ and ↓ through them.
+  byId('describeButton').addEventListener('click', () => describe(state.outline?.review ? 'text' : undefined));
+  byId('previousBlock').addEventListener('click', () => (state.outline?.review ? stepComment('previous') : stepBlock('previous')));
+  byId('nextBlock').addEventListener('click', () => (state.outline?.review ? stepComment('next') : stepBlock('next')));
   byId('waitingButton').addEventListener('click', () => (byId('waitingList').hidden = !byId('waitingList').hidden));
   document.addEventListener('keydown', takeKey, true);
   document.addEventListener('pointerdown', () => (isFocusTabbed = false), true);

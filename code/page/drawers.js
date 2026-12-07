@@ -107,5 +107,9 @@ function fit() {
   }
   // The code's width with the drawer floating, which docking narrows by the drawer.
   const room = byId('work').getBoundingClientRect().width + (element.classList.contains('floating') ? 0 : element.offsetWidth);
-  element.classList.toggle('floating', room - drawerWidth < codeRoom);
+  const isFloating = room - drawerWidth < codeRoom;
+  element.classList.toggle('floating', isFloating);
+  // The doc page's one bar is its header: a drawer floating over the doc starts under it, so the bar's
+  // buttons, the drawer's own among them, stay in reach.
+  element.style.top = isFloating && document.body.classList.contains('docPage') ? `${byId('fileBar').offsetHeight}px` : '';
 }
