@@ -2796,6 +2796,7 @@ function pageThread(thread, writing, on) {
     settle,
     open,
     openable: state.files.map(file => file.key),
+    since: sinceOf(thread),
     ...on,
   });
   if (isFocused) {
@@ -2803,6 +2804,42 @@ function pageThread(thread, writing, on) {
     requestAnimationFrame(() => writing.input.focus());
   }
   return box;
+}
+
+// What became of the lines a thread quotes: {was, now}, the quote and the lines that stand in its place in
+// the open file now, where they read otherwise; null where they read the same, and where it cannot be told
+// (a thread on a whole file, a folder or an overview item, on another file than the open one, on the text
+// before, which does not change). Its place is between the lines that stood over and under it when it was
+// made (before, after), which hold when its own lines were rewritten; else its lines as placed.
+function sinceOf(thread) {
+  const text = thread && thread.key === state.key && !thread.isFile ? state.opened?.texts?.[thread.side]?.text : null;
+  if (typeof text !== 'string' || typeof thread.quote !== 'string' || !thread.quote.trim() || !(thread.start >= 1)) {
+    return null;
+  }
+  const lines = text.split('\n');
+  const trimmed = lines.map(line => line.trim());
+  let [first, last] = threadLines(thread);
+  if (typeof thread.before === 'string' && typeof thread.after === 'string') {
+    // Line numbers from 1: 0 over the first line, one past the last under it.
+    const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
+    const places = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
+    const over = thread.before === '' ? 0 : nearest(places(thread.before), first - 1);
+    const under = over === null ? null : thread.after === '' ? lines.length + 1 : places(thread.after).find(line => line > over) ?? null;
+    // Between the two, less the blank lines at its ends; not a stretch far longer than what was quoted.
+    let [from, to] = under === null ? [1, 0] : [over + 1, under - 1];
+    while (from <= to && !trimmed[from - 1]) {
+      from += 1;
+    }
+    while (to >= from && !trimmed[to - 1]) {
+      to -= 1;
+    }
+    if (from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10) {
+      [first, last] = [from, to];
+    }
+  }
+  const now = lines.slice(first - 1, last).join('\n');
+  const plain = said => said.replace(/\s+/g, ' ').trim();
+  return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now };
 }
 
 // What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR
@@ -3473,7 +3510,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

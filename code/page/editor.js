@@ -546,6 +546,7 @@ export class DiffView {
       settle: this.handlers.settle,
       open: this.handlers.open,
       openable: this.openable(),
+      since: this.handlers.sinceOf?.(thread),
     }));
     // The editor must not take the thread's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
@@ -850,7 +851,8 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // for the caller to focus. on: agent and delivery; isCurrent, the thread stepped to; send(text), cancel() and
 // reply(); uncomment(id), editComment(id, text) and redraw(), which draws the thread anew, for entrySaid();
 // resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
-// files the page can open. For a comment being written: its placeholder; inText, why a PR's would go into
+// files the page can open; since, what became of the lines the thread quotes ({was, now}, the page's
+// sinceOf()), where they changed. For a comment being written: its placeholder; inText, why a PR's would go into
 // the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
 // Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
 // which its ✕ closes, with no Cancel.
@@ -863,6 +865,15 @@ export function threadBox(thread, writing, on) {
     head.className = 'head';
     head.append(on.head, spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
+  }
+  // What became of the lines it quotes, where they read otherwise now (on.since, {was, now}): the two, word
+  // by word, in a fold that is open.
+  if (thread && on.since) {
+    const fold = box.appendChild(document.createElement('details'));
+    fold.className = 'since';
+    fold.open = true;
+    fold.appendChild(document.createElement('summary')).textContent = 'Changed since your comment';
+    fold.appendChild(wordsDiff(on.since.was, on.since.now));
   }
   for (const entry of thread?.entries || []) {
     const row = box.appendChild(document.createElement('div'));
@@ -935,6 +946,60 @@ export function threadBox(thread, writing, on) {
     box.appendChild(foot);
   }
   return box;
+}
+
+// Two texts word by word, as one: the words as the second has them, with its spaces and line ends; where
+// they differ, the first's words struck out and then the second's marked, a phrase replaced reading as one
+// and not word against word. Texts too long to compare so stand one under the other.
+function wordsDiff(was, now) {
+  const shown = document.createElement('div');
+  shown.className = 'text';
+  // Each word with the space after it; they are compared by the words alone.
+  const [a, b] = [was, now].map(text => text.split(/(?<=\s)(?=\S)/).filter(Boolean));
+  const piece = (tag, text) => text && shown.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
+  if (a.length * b.length > 2_000_000) {
+    piece('del', was);
+    shown.append('\n');
+    piece('ins', now);
+    return shown;
+  }
+  const [x, y] = [a, b].map(words => words.map(word => word.trim()));
+  // The longest run of words the two share, by its lengths from each place on.
+  const shared = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+  for (let i = x.length - 1; i >= 0; i--) {
+    for (let j = y.length - 1; j >= 0; j--) {
+      shared[i][j] = x[i] === y[j] ? shared[i + 1][j + 1] + 1 : Math.max(shared[i + 1][j], shared[i][j + 1]);
+    }
+  }
+  let [i, j] = [0, 0];
+  let [gone, come] = [[], []];
+  // What went, on one line, then what came, as it reads; the space after them is the second text's.
+  const settle = () => {
+    if (!gone.length && !come.length) {
+      return;
+    }
+    piece('del', gone.join(' '));
+    if (gone.length && come.length) {
+      shown.append(' ');
+    }
+    const end = come.length ? come.at(-1).match(/\s*$/)[0] : gone.length ? ' ' : '';
+    piece('ins', come.join('').slice(0, come.join('').length - (come.length ? end.length : 0)));
+    shown.append(end);
+    [gone, come] = [[], []];
+  };
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) {
+      settle();
+      shown.append(b[j]);
+      [i, j] = [i + 1, j + 1];
+    } else if (j < y.length && (i === x.length || shared[i][j + 1] >= shared[i + 1][j])) {
+      come.push(b[j++]);
+    } else {
+      gone.push(x[i++]);
+    }
+  }
+  settle();
+  return shown;
 }
 
 // Who said an entry of a thread: the agent, a GitHub user by their login, a Google Docs user by their name,
