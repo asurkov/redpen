@@ -357,6 +357,7 @@ function drawRenderedBar() {
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
   renderedView.markThreadedBlocks([...threadSpots().keys(), ...threadedParts()]);
+  renderedView.markThreads(threadMarks());
   const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
   renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
@@ -838,6 +839,30 @@ function threadBlock(thread) {
   return shown[threadBlocks(thread).findIndex(block => block && block[0] <= end && start <= block[1])] || null;
 }
 
+// What the doc marks of each of its threads (RenderedView.markThreads()): the block its lines start in, or
+// its change's marks where they are in none, with the words that were selected when it was made (shown),
+// which are underlined alone where the doc still has them there; the thread stepped to, and one answered.
+function threadMarks() {
+  const lines = state.rendered?.lines;
+  const marks = [];
+  for (const change of renderedView.changes) {
+    for (const thread of renderedThreads({ ...change, placed: lines?.[change.key] })) {
+      const block = threadBlock(thread);
+      marks.push({ thread, elements: block ? [block] : change.marks });
+    }
+  }
+  for (const [block, threads] of threadSpots()) {
+    threads.forEach(thread => marks.push({ thread, elements: [block] }));
+  }
+  return marks.map(({ thread, elements }) => ({
+    id: thread.id,
+    shown: thread.shown,
+    elements,
+    isCurrent: thread.id === state.thread,
+    isAnswered: thread.entries.at(-1).by === 'claude',
+  }));
+}
+
 // The blocks inside the changes that threads are on, each marked as a block shown unchanged with a thread
 // is: a change of several blocks shows which of them was commented.
 function threadedParts() {
@@ -882,7 +907,10 @@ function renderedTarget() {
   const lines = selectedLines();
   const selected = lines ? [lines] : renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
-    return onShown([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
+    // With the words selected, which the lines hold more than: the doc underlines them alone (shown).
+    const shown = renderedView.selection()?.toString().trim().slice(0, 600);
+    const target = onShown([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
+    return target && shown ? { ...target, shown } : target;
   }
   if (renderedView.block) {
     return onShown(blockLines(renderedView.block));

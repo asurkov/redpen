@@ -1345,6 +1345,10 @@ class Review:
         for name in ('before', 'after'):
             if isinstance(body.get(name), str):
                 comment[name] = body[name][:400]
+        # The words selected in a rendered doc, where the comment was made on a selection there: its lines
+        # are those of whole blocks, and the doc underlines these words alone.
+        if isinstance(body.get('shown'), str) and body['shown'].strip():
+            comment['shown'] = body['shown'].strip()[:600]
         # A comment on removed lines: the line of the text shown that they stood after, and that text.
         if isinstance(body.get('anchor'), int) and body.get('anchorSide') in sides:
             comment.update(anchor=body['anchor'], anchorSide=body['anchorSide'])
@@ -1492,7 +1496,7 @@ class Review:
         for comment in said:
             first = comment.get('thread') if comment.get('thread') in threads else comment.get('id')
             firsts[comment.get('id')] = first
-            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after', 'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+            where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after', 'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')}
             thread = threads.setdefault(first, {**where, 'id': first, 'entries': []})
             thread['entries'].append({'id': comment.get('id'), 'by': 'user', 'time': comment.get('time'),
                                       'text': comment.get('text'), 'state': comment['state']})

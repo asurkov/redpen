@@ -65,6 +65,8 @@ export class RenderedView {
     this.threadedBlocks = [];
     this.block = null;
     this.stillBlocks = null;
+    // Its threads are marked anew in it.
+    this.threadsDrawn = '';
     // Buttons at a selection, and the card, stand outside the doc, which went with the one shown before.
     this.chip?.remove();
     this.chip = null;
@@ -396,6 +398,56 @@ export class RenderedView {
     }
   }
 
+  // Marks the doc's threads (marks, each {id, elements, shown, isCurrent, isAnswered}): the commented words
+  // underlined, a comment's icon after them. The words are those selected when the comment was made
+  // (shown), where one of its elements still reads them; else all of its elements' text. A click on either
+  // is a click in the block, which shows the thread. A poll that found nothing new leaves them alone.
+  markThreads(marks) {
+    const doc = this.frame.contentDocument;
+    const win = this.frame.contentWindow;
+    const drawing = JSON.stringify(marks.map(mark => [mark.id, mark.shown, mark.isCurrent, mark.isAnswered, mark.elements.length]));
+    if (!doc?.body || drawing === this.threadsDrawn) {
+      return;
+    }
+    this.threadsDrawn = drawing;
+    for (const icon of doc.querySelectorAll('.talk')) {
+      const parent = icon.parentNode;
+      icon.remove();
+      parent.normalize();
+    }
+    // Without the browser's own highlights the blocks keep their dashes.
+    const highlights = win.CSS?.highlights;
+    doc.documentElement.classList.toggle('plainThreads', !highlights);
+    const ranges = { commented: [], commentedCurrent: [] };
+    for (const mark of marks) {
+      const found = mark.shown ? wordsRange(mark.elements, mark.shown) : null;
+      const spans = found ? [found] : mark.elements.map(element => {
+        const range = doc.createRange();
+        range.selectNodeContents(element);
+        return range;
+      });
+      ranges[mark.isCurrent ? 'commentedCurrent' : 'commented'].push(...spans);
+      const icon = doc.createElement('span');
+      icon.className = `talk${mark.isAnswered ? ' answered' : ''}`;
+      icon.title = 'A comment: a click shows it under the doc';
+      // After the words; after the last of the text, where they are a whole block's.
+      const end = spans.at(-1).cloneRange();
+      const last = found ? null : lastText(mark.elements.at(-1));
+      if (last) {
+        end.setEndAfter(last);
+      }
+      end.collapse(false);
+      end.insertNode(icon);
+    }
+    for (const [name, found] of highlights ? Object.entries(ranges) : []) {
+      if (found.length) {
+        highlights.set(name, new win.Highlight(...found));
+      } else {
+        highlights.delete(name);
+      }
+    }
+  }
+
   // Marks, in the margin, the doc's blocks that the changes at indices are in: an overview block's.
   markOutlined(indices) {
     this.frame.contentDocument?.querySelectorAll('.outlined').forEach(node => node.classList.remove('outlined'));
@@ -507,6 +559,48 @@ function blockOf(mark) {
   const cell = mark.closest('td, th');
   return cell ? cell.parentElement.firstElementChild
     : mark.closest('.blk, li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt') || mark;
+}
+
+// Where one of the elements reads these words, as text selected in the doc reads (runs of space as one):
+// the range of them there; none where no element has them.
+function wordsRange(elements, shown) {
+  const needle = shown.replace(/\s+/g, ' ').trim();
+  for (const element of needle ? elements : []) {
+    const doc = element.ownerDocument;
+    const walker = doc.createTreeWalker(element, 4);
+    const places = [];
+    let text = '';
+    let wasSpace = true;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let at = 0; at < node.data.length; at++) {
+        const isSpace = /\s/.test(node.data[at]);
+        if (!isSpace || !wasSpace) {
+          text += isSpace ? ' ' : node.data[at];
+          places.push([node, at]);
+        }
+        wasSpace = isSpace;
+      }
+    }
+    const from = text.indexOf(needle);
+    if (from >= 0) {
+      const range = doc.createRange();
+      const [node, at] = places[from + needle.length - 1];
+      range.setStart(...places[from]);
+      range.setEnd(node, at + 1);
+      return range;
+    }
+  }
+  return null;
+}
+
+// The last of an element's text that is not blank; none in an element with no words.
+function lastText(element) {
+  const walker = element.ownerDocument.createTreeWalker(element, 4);
+  let last = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    last = node.data.trim() ? node : last;
+  }
+  return last;
 }
 
 // An element's words as the server reads them from its HTML (block_words() in review.py): letters,

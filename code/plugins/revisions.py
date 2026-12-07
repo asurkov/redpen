@@ -503,7 +503,7 @@ class Source:
         out = []
         for c, is_pushed in self.drafted():
             where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
-                                                     'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+                                                     'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
                         **({'inText': 'lines' if has_lines else 'place'} if not self.pushed_form(c)['path'] else {}),

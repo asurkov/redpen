@@ -263,9 +263,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
-  is the current one, and in the source at its lines; a change with a thread is outlined in dashes (words in a
-  block: a dashed line under them, a sentence in pieces reading as one). A thread on
-  lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
+  is the current one, and in the source at its lines; a thread's words are underlined in the doc, in a commented line's colour, with a comment's icon
+  after them, a click on either showing the thread: the words selected when the comment was made (kept with it, `shown`), else all of its
+  block's or its change's (a browser without highlights of its own outlines the block in dashes). A thread on
+  lines that show unchanged (one made in the source) stands at the block they are in, marked so too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
   unchanged is text to read: a click on it brings no buttons, and leaves the current change as it is;
   on one with a thread, the click makes it the current one, its threads under the doc. Text selected

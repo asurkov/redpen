@@ -1220,6 +1220,16 @@ class CommentDelivery(unittest.TestCase):
             made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': nth, 'text': 'And?'})
             self.assertNotIn('nth', made)
 
+    def test_a_comment_made_on_words_selected_in_a_rendered_doc_keeps_them(self):
+        # Its lines are whole blocks': the words are what the doc underlines.
+        made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'shown': '  two words ', 'text': 'Why?'})
+        self.assertEqual(made['shown'], 'two words')
+        self.assertEqual([thread['shown'] for thread in self.rv.threads()], ['two words'])
+        # One made in the source, or on blank space alone, keeps none.
+        for shown in (None, '   ', 7):
+            made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'shown': shown, 'text': 'And?'})
+            self.assertNotIn('shown', made)
+
     def test_a_comment_the_waiting_command_takes_is_not_marked(self):
         review.shared('channel').beat(self.rv.sent)
         self.comment('Why?')
