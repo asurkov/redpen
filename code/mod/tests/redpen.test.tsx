@@ -40,6 +40,10 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
   const hashOf = new Map<string, string>()
   // The folders git says are in a work tree; none unless a test adds them.
   const repos = new Set<string>()
+  // The work trees' tops of the folders in one, their HEADs, and the files that read as HEAD has them.
+  const tops = new Map<string, string>()
+  const heads = new Map<string, string>()
+  const committed = new Set<string>()
   edited.forEach(({ path, isNew = false, onDisk = true, numstat, hashes }, i) => {
     entries.set(`${record}/files/k${i}.json`, JSON.stringify({ path, new: isNew }))
     if (!isNew) disk.add(`${record}/base/k${i}`)
@@ -119,7 +123,14 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     ran.push(e.argv.join(' '))
     const done = (exitCode: number, stdout = '') =>
       ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+    if (e.argv[0] === 'git' && e.argv[3] === 'rev-parse' && e.argv[4] === '--show-toplevel' && tops.has(e.argv[2] ?? '')) {
+      return done(0, `${tops.get(e.argv[2] ?? '')}\n`)
+    }
+    if (e.argv[0] === 'git' && e.argv[3] === 'rev-parse' && e.argv[4] === 'HEAD' && heads.has(e.argv[2] ?? '')) {
+      return done(0, `${heads.get(e.argv[2] ?? '')}\n`)
+    }
     if (e.argv[0] === 'git' && e.argv[3] === 'rev-parse') return done(repos.has(e.argv[2] ?? '') ? 0 : 128)
+    if (e.argv[0] === 'git' && e.argv[3] === 'status') return done(0, committed.has(e.argv.at(-1) ?? '') ? '' : ' M file\n')
     if (e.argv[0] === 'git') {
       const [before = '', after = ''] = e.argv.slice(-2)
       const numstat = counts.get(after) ?? counts.get(before) ?? ''
@@ -164,6 +175,8 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
     written(`${record}/review/unwatched-comment`, 'time')
   }
   const watcher = () => entries.get(`${record}/review/mod-watcher`)
+  // The HEADs the review saw last, as its checkpoint() keeps them.
+  const seeHeads = (seen: Record<string, string>) => written(`${record}/review/heads.json`, seen)
   // The steps review/ask.log traced, without their times.
   const askLog = () => (entries.get(`${record}/review/ask.log`) ?? '').split('\n').filter(Boolean).map(line => line.replace(/^\S+ /, ''))
   // The page's Commit opened: its ask for commit messages.
@@ -181,7 +194,7 @@ function session(on: On, edited: { path: string; isNew?: boolean; onDisk?: boole
   const modEdited = () => times.set(modCode, (times.get(modCode) ?? 1) + 1)
   return { ran, opened, marks, surfaces, clock, asking, forked, replies, outlines, refusals, writeOverview, writeComments,
     markComments, watcher, askLog, repos, committing, commitDrafts, commitRefusals, askCommit, askGitCommit, toasts, logs, modEdited,
-    madeReview }
+    madeReview, tops, heads, committed, seeHeads }
 }
 
 test('the pane lists the edited files with their counts', async ($, on) => {
@@ -336,6 +349,27 @@ test("a file someone else changed since all of the session's changes to it were 
   expect(await ui.find({ key: 'file:/w/mine.txt' })).toBeDefined()
   expect(await ui.find({ key: 'file:/w/theirs.txt' })).toBeUndefined()
   expect(await ui.find({ key: 'file:/w/again.txt' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a file a commit took as it reads is not counted until the review looks again', async ($, on) => {
+  const { tops, heads, committed, seeHeads, clock } = session(on, [
+    { path: file, numstat: '2\t1' },
+    { path: '/w/b.txt', numstat: '1\t1' },
+  ])
+  tops.set('/w/src', '/w').set('/w', '/w')
+  heads.set('/w', 'c2')
+  committed.add(file)
+  seeHeads({ '/w': 'c1' })
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...paneSite, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /files changed/ }))?.text).toBe('1 of 2 files changed')
+  expect(await ui.find({ key: `file:${file}` })).toBeUndefined()
+  // The review saw that HEAD: what the file's baseline says is the review's.
+  seeHeads({ '/w': 'c2' })
+  await clock.advance(1500)
+  await clock.settle()
+  expect((await ui.find({ type: 'Text', text: /files changed/ }))?.text).toBe('2 of 2 files changed')
   await ui.unmount()
 })
 

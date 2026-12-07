@@ -41,7 +41,8 @@ async function signatureOf($: EngineInterface, path: string) {
 }
 
 // Counts the file's lines added and removed against its baseline and says what the list shows for it.
-async function counted($: EngineInterface, record: string, entry: Pick<EditedFile, 'path' | 'key' | 'isNew' | 'signature' | 'isGenerated'>): Promise<EditedFile> {
+// movedTop: the file's work tree, where its HEAD moved since the review last looked.
+async function counted($: EngineInterface, record: string, entry: Pick<EditedFile, 'path' | 'key' | 'isNew' | 'signature' | 'isGenerated'>, movedTop = ''): Promise<EditedFile> {
   const base = `${record}/base/${entry.key}`
   const hasBase = await $.fs.exists(base)
   const exists = await $.fs.exists(entry.path)
@@ -53,6 +54,7 @@ async function counted($: EngineInterface, record: string, entry: Pick<EditedFil
   if (ran.exitCode === 0) return { ...plain, kind: 'same', note: '' }
   if (ran.exitCode !== 1) return { ...plain, kind: 'unknown', note: ran.stderr.trim().split('\n')[0] || 'diff failed' }
   if (hasBase && exists && await isChangedElsewhereOnly($, record, entry.key, base, entry.path)) return { ...plain, kind: 'same', note: '' }
+  if (movedTop && await isCommittedAsItReads($, movedTop, entry.path)) return { ...plain, kind: 'same', note: '' }
   const note = !exists ? 'deleted' : !hasBase ? 'new' : ''
   const [added = '', removed = ''] = ran.stdout.split('\t')
   if (added === '-') return { ...plain, kind: 'changed', note: note || 'binary' }
@@ -62,8 +64,7 @@ async function counted($: EngineInterface, record: string, entry: Pick<EditedFil
 // Whether a file differs from its baseline by someone else's changes alone: the text the session's last
 // edit left (after/<key>, its hash) is its baseline, all of the session's changes accepted, or the one the
 // review page took others' changes at (review/taken/<key>), and the file differs from that now. review.py
-// takes the text now as the baseline once the page lists the files; it also counts HEAD's text as settled,
-// which the row leaves to it.
+// takes the text now as the baseline once the page lists the files.
 async function isChangedElsewhereOnly($: EngineInterface, record: string, key: string, base: string, path: string) {
   const after = (await $.fs.read(`${record}/after/${key}`).catch(() => '')).trim()
   if (!after) return false
@@ -73,6 +74,50 @@ async function isChangedElsewhereOnly($: EngineInterface, record: string, key: s
   const [baseHash, nowHash] = ran.stdout.trim().split('\n').map(line => line.split(' ')[0])
   return (baseHash === after || taken === after) && nowHash !== after
 }
+
+// Whether the file reads as its work tree's HEAD has it (deleted, where HEAD has it no more): nothing staged,
+// changed, made or ignored there.
+async function isCommittedAsItReads($: EngineInterface, top: string, path: string) {
+  const ran = await $.process.run(['git', '-C', top, 'status', '--porcelain', '--ignored', '--', path]).catch(() => undefined)
+  return ran?.exitCode === 0 && !ran.stdout.trim()
+}
+
+// The work trees of the folders the record's files are in, as git spells their tops ('' for none): asked once
+// each.
+const folderTops = new Map<string, string>()
+
+// Of the record's files' work trees, those whose HEAD moved since the review last looked (review/heads.json
+// keeps the HEAD it saw of each), or that it never looked at: {top: HEAD}. A commit there that took a file as it
+// reads leaves it no change once the review looks again (review.py's checkpoint(), as its page lists the
+// files): the row does not count it meanwhile, though its baseline is older.
+async function movedHeads($: EngineInterface, record: string, paths: string[]) {
+  for (const folder of new Set(paths.map(path => path.slice(0, path.lastIndexOf('/'))))) {
+    if (folderTops.has(folder)) continue
+    const ran = await $.process.run(['git', '-C', folder, 'rev-parse', '--show-toplevel']).catch(() => undefined)
+    folderTops.set(folder, ran?.exitCode === 0 ? ran.stdout.trim() : '')
+  }
+  const seen: Record<string, string> = JSON.parse(await $.fs.read(`${record}/review/heads.json`).catch(() => '') || '{}')
+  const moved = new Map<string, string>()
+  for (const top of new Set(folderTops.values())) {
+    if (!top) continue
+    const head = await headOf($, top)
+    if (head && head !== seen[top]) moved.set(top, head)
+  }
+  return moved
+}
+
+// A work tree's HEAD commit: read from .git as the scan's every 1.5 seconds can afford, else (a linked work
+// tree, a ref packed) asked of git.
+async function headOf($: EngineInterface, top: string) {
+  const said = (await $.fs.read(`${top}/.git/HEAD`).catch(() => '')).trim()
+  const ref = said.startsWith('ref: ') ? said.slice('ref: '.length) : ''
+  const read = ref ? (await $.fs.read(`${top}/.git/${ref}`).catch(() => '')).trim() : said
+  if (/^[0-9a-f]{40,64}$/.test(read)) return read
+  const ran = await $.process.run(['git', '-C', top, 'rev-parse', 'HEAD']).catch(() => undefined)
+  return ran?.exitCode === 0 ? ran.stdout.trim() : ''
+}
+
+const topOf = (path: string) => folderTops.get(path.slice(0, path.lastIndexOf('/'))) ?? ''
 
 // The record's entries as last read, by name, with their mtime then.
 const savedEntries = new Map<string, { mtimeMs: number; saved: { path: string; new: boolean } }>()
@@ -115,12 +160,15 @@ async function scanOnce($: EngineInterface, force: boolean) {
   }
   await markGenerated($, saved.map(entry => entry.path)).catch(() => undefined)
   await markAgentRepos($, saved.map(entry => entry.path)).catch(() => undefined)
+  const moved = await movedHeads($, record, saved.map(entry => entry.path)).catch(() => new Map<string, string>())
   for (const { key, path, isNew } of saved) {
-    const signature = `${await signatureOf($, path)} ${await signatureOf($, `${record}/base/${key}`)}`
+    const movedTop = moved.has(topOf(path)) ? topOf(path) : ''
+    // A commit counts it again: HEAD moved, or the review looked.
+    const signature = `${await signatureOf($, path)} ${await signatureOf($, `${record}/base/${key}`)} ${moved.get(movedTop) ?? ''}`
     const isGenerated = generatedVerdicts.get(path)?.isGenerated ?? false
     const old = known.get(key)
     next.push(!force && old && old.signature === signature && old.isNew === isNew && old.isGenerated === isGenerated ? old :
-      await counted($, record, { path, key, isNew, signature, isGenerated }))
+      await counted($, record, { path, key, isNew, signature, isGenerated }, movedTop))
   }
   next.sort((a, b) => a.path.localeCompare(b.path))
   const before = JSON.stringify(await read($, files))
