@@ -248,6 +248,17 @@ th.reviewed {
 
 /* What the page's sheet gives its buttons, which the doc's frame is without; their size, the ↓ and the
    key's cap are actions.css's, linked after this sheet, as a change's bar in the source has them. */
+/* The buttons for the text selected, at the selection (RenderedView.placeFloating()): over the doc, above
+   where the selection ends. */
+.chip.floating {
+  position: absolute;
+  bottom: auto;
+  z-index: 10;
+  margin: 0;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
+}
+
 .chip button {
   border: 1px solid var(--line);
   border-radius: 5px;

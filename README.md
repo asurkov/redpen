@@ -239,11 +239,14 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   further down (a tall block's, with text selected near its top; a selection drawn across blocks makes
   current what it ends in): **Accept** (**Unaccept** on an accepted one),
   its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
-  through the changes, on into the files around it. With text selected in part of what waits (some
-  paragraphs of a section added, say), the button reads **Accept selection** and takes the lines of the
-  selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
+  through the changes, on into the files around it. With text selected, the buttons come to the selection,
+  just under where it ends (over where it starts, drawn upwards), as they do in the source, and leave
+  the block they stood under till the selection goes (a click elsewhere, Esc); one drawn with the keys
+  brings them too. With text selected in part of what waits (some paragraphs of a section added, say),
+  the button says how many blocks it takes, **Accept 2 blocks**, as it takes whole blocks however little
+  of them is selected: the lines of the selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
   accepted text; the rest of the change stays to review, "Accepted in part", and Revise and Copy source
-  take the selected blocks' own lines too. On an accepted change **Unaccept selection** takes the
+  take the selected blocks' own lines too. On an accepted change **Unaccept 2 blocks** takes the
   selected blocks back alone, with one of the blank lines beside them, so the blocks that stay keep a
   blank line between them (the server says each block's lines in the accepted text, `accepted_lines()`). Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
@@ -266,7 +269,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
   unchanged is text to read: a click on it brings no buttons, and leaves the current change as it is;
   on one with a thread, the click makes it the current one, its threads under the doc. Text selected
-  there brings the buttons, under the block the selection ends in: **Revise** (`r`) starts a thread on
+  there brings the buttons, at the selection: **Revise** (`r`) starts a thread on
   the lines of the source the blocks the selection is in come from, a changed block's being its
   change's new lines, and **Copy source** copies those lines; a click elsewhere takes them away. In a
   PR's review, whose comments are drafts for GitHub, the button and its box say **Comment**. The

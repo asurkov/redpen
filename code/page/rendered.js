@@ -2,8 +2,9 @@
 // rendered and diffed block by block (the server's /rendered, base/rendered_diff.py; a spec rendered by
 // renderedSpecs() first), in a frame that runs none of the doc's own scripts or handlers,
 // its changes stepped through as the editor's are. What is done to a change is done to the lines of
-// the source it comes from: its buttons stand in the doc, under the block it is in (the chip). A change
-// accepted reads as the doc does now, a bar in the margin where it is, till it is the current one.
+// the source it comes from: its buttons stand in the doc, under the block it is in (the chip), or, while text
+// is selected in the doc, at the selection, for what is selected. A change accepted reads as the doc does
+// now, a bar in the margin where it is, till it is the current one.
 export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
   // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
@@ -24,8 +25,10 @@ export class RenderedView {
     this.block = null;
     // The doc's blocks shown unchanged, each with its words (see reading()), once read.
     this.stillBlocks = null;
-    // The current change's, or block's, buttons, in the doc under its block.
+    // The current change's, or block's, buttons, in the doc under its block, or at the text selected.
     this.chip = null;
+    // While a button of the pointer is down in the doc: a selection being drawn has no buttons at it yet.
+    this.isPointerDown = false;
   }
 
   // Shows the server's diff, a page's HTML: at the first change, at the last one ('last'), or where it
@@ -58,6 +61,8 @@ export class RenderedView {
     this.threadedBlocks = [];
     this.block = null;
     this.stillBlocks = null;
+    // Buttons at a selection stand outside the doc, which went with the one shown before.
+    this.chip?.remove();
     this.chip = null;
     if (was) {
       this.frame.contentWindow.scrollTo(0, was.top);
@@ -82,25 +87,44 @@ export class RenderedView {
     });
     const doc = this.frame.contentDocument;
     this.main = doc.querySelector('main');
+    // Esc lets go of the text selected, and with it the buttons at it; the page has the key too.
+    doc.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && this.selection()) {
+        this.frame.contentWindow.getSelection().removeAllRanges();
+      }
+    }, true);
     doc.addEventListener('keydown', this.handlers.takeKey, true);
     doc.addEventListener('click', event => this.follow(event));
     // What the buttons take follows the text selected: said once the selection rests. A block shown
-    // unchanged that was current for the text selected in it is so no more once nothing is.
+    // unchanged that was current for the text selected in it is so no more once nothing is. One drawn by
+    // keys is picked where it ends, as one drawn by the pointer is when the pointer lets go.
     doc.addEventListener('selectionchange', () => {
       clearTimeout(this.selectionTimer);
       this.selectionTimer = setTimeout(() => {
         if (this.block && !this.selection() && !this.threadedBlocks.includes(this.block)) {
           this.pick(-1);
-        } else {
-          this.handlers.selected?.();
+          return;
         }
+        if (!this.isPointerDown && this.selectionEnd()) {
+          this.pickAt(this.selectionEnd());
+        }
+        this.handlers.selected?.();
+        this.placeFloating();
       }, 200);
     });
-    // A selection drawn from one block into another ends in no click on either: picked where it ends.
+    doc.addEventListener('mousedown', event => {
+      if (!this.chip?.contains(event.target)) {
+        this.isPointerDown = true;
+      }
+    });
+    // A selection drawn from one block into another ends in no click on either: picked where it ends, and
+    // its buttons come to it.
     doc.addEventListener('mouseup', event => {
+      this.isPointerDown = false;
       if (!this.chip?.contains(event.target) && this.selectionEnd()) {
         this.pickAt(this.selectionEnd());
       }
+      this.placeFloating();
     });
   }
 
@@ -173,9 +197,10 @@ export class RenderedView {
     }
   }
 
-  // Stands the current change's buttons, or the current block's, in the doc under the block it is in:
-  // fill(chip) puts them there and says whether there are any. The block stays where it was on the
-  // screen, whatever the buttons taken away above it gave back.
+  // Stands the current change's buttons, or the current block's, in the doc under the block it is in, or
+  // with text selected at the selection (placeFloating()), never both: fill(chip) puts them there and says
+  // whether there are any. The block stays where it was on the screen, whatever the buttons taken away
+  // above it gave back.
   placeChip(fill) {
     const doc = this.frame.contentDocument;
     const marks = this.changes[this.current]?.marks;
@@ -188,11 +213,49 @@ export class RenderedView {
     }
     const chip = doc.createElement('div');
     chip.className = 'chip';
+    // A press on its buttons keeps the text selected, which they act on.
+    chip.addEventListener('mousedown', event => event.preventDefault());
     if (fill(chip)) {
-      anchor.after(chip);
       this.chip = chip;
+      if (this.selection()) {
+        chip.classList.add('floating');
+        doc.body.append(chip);
+        this.placeFloating();
+      } else {
+        anchor.after(chip);
+      }
     }
     this.frame.contentWindow.scrollBy(0, anchor.getBoundingClientRect().top - top);
+  }
+
+  // Stands the buttons for the text selected by the selection, at the end the reader let go of and clear of
+  // the text selected: under its last line, or over its first where it was drawn upwards, else where the
+  // view has room; within the view's width. Hidden while the selection is still being drawn, and while
+  // nothing is selected.
+  placeFloating() {
+    const chip = this.chip;
+    if (!chip?.classList.contains('floating')) {
+      return;
+    }
+    const selection = this.selection();
+    const win = this.frame.contentWindow;
+    if (!selection || this.isPointerDown) {
+      chip.style.visibility = 'hidden';
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    const rects = [...range.getClientRects()].filter(rect => rect.width || rect.height);
+    const isBackward = selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset;
+    const whole = range.getBoundingClientRect();
+    const at = (isBackward ? rects[0] : rects.at(-1)) || whole;
+    const [width, height] = [chip.offsetWidth, chip.offsetHeight];
+    const left = Math.max(8, Math.min((isBackward ? at.left : at.right) - width / 2, win.innerWidth - width - 8));
+    const [below, above] = [whole.bottom + 6, whole.top - height - 6];
+    const fitsBelow = below + height <= win.innerHeight;
+    const top = isBackward ? (above >= 0 || !fitsBelow ? above : below) : (fitsBelow || above < 0 ? below : above);
+    chip.style.left = `${left + win.scrollX}px`;
+    chip.style.top = `${top + win.scrollY}px`;
+    chip.style.visibility = '';
   }
 
   // Makes a block shown unchanged the current one, for its threads and for the text selected in it, and

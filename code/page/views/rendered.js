@@ -496,8 +496,10 @@ function fillChip(chip) {
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  const [made, goingOn] = actionPair(chip, selected ? `${label} selection` : label, 'a', actRendered, {
-    title: selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
+  // What Accept takes of a selection is whole blocks: the button says how many.
+  const count = takenBlocks(action, selected);
+  const [made, goingOn] = actionPair(chip, !selected ? label : count ? `${label} ${count} block${count === 1 ? '' : 's'}` : `${label} selection`, 'a', actRendered, {
+    title: selected ? `${label} the lines of the source the selected blocks come from, whole blocks however little of them is selected, the rest of the change left to review (a)`
       : `${label} the lines of the source this change comes from (a)`,
     named: label,
     kind: isAccepted ? '' : 'main',
@@ -521,7 +523,8 @@ function fillChip(chip) {
   }
   // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
   const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
-  const along = renderedView.changes.filter(other => other.key !== change.key
+  // Said of the change, not of a selection, whose button counts what it takes.
+  const along = selected ? 0 : renderedView.changes.filter(other => other.key !== change.key
     && actedSpans(state.rendered.lines[other.key], action).some(a => spans.some(b => meets(a, b)))).length;
   if (along) {
     chip.append(span('said', `with ${along} more: the same lines of the source`));
@@ -591,6 +594,18 @@ function selectedSpans(action) {
   const current = actedSpans(renderedChange()?.placed, action).map(span => JSON.stringify(span));
   const isAll = taken.length === current.length && taken.every(span => current.includes(JSON.stringify(span)));
   return taken.length && !isAll ? taken : null;
+}
+
+// How many of the selected blocks the spans an action takes of a selection (selectedSpans()) meet: those
+// it accepts, or takes back, each whole. Their lines are in the file as it is now, or for Unaccept in the
+// accepted text, as the spans' are.
+function takenBlocks(action, spans) {
+  const placed = action === 'unaccept' ? state.rendered?.acceptedLines : state.rendered?.blocks;
+  if (!spans || !placed) {
+    return 0;
+  }
+  return renderedView.selectedBlocks().map(at => placed[at]).filter(Boolean)
+    .filter(([first, last]) => spans.some(span => span.rightStart < last && first - 1 < Math.max(span.rightEnd, span.rightStart + 1))).length;
 }
 
 // Whether the doc shows changes marked: in the diff, and in what changed since the accepted text.
