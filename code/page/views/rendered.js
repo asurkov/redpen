@@ -627,7 +627,7 @@ async function copySource() {
 }
 
 // The threads of a rendered change ({key, placed}): those on its lines in either end; of none, the threads
-// on the whole file. One on the accepted text, which the doc does not show (made in the source, on lines an
+// on the whole file, a spec's other files' among them, as the doc is theirs too. One on the accepted text, which the doc does not show (made in the source, on lines an
 // accept kept), stands at the change that holds the line of the file it was made beside. A spec's doc is
 // of several files: a thread on the lines of another of them than the open one stands at its change too,
 // by the change's lines in that file (threadPlaced()).
@@ -635,7 +635,7 @@ function renderedThreads(change) {
   const meets = (lines, start, end) => Boolean(lines) && start <= lines[1] && lines[0] <= end;
   return state.threads.filter(thread => {
     if (!change) {
-      return thread.key === state.key && thread.isFile;
+      return Boolean(thread.isFile) && isOfDoc(thread);
     }
     const placed = threadPlaced(thread, change.placed);
     if (thread.isFile || !placed) {
@@ -656,12 +656,20 @@ function otherPath(thread) {
 }
 
 // Where a change lies (placed, the server's) in the file a thread is on: in the open file; of a spec's
-// change, in the spec's other file the thread is on ({left, right}, its there). None in any other file.
+// change, in the spec's other file the thread is on ({left, right}, one of its there). None in any other
+// file.
 function threadPlaced(thread, placed) {
   if (thread.key === state.key) {
     return placed || null;
   }
-  return placed?.there && placed.there.path === otherPath(thread) ? placed.there : null;
+  const path = otherPath(thread);
+  return path && placed?.there?.find(there => there.path === path) || null;
+}
+
+// Whether a thread is on a file the doc shows: the open one, or another file of the spec the open one is of.
+function isOfDoc(thread) {
+  const specOf = key => state.files.find(file => file.key === key)?.spec || null;
+  return thread.key === state.key || Boolean(specOf(state.key)) && specOf(thread.key) === specOf(state.key);
 }
 
 // The doc's blocks as the server placed them in the file a thread is on, each [first line, last, words,
@@ -897,18 +905,26 @@ function drawRenderedThreads(isForced = false) {
     state.renderedReply = null;
     drawRenderedThreads(true);
   };
-  const boxes = threads.map(thread => threadBox(thread, writing?.thread === thread.id ? writing : null, {
-    send: text => {
-      // An answer goes to the thread's file: a spec's doc shows those of its other files too.
-      const { key, side, start, end, quote, anchor, anchorSide } = thread;
-      return commentRendered({ key, side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
-    },
-    cancel,
-    reply: () => {
-      state.renderedReply = { thread: thread.id, text: '', isOpening: true };
-      drawRenderedThreads(true);
-    },
-  }));
+  const boxes = threads.map(thread => {
+    const box = threadBox(thread, writing?.thread === thread.id ? writing : null, {
+      send: text => {
+        // An answer goes to the thread's file: a spec's doc shows those of its other files too.
+        const { key, side, start, end, quote, anchor, anchorSide } = thread;
+        return commentRendered({ key, side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+      },
+      cancel,
+      reply: () => {
+        state.renderedReply = { thread: thread.id, text: '', isOpening: true };
+        drawRenderedThreads(true);
+      },
+    });
+    // One on the whole of a spec's other file says which: the open file's are said by the file bar.
+    const other = thread.isFile && state.files.find(file => file.path === otherPath(thread));
+    if (other) {
+      box.prepend(Object.assign(document.createElement('div'), { className: 'head', textContent: `On ${shortened(other, workRoot())}, the whole file` }));
+    }
+    return box;
+  });
   if (writing?.target) {
     boxes.push(threadBox(null, writing, {
       // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.

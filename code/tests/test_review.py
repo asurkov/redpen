@@ -2802,7 +2802,7 @@ class RenderedSpec(unittest.TestCase):
         # its blocks, by their lines there, their words and whether they show unchanged, where a.html has none.
         diff = self.rendered(rv)
         self.assertEqual([placed['there'] for placed in diff['lines'].values() if placed.get('elsewhere')],
-                         [{'path': index, 'left': [2, 2], 'right': [2, 2]}])
+                         [[{'path': index, 'left': [2, 2], 'right': [2, 2]}]])
         self.assertEqual([placed.get('there') for placed in diff['lines'].values() if not placed.get('elsewhere')], [None])
         self.assertEqual(diff['otherBlocks'], [[2, 2, 'Intro words', False, index], None, None, None, [4, 4, 'b as text b', True, index]])
         self.assertEqual([block and block[:4] for block in diff['blocks']],
@@ -2811,9 +2811,32 @@ class RenderedSpec(unittest.TestCase):
         # shows unchanged, is found by them.
         diff = self.rendered(rv, 'left=orig&right=disk', listed(rv)['spec/index.html']['key'])
         self.assertEqual([placed['there'] for placed in diff['lines'].values() if placed.get('elsewhere')],
-                         [{'path': section, 'left': [2, 2], 'right': [2, 2]}])
+                         [[{'path': section, 'left': [2, 2], 'right': [2, 2]}]])
         self.assertEqual(diff['otherBlocks'], [None, [1, 1, 'A', True, section], [2, 2, 'Alpha beta delta', False, section],
                                                [3, 3, 'Gamma', True, section], None])
+
+    def test_a_change_of_two_other_files_has_its_lines_in_each(self):
+        index = ('<script class="remove">var respecConfig = {};</script>\n<p>Intro text.</p>\n'
+                 '<div data-include="section/a.html" data-include-replace="true"></div>\n'
+                 '<div data-include="section/b.html" data-include-replace="true"></div>\n')
+        top = repo({'spec/index.html': index, 'spec/section/a.html': '<p>Alpha.</p>\n<p>Beta.</p>\n', 'spec/section/b.html': '<p>Gamma.</p>\n<p>Delta.</p>\n'})
+        write(top, {'spec/index.html': index.replace('Intro text.', 'Intro words.'), 'spec/section/a.html': '<p>Alpha.</p>\n<p>Beta one.</p>\n<p>New.</p>\n',
+                    'spec/section/b.html': '<p>Other.</p>\n<p>Gamma two.</p>\n<p>Delta.</p>\n'})
+        rv = reviewed(top)
+        key = listed(rv)['spec/index.html']['key']
+        served = lambda side, path, query: self.asked(f'/api/{rv.session}/src/{side}/spec/{path}?{query}', False)[1].decode()
+        def render(side):
+            page = re.sub(r'<script class="remove"[^>]*>.*?</script>\n', '', served(side, 'index.html', 'render=1').split('<script>')[0])
+            return re.sub(r'<div data-include="section/(\w)\.html\?rp=1"[^>]*></div>', lambda m: served(side, f'section/{m[1]}.html', 'rp=1'), page)
+        pending = self.rendered(rv, key=key)['pending']
+        rv.keep_renders([{'id': item['id'], 'html': render(side)} for item, side in zip(pending, ('base', 'disk'))])
+        # Shown by index.html: a paragraph added at the end of a.html and one at the start of b.html, side by
+        # side in the doc, are one change, on its lines in each of the two; it is accepted in the first.
+        both = [placed for placed in self.rendered(rv, key=key)['lines'].values() if len(placed.get('there') or []) > 1]
+        section = lambda name: str(top / f'spec/section/{name}.html')
+        self.assertEqual([placed['there'] for placed in both], [[{'path': section('a'), 'left': None, 'right': [3, 3]},
+                                                                 {'path': section('b'), 'left': None, 'right': [1, 1]}]])
+        self.assertEqual(both[0]['elsewhere'], section('a'))
 
     def test_a_definition_list_s_terms_are_placed_each_on_its_own_lines(self):
         terms = '<dl>\n<dt>GNAP</dt>\n<dd>Grant one.</dd>\n<dt>AS</dt>\n<dd>A server.</dd>\n</dl>\n'

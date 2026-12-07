@@ -3110,7 +3110,7 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
     review's API. Its relative images are each text's own (images, as rendered() takes them).
 
     A change of the spec's other files names that file (elsewhere), where it is accepted, and has its lines
-    in it (there); the blocks of those files have theirs (otherBlocks): a thread on another file's lines is
+    in each of them (there); the blocks of those files have theirs (otherBlocks): a thread on another file's lines is
     found by them, whichever file the spec is shown by. The source's changes no rendered change takes are
     counted (unrenderedCount) and not offered: whether taking them leaves the spec rendering as it does
     would take another render. between, the file's accepted text, as rendered() takes it."""
@@ -3175,10 +3175,9 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
                 if places[n] is not None and blocks[n][places[n]]:
                     spans[n].append(blocks[n][places[n]])
                 elif places[n] is not None and elsewhere and elsewhere[n][places[n]]:
-                    # Of the first other file it has blocks of: its lines there, in each text.
+                    # Its lines in each other file it has blocks of, in each text.
                     path, *there = elsewhere[n][places[n]]
-                    if others.setdefault(key, (path, [[], []]))[0] == path:
-                        others[key][1][n].append(there)
+                    others.setdefault(key, {}).setdefault(path, [[], []])[n].append(there)
     # Where each change stands in the two texts: after the last line of the last block before it, in each
     # (0 with none before). Blocks it adds or removes alone are put in, or put back, there.
     stands, passed = {}, [0, 0]
@@ -3201,13 +3200,13 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
         taken.update(at for ats, _ in parts for at in ats)
         lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts], 'stands': stands[key]}
         if key in others:
-            path, (olds_there, news_there) = others[key]
-            # Where it lies in the spec's other file, as left and right say of this one: a thread on those
-            # lines stands at it.
-            lines[key]['there'] = {'path': path, 'left': around(olds_there), 'right': around(news_there)}
-            # A change of a spec's other file alone is accepted there.
+            # Where it lies in each of the spec's other files it is of, as left and right say of this one: a
+            # thread on those lines stands at it.
+            lines[key]['there'] = [{'path': path, 'left': around(olds_there), 'right': around(news_there)}
+                                   for path, (olds_there, news_there) in others[key].items()]
+            # A change of a spec's other files alone is accepted there: in the first of them.
             if not olds and not news:
-                lines[key]['elsewhere'] = path
+                lines[key]['elsewhere'] = next(iter(others[key]))
     unrendered = [span_of(op[1:]) for at, op in enumerate(ops) if at not in taken]
     older = raws[0]
     if between is not None:
