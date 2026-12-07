@@ -3003,6 +3003,13 @@ function githubUrl(target) {
   if (!state.pr?.filesUrl || !file?.prAnchor) {
     return null;
   }
+  const [letter, start, end] = githubLines(file, target) || [];
+  const lines = letter ? `${letter}${start}${end > start ? `-${letter}${end}` : ''}` : '';
+  return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
+}
+
+// The lines githubUrl() names of a place in a file, [L or R, first, last]; none for a place with no lines.
+function githubLines(file, target) {
   let { side, start, end } = target || {};
   if (side === 'orig' && start) {
     const hunks = file.prHunks || [];
@@ -3016,9 +3023,18 @@ function githubUrl(target) {
     }
   }
   const letter = { orig: 'L', disk: 'R' }[side];
-  const lines = letter && start ? `${letter}${start}${end > start ? `-${letter}${end}` : ''}`
-    : target?.anchorSide === 'disk' && target.anchor ? `R${target.anchor}` : '';
-  return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
+  return letter && start ? [letter, start, end]
+    : target?.anchorSide === 'disk' && target.anchor ? ['R', target.anchor, target.anchor] : null;
+}
+
+// Whether GitHub, given githubUrl(target), opens the file's diff at its top and not the lines: the first
+// of the lines it names is in no hunk of the file's diff as GitHub shows it (the file's prShownHunks, each
+// with its context), and it goes to no other line. The link's tooltip says so.
+function isOffGitHubDiff(target) {
+  const file = state.files.find(candidate => candidate.key === state.key);
+  const [letter, start] = (file?.prShownHunks && githubLines(file, target)) || [];
+  const at = letter === 'L' ? 0 : 2;
+  return Boolean(letter) && !file.prShownHunks.some(hunk => hunk[at] <= start && start <= hunk[at] + hunk[at + 1] - 1);
 }
 
 // Why a PR's comment on a place in the open file (target: {side, start, end, isFile}) would go into the
@@ -3492,7 +3508,7 @@ async function main() {
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, inTextWhy,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => {
       viewCounts = nodes;

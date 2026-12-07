@@ -426,10 +426,14 @@ function fillChip(chip) {
   };
   // In a PR's review: the way to these lines among the PR's files on GitHub, where its other comments are;
   // the lines Revise and Copy source take, those of the text selected or of the block or the change.
+  // Lines no hunk of the PR's diff has, unchanged and far from a change, GitHub does not go to: the
+  // tooltip says the link opens the file's diff.
   const github = () => {
     if (shell.githubUrl(null)) {
       button(chip, 'GitHub ↗', () => window.open(shell.githubUrl(renderedTarget()), '_blank', 'noopener'))
-        .title = 'Open the lines of the source this comes from among the PR\'s files on GitHub';
+        .title = shell.isOffGitHubDiff(renderedTarget())
+          ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: these lines are unchanged and outside the diff GitHub shows'
+          : 'Open the lines of the source this comes from among the PR\'s files on GitHub';
     }
   };
   if (renderedView.block) {
