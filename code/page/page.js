@@ -580,7 +580,9 @@ async function refresh() {
   }
   const index = order.indexOf(state.key);
   const next = order.slice(index + 1).concat(order.slice(0, Math.max(index, 0))).find(key => files.some(file => file.key === key));
-  await show(next || files[0]?.key || null);
+  // With no file open before, the page's first: at the first change of what shows, which for a spec, one
+  // doc of all its files, may be in another of them than the list's first.
+  await show(next || files[0]?.key || null, state.key ? undefined : 'first');
 }
 
 // Reads what the full tree's folders hold, at each poll those the list shows open: the top, those on
