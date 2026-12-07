@@ -416,6 +416,16 @@ function trace($: EngineInterface, line: string) {
 
 // Calls a tool of the desktop's Browser pane or view server, and traces what it answered: a page that opened
 // out of sight says in ask.log which step did not take.
+// What the row above the prompt last was, by surface: traced as it changes (shown, and of what, or hidden,
+// and why), so a row that did not show can be told from one the surface did not draw.
+const rowSaid = new Map<string, string>()
+
+function traceRow($: EngineInterface, surface: string, said: string) {
+  if (rowSaid.get(surface) === said) return
+  rowSaid.set(surface, said)
+  void trace($, `the row on ${surface}: ${said}`)
+}
+
 async function tracedCall($: EngineInterface, server: string, tool: string, args: Record<string, unknown>) {
   const result = await $.mcp.call(server, tool, args).catch(async error => {
     await trace($, `${tool} threw: ${error}`)
@@ -762,12 +772,20 @@ export const register: Register = on => {
   // main button. Closed, it stays away until the session edits a file of the work again. A phone has no
   // page to open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface === 'mobile' || e.props.hasSurvey) return next(e)
+    if (e.surface === 'mobile') return next(e)
+    if (e.props.hasSurvey) {
+      traceRow($, e.surface, 'hidden: a survey has the band')
+      return next(e)
+    }
     const { changed } = sortedFiles(await read($, files), (await places($)).home)
     if (!changed.length) {
       // Nothing pending in the session's own review, and a git review it made shows its work: that one's row.
       const shown: { url: string; title: string } | null = await read($, made)
-      if (!shown || await read($, isMadeClosed)) return next(e)
+      if (!shown || await read($, isMadeClosed)) {
+        traceRow($, e.surface, shown ? 'hidden: the git review\'s row was closed with ×' : 'hidden: no file of the work has a change to review (committed, or none)')
+        return next(e)
+      }
+      traceRow($, e.surface, `shown: the git review ${shown.title || ''}`.trim())
       const { Box, Text, Button } = $.ui.resolve(e)
       const opened = (surface: string) => showRedpen($, surface, undefined, [], { ...shown, isOwn: false })
         .catch(error => trace($, `the page did not open: ${error}`))
@@ -787,8 +805,12 @@ export const register: Register = on => {
     const now: Record<string, number> = await read($, marks)
     const looked: Record<string, number> = (await read($, lookedMarks)) ?? now
     const fresh = changed.filter(file => now[file.key] !== undefined && now[file.key] !== looked[file.key])
-    if ((await read($, isRowClosed)) && !fresh.length) return next(e)
+    if ((await read($, isRowClosed)) && !fresh.length) {
+      traceRow($, e.surface, `hidden: closed with ×, nothing edited since (${changed.length} changed)`)
+      return next(e)
+    }
     const { title, rest } = newest(fresh, changed, now, await read($, overview))
+    traceRow($, e.surface, `shown: ${title}`)
     const { Box, Text, Button } = $.ui.resolve(e)
     return (
       <Box flexDirection="row" gap={1} alignItems="center" width="100%">
