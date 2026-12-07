@@ -582,7 +582,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   the rendered doc, and on a folder and an item of the overview: it drafts a comment for GitHub, which
   reaches no session
   (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
-  lines as they read, to edit. **Push N to GitHub** sends the drafts as your pending review, never
+  lines as they read, to edit: in the source, and in the rendered doc's box, where they are the
+  source's lines of the text selected or of the change. **Push N to GitHub** sends the drafts as your
+  pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
   overview item's, a folder's) in the review's text by their place; a draft edited on GitHub since, or
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its

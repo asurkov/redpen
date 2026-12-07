@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked, whoSaid } from './editor.js';
+import { DiffView, addSuggestion, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked, suggestTitle, whoSaid } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
@@ -2776,7 +2776,8 @@ function itemThread(item, index) {
 
 // A thread that stands apart from a file's lines, an overview item's or a folder's, as a line's thread
 // shows it, and the box to comment or reply in while writing, the box's draft, is there. on: the box's
-// placeholder, send(text), cancel() and reply().
+// placeholder, send(text), cancel() and reply(); and suggested, where the box offers Suggest: the lines the
+// comment is on as they read, which a suggested change starts from.
 function threadBox(thread, writing, on) {
   const box = document.createElement('div');
   box.className = `thread${thread?.entries.at(-1).by === 'claude' ? ' answered' : ''}${thread?.id === state.thread ? ' current' : ''}`;
@@ -2820,6 +2821,12 @@ function threadBox(thread, writing, on) {
       }
     });
     foot.append(goesWords(state.agent, state.delivery), span('spring', ''));
+    if (typeof on.suggested === 'string') {
+      button(foot, 'Suggest', () => {
+        addSuggestion(input, on.suggested);
+        writing.text = input.value;
+      }, 'quiet').title = suggestTitle;
+    }
     button(foot, 'Cancel', cancel, 'quiet');
     // A PR review's is a comment for GitHub, which revises nothing here.
     button(foot, thread ? 'Add reply' : state.delivery === 'github' ? 'Comment' : 'Revise', send, 'main');

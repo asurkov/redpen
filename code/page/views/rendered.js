@@ -873,6 +873,9 @@ function drawRenderedThreads(isForced = false) {
         : renderedChange() ? 'What to change, or what to ask before you accept' : `What to change in this text, or what to ask ${state.agent}`,
       send: text => commentRendered({ ...writing.target, text }),
       cancel,
+      // On GitHub, a suggested change, of the source's lines as they read: GitHub takes one on the newer
+      // text's lines alone.
+      suggested: state.delivery === 'github' && writing.target.side === 'disk' && !writing.target.isFile ? writing.target.quote : undefined,
     }));
   }
   byId('renderedThreads').replaceChildren(...boxes);

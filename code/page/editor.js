@@ -749,9 +749,8 @@ export class DiffView {
       button(foot, 'Suggest', () => {
         const model = this.shown.getModel();
         const read = Array.from({ length: target.end - target.start + 1 }, (_, at) => model.getLineContent(target.start + at));
-        input.value += `${input.value && !input.value.endsWith('\n') ? '\n' : ''}\`\`\`suggestion\n${read.join('\n')}\n\`\`\`\n`;
-        input.focus();
-      }, 'quiet').title = 'A suggested change: the lines as they read, to edit into what they should read';
+        addSuggestion(input, read.join('\n'));
+      }, 'quiet').title = suggestTitle;
     }
     const send = () => {
       if (input.value.trim()) {
@@ -828,6 +827,14 @@ export class DiffView {
     const yielded = new Set(Object.values(this.widgets || {}).flatMap(widget => widget?.yields || []));
     (this.bars || []).forEach((bar, index) => bar.classList.toggle('yielded', yielded.has(index)));
   }
+}
+
+// Suggest, in the box of a comment for GitHub: adds a suggested change to the comment being written
+// (input), the lines it is on as they read (text), to be edited into what they should read.
+export const suggestTitle = 'A suggested change: the lines as they read, to edit into what they should read';
+export function addSuggestion(input, text) {
+  input.value += `${input.value && !input.value.endsWith('\n') ? '\n' : ''}\`\`\`suggestion\n${text}\n\`\`\`\n`;
+  input.focus();
 }
 
 export function button(parent, label, act, kind) {
