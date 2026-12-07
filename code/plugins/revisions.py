@@ -17,7 +17,7 @@ PR was rebased), what was accepted is put into the new base's text where it fits
 carried over (rebased_text() in plugins/git.py).
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import datetime, difflib, functools, json, os, pathlib, re, threading, time
+import datetime, difflib, functools, json, os, pathlib, re, subprocess, threading, time
 
 KIND = 'revisions'
 ORDER = 20
@@ -740,10 +740,7 @@ class Source:
 
         def run():
             try:
-                github = redpen.shared('github')
-                slug, number = self.of['pr'].split('#')
-                got = github.fetch(slug, int(number), redpen.read_json(place, {}) or {})
-                redpen.write_atomic(place, json.dumps(got, ensure_ascii=False).encode())
+                self.ask_github()
             except (OSError, ValueError):
                 pass
             finally:
@@ -754,6 +751,65 @@ class Source:
 
     def on_poll(self, lock):
         pass
+
+    def ask_github(self):
+        """Asks GitHub for the PR's comments and the PR itself again (base/github.py's fetch()) and keeps
+        what it said in the record's github.json: what it had, where GitHub is not reached. Returns it."""
+        place = self.review.folder / 'github.json'
+        got = redpen.shared('github').fetch(*self.pr(), redpen.read_json(place, {}) or {})
+        redpen.write_atomic(place, json.dumps(got, ensure_ascii=False).encode())
+        return got
+
+    def catch_up(self, lock):
+        """Brings the review up to the PR as GitHub has it now, on the user's click (the page's behind):
+        GitHub is asked which branch the PR is for, that branch and the PR's head are fetched into the
+        clone, and the review is made again of their merge base and that head, as the command makes it
+        (revisions_review()), so what was accepted stays. GitHub and git are asked outside the lock, which
+        the record's writing takes. Returns {head, isMoved}: the head the review is of now, and whether it
+        was of another head or base."""
+        if not self.of.get('pr'):
+            raise redpen.Refusal(400, 'Not a PR review: there is no PR to catch up with.')
+        slug, number = self.pr()
+        told = self.ask_github()
+        branch = ((told.get('data') or {}).get('pr') or {}).get('base')
+        if not branch:
+            raise redpen.Refusal(502, f"GitHub did not say which branch the PR is for: {told.get('error') or 'no answer'}.")
+        repo = self.of['repo']
+        remote = remote_of(repo, slug)
+        # One at a time: what a fetch brought is read from the clone's FETCH_HEAD.
+        with fetched_lock:
+            tip, head = [fetched(repo, remote, ref) for ref in (branch, f'pull/{number}/head')]
+        base = (redpen.git(repo, 'merge-base', tip, head) or b'').decode().strip()
+        if not base:
+            raise redpen.Refusal(502, f'The PR and {branch} have no commit in common.')
+        with lock:
+            revisions_review(repo, base, head, self.of['pr'], self.of.get('owner'))
+        return {'head': head, 'isMoved': (base, head) != (self.of['base'], self.of['head'])}
+
+
+def remote_of(repo, slug):
+    """What git fetches a repository on GitHub from, in a clone: the clone's remote that is it, by its
+    name, else its address there."""
+    listed = (redpen.git(repo, 'config', '--get-regexp', r'^remote\..*\.url$') or b'').decode()
+    for name, url in (line.split(' ', 1) for line in listed.splitlines() if ' ' in line):
+        if re.search(rf'github\.com[:/]{re.escape(slug)}(?:\.git)?/?$', url, re.I):
+            return name[len('remote.'):-len('.url')]
+    return f'https://github.com/{slug}.git'
+
+
+def fetched(repo, remote, ref):
+    """The commit a ref of a remote names, fetched into the repository: git asks for no password, and is
+    given fetch_seconds. A Refusal, in git's words, where it brought none."""
+    try:
+        ran = subprocess.run(['git', '-C', str(repo), 'fetch', '-q', remote, ref], capture_output=True, text=True,
+                             timeout=fetch_seconds, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'})
+        why = ran.stderr.strip().splitlines()[-1:] if ran.returncode else None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        why = [f'no answer in {fetch_seconds} s' if isinstance(e, subprocess.TimeoutExpired) else str(e)]
+    commit = None if why is not None else redpen.git(repo, 'rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}')
+    if not commit:
+        raise redpen.Refusal(502, f"git could not fetch {ref} from {remote}{': ' + why[0] if why else ''}.")
+    return commit.decode().strip()
 
 
 @functools.lru_cache(maxsize=4096)
@@ -818,3 +874,6 @@ def on_newer(orig, newer, start, end):
 # The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.
 fetching = set()
 fetching_lock = threading.Lock()
+# A fetch into a clone, for a review catching up with its PR, has this many seconds; one runs at a time.
+fetch_seconds = 60
+fetched_lock = threading.Lock()

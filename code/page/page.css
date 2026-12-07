@@ -1955,13 +1955,13 @@ body.docPage #changeSteps {
    and in the bar of the doc page, which has no header: after the doc's name, by the PR's number alone
    where the bar has not the room for its repository too. */
 #title a,
-#prLink {
+#prLink a {
   color: var(--link);
   text-decoration: none;
 }
 
 #title a:hover,
-#prLink:hover {
+#prLink a:hover {
   text-decoration: underline;
 }
 
@@ -1979,10 +1979,20 @@ body.docPage #changeSteps {
   font-weight: normal;
 }
 
-/* Behind: the PR has commits the review has not, look again. */
+/* Behind: the PR has commits the review has not, look again; a button, which brings the review up to them
+   (catchUpWithPr() in page.js), in the state's own voice. */
 #title .state.again,
 #prLink .state.again {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--accent);
+}
+
+#title .state.again:hover:not(:disabled),
+#prLink .state.again:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
 }
 
 #prLink {

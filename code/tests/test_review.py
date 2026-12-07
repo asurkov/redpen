@@ -1640,11 +1640,47 @@ class Revisions(unittest.TestCase):
         # Asked before the review was made, GitHub says nothing of it: the review may be of the newer head.
         self.assertIsNone(told('f' * 40, time.time() - 3600))
 
-    def test_a_prs_facts_are_its_title_its_author_its_head_and_one_state(self):
+    def test_behind_pressed_brings_the_review_up_to_the_pr_as_github_has_it_and_what_was_accepted_stays(self):
+        github, revisions = review.shared('github'), review.KINDS['revisions']
+        self.accept('a.md')
+        newer = self.committed({'b.md': 'B2\n', 'new.md': None}, on=self.head)
+        # GitHub's repository, as git reaches it: the PR has a commit more, and the branch it is for went on.
+        git(self.top, 'update-ref', 'refs/pull/7/head', newer)
+        git(self.top, 'update-ref', 'refs/heads/main', self.committed({'c.md': 'c\n'}))
+        hub = self.top.parent / f'{self.top.name}-hub'
+        git(self.top, 'clone', '-q', '--mirror', str(self.top), str(hub))
+        git(self.top, 'config', f'url.{hub}.insteadOf', 'https://github.com/me/docs.git')
+        self.assertEqual(revisions.remote_of(str(self.top), 'me/docs'), 'https://github.com/me/docs.git')
+        told = lambda **pr: {'data': {**self.github_data(), 'pr': {'title': 'T', 'state': 'open', 'author': 'ana', 'head': newer, **pr}},
+                             'fetched': time.time() + 60, 'error': None}
+        with mock.patch.object(github, 'fetch', return_value=told(base='main')):
+            self.assertIs(self.rv.listing().get('prBehind'), None)
+            got = self.rv.source.catch_up(threading.Lock())
+        self.assertEqual(got, {'head': newer, 'isMoved': True})
+        # Of the merge base, which the branch going on left where it was, and the PR's head now.
+        rv = review.Review(self.rv.session)
+        self.assertEqual([rv.source.info()[name] for name in ('base', 'head')], [self.base, newer])
+        files = listed(rv)
+        self.assertEqual(set(files), {'a.md', 'b.md', 'gone.md'})
+        self.assertIsNone(files['a.md']['pending'])
+        self.assertEqual(rv.opened(files['b.md']['key'])['texts']['disk']['text'], 'B2\n')
+        self.assertIsNone(rv.listing().get('prBehind'))
+        # Pressed again, nothing moved; a branch GitHub does not name, or git does not find, is said.
+        with mock.patch.object(github, 'fetch', return_value=told(base='main')):
+            self.assertEqual(rv.source.catch_up(threading.Lock()), {'head': newer, 'isMoved': False})
+        for pr, why in (({}, 'GitHub did not say which branch'), ({'base': 'gone'}, 'git could not fetch gone from https://github.com/me/docs.git')):
+            with mock.patch.object(github, 'fetch', return_value=told(**pr)), self.assertRaises(review.Refusal) as refused:
+                rv.source.catch_up(threading.Lock())
+            self.assertIn(why, str(refused.exception))
+        # The clone's own remote of that repository is fetched from by its name.
+        git(self.top, 'remote', 'add', 'hub', 'git@github.com:me/docs.git')
+        self.assertEqual(revisions.remote_of(str(self.top), 'me/docs'), 'hub')
+
+    def test_a_prs_facts_are_its_title_its_author_its_head_its_branch_and_one_state(self):
         github = review.shared('github')
         told = lambda **more: {'title': 'T', 'state': 'open', 'draft': False, 'merged': False, 'user': {'login': 'ana'},
-                               'head': {'sha': 'abc'}, 'body': 'long', **more}
-        self.assertEqual(github.facts(told()), {'title': 'T', 'state': 'open', 'author': 'ana', 'head': 'abc'})
+                               'head': {'sha': 'abc'}, 'base': {'ref': 'main', 'sha': 'def'}, 'body': 'long', **more}
+        self.assertEqual(github.facts(told()), {'title': 'T', 'state': 'open', 'author': 'ana', 'head': 'abc', 'base': 'main'})
         states = [github.facts(told(**more))['state'] for more in ({'draft': True}, {'state': 'closed'}, {'state': 'closed', 'merged': True},
                                                                     {'state': 'closed', 'draft': True})]
         self.assertEqual(states, ['draft', 'closed', 'merged', 'closed'])
@@ -1663,17 +1699,23 @@ class Revisions(unittest.TestCase):
             asked.append((request.full_url, etag))
             if etag:
                 raise github.urllib.error.HTTPError(request.full_url, 304, 'Not Modified', {}, io.BytesIO())
-            pr = {'title': 'Upper case', 'state': 'open', 'draft': True, 'user': {'login': 'ana'}, 'head': {'sha': 'abc'}, 'body': 'long'}
+            pr = {'title': 'Upper case', 'state': 'open', 'draft': True, 'user': {'login': 'ana'}, 'head': {'sha': 'abc'},
+                  'base': {'ref': 'main'}, 'body': 'long'}
             return Answer(json.dumps(pr if request.full_url.endswith('/pulls/7') else []).encode())
         with mock.patch.dict(os.environ), mock.patch.object(github.urllib.request, 'urlopen', side_effect=answer):
             os.environ.pop('GITHUB_TOKEN', None)
             first = github.fetch('me/docs', 7, {})
             again = github.fetch('me/docs', 7, first)
-        facts = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': 'abc'}
+            # Facts kept before the PR's branch was one of them are asked for anew, whatever their ETag.
+            url = f'{github.API}/repos/me/docs/pulls/7'
+            kept = {name: fact for name, fact in first['data']['pr'].items() if name != 'base'}
+            anew = github.fetch('me/docs', 7, {**first, 'pages': {**first['pages'], url: {**first['pages'][url], 'items': kept}}})
+        facts = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': 'abc', 'base': 'main'}
         self.assertEqual((first['data']['pr'], again['data']['pr'], first['error'], again['error']), (facts, facts, None, None))
-        self.assertEqual(([url for url, _ in asked[:4]][-1], len(asked)), (f'{github.API}/repos/me/docs/pulls/7', 8))
+        self.assertEqual(([url for url, _ in asked[:4]][-1], len(asked)), (f'{github.API}/repos/me/docs/pulls/7', 12))
         # Asked again with each page's ETag, GitHub says nothing changed.
-        self.assertTrue(all(etag for _, etag in asked[4:]))
+        self.assertTrue(all(etag for _, etag in asked[4:8]))
+        self.assertEqual((anew['data']['pr'], asked[-1]), (facts, (url, None)))
 
     def test_a_line_of_a_prs_file_has_its_address_among_the_prs_files(self):
         github = review.shared('github')

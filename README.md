@@ -577,7 +577,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   unchanged may be) it opens the file's diff at its top, as the button's tooltip then says, though
   signed out its older page shows such a line too. A PR that has commits the review
   has not is marked **behind** after its link, once GitHub, asked since the review was made, names
-  another head: run the review again with the PR's new head.
+  another head. **behind ↻** is a button: it fetches into the clone the PR's head and the branch the PR
+  is for, as GitHub has them now, and makes the review again of their merge base and that head, as
+  running the command again with them does, so what was accepted stays.
 - With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
   lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
   head's where they read the same there, found again by the lines it quotes where the text moved (an

@@ -2904,15 +2904,46 @@ function drawPr(listing) {
     return;
   }
   const [repo, number] = pr.name.split('#');
-  // After the link: the PR's state, and "behind" once the PR has commits the review has not.
-  const stateWord = () => [...(pr.state && pr.state !== 'open' ? [span('state', pr.state)] : []),
-    ...(pr.isBehind ? [span('state again', 'behind')] : [])];
-  const link = Object.assign(document.createElement('a'), { href: pr.url, target: '_blank', rel: 'noopener', title: prWords() });
-  link.append(`${pr.name} ↗`);
-  byId('title').replaceChildren(link, ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
-  byId('prLink').href = pr.url;
-  byId('prLink').title = prWords();
-  byId('prLink').replaceChildren(span('repo', repo), span('short', 'PR '), `#${number} ↗`, ...stateWord());
+  const linked = (...label) => {
+    const link = Object.assign(document.createElement('a'), { href: pr.url, target: '_blank', rel: 'noopener', title: prWords() });
+    link.append(...label);
+    return link;
+  };
+  // After the link: the PR's state, and "behind" once the PR has commits the review has not, a button
+  // that brings the review up to them (catchUpWithPr()).
+  const stateWord = () => {
+    const words = pr.state && pr.state !== 'open' ? [span('state', pr.state)] : [];
+    if (pr.isBehind) {
+      const behind = Object.assign(document.createElement('button'), { className: 'state again', textContent: 'behind ↻',
+        title: 'Behind: the PR has commits this review has not. Click to read the PR again as GitHub has it now: what you accepted stays' });
+      behind.addEventListener('click', catchUpWithPr);
+      words.push(behind);
+    }
+    return words;
+  };
+  byId('title').replaceChildren(linked(`${pr.name} ↗`), ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
+  byId('prLink').replaceChildren(linked(span('repo', repo), span('short', 'PR '), `#${number} ↗`), ...stateWord());
+}
+
+// Brings a PR's review up to the PR as GitHub has it now, its "behind" pressed: the server fetches the PR's
+// head and makes the review again of it (catch_up() in ../plugins/revisions.py), what was accepted staying;
+// the page then reads the review anew.
+function catchUpWithPr() {
+  for (const behind of document.querySelectorAll('button.state.again')) {
+    Object.assign(behind, { disabled: true, textContent: 'catching up…' });
+  }
+  return queued(async () => {
+    try {
+      const { head, isMoved } = await asked('/github-catch-up', {});
+      toast(isMoved ? `The review is of the PR as GitHub has it now, at ${head.slice(0, 7)}: what you accepted stays`
+        : 'The review is of the PR as GitHub has it already');
+    } catch (error) {
+      toast(error.message);
+    }
+    // Drawn anew whatever came of it: its button waits no longer.
+    prDrawn = null;
+    await refresh();
+  });
 }
 
 // What a PR's link says of it under the pointer: its title, its state and who opened it, as far as GitHub
@@ -2920,7 +2951,7 @@ function drawPr(listing) {
 function prWords() {
   const { name, title, state: stateWord, author, isBehind } = state.pr;
   const facts = [stateWord, author && `by ${author}`].filter(Boolean).join(', ');
-  const behind = isBehind && 'Behind: the PR has commits this review has not. Run the review again with its new head';
+  const behind = isBehind && 'Behind: the PR has commits this review has not';
   return [title, facts, behind, `Open ${name} on GitHub`].filter(Boolean).join('\n');
 }
 

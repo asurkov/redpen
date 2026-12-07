@@ -45,7 +45,10 @@ def fetch(slug, n, cache):
                 url = got['next']
         # The PR itself, for what the page says of it: of all GitHub tells, its facts() alone are kept.
         url = f'{API}/repos/{slug}/pulls/{n}'
-        data['pr'] = pages[url]['items'] = facts(page(url)['items'])
+        if 'base' not in ((pages.get(url) or {}).get('items') or {'base': None}):
+            # Kept before its base was one of the facts: asked for anew, whatever its ETag.
+            del pages[url]
+        data['pr'] =pages[url]['items'] = facts(page(url)['items'])
     except urllib.error.HTTPError as e:
         reset = e.headers.get('X-RateLimit-Reset')
         why = (f'rate limited until {time.strftime("%H:%M", time.localtime(int(reset)))}' if e.headers.get('X-RateLimit-Remaining') == '0'
@@ -123,12 +126,13 @@ def call(method, url, data=None):
 
 def facts(pr):
     """What the page says of a PR, of what GitHub tells of it (or of these facts, kept): {title, state,
-    author, head}, state one of open, draft, merged and closed, head its last commit."""
+    author, head, base}, state one of open, draft, merged and closed, head its last commit, base the
+    branch it is for."""
     if not isinstance(pr, dict) or 'author' in pr:
         return pr
     state = 'merged' if pr.get('merged') else 'draft' if pr.get('draft') and pr.get('state') == 'open' else pr.get('state')
     return {'title': pr.get('title'), 'state': state, 'author': (pr.get('user') or {}).get('login'),
-            'head': (pr.get('head') or {}).get('sha')}
+            'head': (pr.get('head') or {}).get('sha'), 'base': (pr.get('base') or {}).get('ref')}
 
 
 def pr_url(slug, n):

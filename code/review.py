@@ -3731,7 +3731,7 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/folders', path)
         if found:
             return send_json(h, listed_folders(top_of(h, found.group(1)), body.get('folders')))
-        found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-submit|github-resolve|gdocs-publish|gdocs-refresh)', path)
+        found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-submit|github-resolve|github-catch-up|gdocs-publish|gdocs-refresh)', path)
         if found:
             return send_json(h, elsewhere(h, found.group(1), found.group(2), body))
         found = re.fullmatch(r'/api/([\w-]+)/commit', path)
@@ -3854,13 +3854,14 @@ def top_of(h, session):
 
 def elsewhere(h, session, what, body):
     """What a review does in another place: a PR review's Push of its drafts, Submit of the review or
-    Resolve of a thread on GitHub, a review of Google Docs' Publish or ↻ Google Docs. That place is asked
-    without the lock, which the record's reads and writes take, so no other review waits on it."""
+    Resolve of a thread on GitHub, and its catching up with the PR there (behind), a review of Google
+    Docs' Publish or ↻ Google Docs. That place is asked without the lock, which the record's reads and
+    writes take, so no other review waits on it."""
     lock = kept_lock(h)
     with lock:
         review = Review(session)
     kind = {'github-push': 'revisions', 'github-submit': 'revisions', 'github-resolve': 'revisions',
-            'gdocs-publish': 'gdocs', 'gdocs-refresh': 'gdocs'}[what]
+            'github-catch-up': 'revisions', 'gdocs-publish': 'gdocs', 'gdocs-refresh': 'gdocs'}[what]
     if review.source.kind != kind or kind == 'revisions' and review.delivery() != 'github':
         raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
                                                               else 'a review of Google Docs publishes to them.'))
@@ -3870,6 +3871,8 @@ def elsewhere(h, session, what, body):
         return review.source.submit(body.get('event'), lock)
     if what == 'github-resolve':
         return review.source.settle(body.get('id'), body.get('resolved') is True, lock)
+    if what == 'github-catch-up':
+        return review.source.catch_up(lock)
     return review.source.publish(lock) if what == 'gdocs-publish' else review.source.refresh(lock)
 
 
