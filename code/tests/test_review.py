@@ -306,6 +306,41 @@ class Commits(unittest.TestCase):
         self.assertIsNone(closed.source.forwarded('comment', {'thread': own['id']}))
         self.assertEqual(([thread['id'] for thread in closed.listing()['threads']], rv.listing()['rounds'][0]['threads']), ([own['id']], 1))
 
+    def test_a_commit_cuts_what_it_took_from_the_overview_though_edits_made_it_old(self):
+        top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n', 'c.py': 'c1\n', 'd.py': 'd1\n2\n3\n4\nd5\n'}), scratch.session()
+        self.edit(top, who, 'a.py', 'a2\n')
+        self.edit(top, who, 'b.py', 'b2\n')
+        self.edit(top, who, 'd.py', 'd1!\n2\n3\n4\nd5!\n')
+        rv = review.Review(who)
+        rv.checkpoint()
+        rv.set_outline({'items': [
+            {'title': 'a', 'blocks': [{'path': f'{top}/a.py', 'start': 1, 'end': 1}]},
+            {'title': 'b', 'blocks': [{'path': f'{top}/b.py', 'start': 1, 'end': 1}]},
+            {'title': 'd top', 'blocks': [{'path': f'{top}/d.py', 'start': 1, 'end': 1}]},
+            {'title': 'd end', 'blocks': [{'path': f'{top}/d.py', 'start': 5, 'end': 5}]}]})
+        titles = lambda: [item['title'] for item in rv.outline_shown(is_whole=True)['items']]
+        # An edit since makes the overview old: the commit's round gets none of it, and the session's own is
+        # cut all the same, of the file committed as it reads and of the part of d.py the commit took.
+        self.edit(top, who, 'c.py', 'c2\n')
+        self.assertTrue(rv.outline_shown()['isOld'])
+        (top / 'd.py').write_text('d1!\n2\n3\n4\nd5\n')
+        git(top, 'add', 'a.py', 'd.py')
+        (top / 'd.py').write_text('d1!\n2\n3\n4\nd5!\n')
+        git(top, 'commit', '-qm', 'a2, d top')
+        entry = rv.checkpoint()
+        self.assertEqual(titles(), ['b', 'd end'])
+        self.assertFalse((rv.folder / 'rounds' / entry['group'] / 'outline.json').exists())
+        # One of before, with a committed file's block left in it: cut once, the overview as it was kept.
+        rv.set_outline({'items': [
+            {'title': 'a', 'blocks': [{'path': f'{top}/a.py', 'start': 1, 'end': 1}]},
+            {'title': 'b', 'blocks': [{'path': f'{top}/b.py', 'start': 1, 'end': 1}]}]})
+        rv.checkpoint()
+        self.assertEqual(titles(), ['a', 'b'])
+        (rv.folder / 'outline-cut').unlink()
+        rv.checkpoint()
+        self.assertEqual(titles(), ['b'])
+        self.assertEqual([item['title'] for item in json.loads((rv.folder / 'outline-before-cut.json').read_text())['items']], ['a', 'b'])
+
     def test_an_amended_commit_keeps_its_round_which_takes_what_the_amend_changed(self):
         top, who = repo({'a.py': 'a1\n', 'b.py': 'b1\n'}), scratch.session()
         self.edit(top, who, 'a.py', 'a2\n')

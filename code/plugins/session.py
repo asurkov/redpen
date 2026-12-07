@@ -190,7 +190,8 @@ class Source:
         no commit takes. A file committed as it reads is no more edited elsewhere: whatever changed it is
         in the commit. A commit of someone else's change to a file the session has no change in closes no
         round of it: the file follows the commit, with nothing in History. The overview goes with the round
-        (outline_with_round()). Where HEAD moved off its
+        (outline_with_round()), and keeps no block the commit left no change in; once too (review/outline-cut),
+        one that commits before that left theirs in is cut so. Where HEAD moved off its
         commits (an amend, a rebase, a reset), the rounds follow them (follow_rewrite()): a round of a commit
         made anew is that commit's, and takes what an amend changed; what moved the files otherwise is one
         History entry and no round (isMoved). Returns the newest entry, or None."""
@@ -294,7 +295,7 @@ class Source:
                     # Nothing of the session's is left in it, till its next edit (take_others_changes() too).
                     if self.left(key):
                         redpen.write_atomic(review.folder / 'taken' / key, self.left(key).encode())
-                self.outline_with_round(group, {key for key, *_ in todo}, whole)
+                self.outline_with_round(group, {key for key, *_ in todo})
             entries = self.counted(group)
             newest = redpen.shown_entry(entries[0], entries) if entries else newest
         if any(seen.get(top) != head for top, head in heads.items()):
@@ -306,6 +307,11 @@ class Source:
         if not (review.folder / 'split').exists():
             self.split_rounds()
             redpen.write_atomic(review.folder / 'split', b'')
+        # Once: the overview of a review whose commits left their blocks in it (one the session's edits had
+        # made old was not cut), cut now.
+        if not (review.folder / 'outline-cut').exists():
+            self.cut_outline(review.folder / 'outline-before-cut.json')
+            redpen.write_atomic(review.folder / 'outline-cut', b'')
         return newest
 
     def split_rounds(self):
@@ -418,26 +424,71 @@ class Source:
                     entry['isGone'] = True
         redpen.write_atomic(review.folder / 'journal.json', json.dumps(journal, indent=1).encode())
 
-    def outline_with_round(self, group, taken, whole):
+    def outline_with_round(self, group, taken):
         """The overview goes with the round a commit closes: as it reads, cut to the blocks of the files the
-        round took, it is kept for the round's page (review/rounds/<group>/outline.json); and the session's
-        own keeps no block of a file committed as it reads, nor an item left with none. Not one the
-        session's edits made old."""
+        round took, it is kept for the round's page (review/rounds/<group>/outline.json), unless the
+        session's edits made it old; and the session's own keeps no block the commit left no change in
+        (cut_outline()), old or not: an update of it is asked about the items it has."""
+        review = self.review
+        outline = redpen.read_json(review.folder / 'outline.json', None)
+        if not isinstance(outline, dict):
+            return
+        of_round = [{**item, 'blocks': blocks} for item in outline.get('items') or []
+                    for blocks in [[block for block in item.get('blocks') or [] if block.get('key') in taken]] if blocks]
+        if of_round and not self.is_outline_old(outline):
+            redpen.write_atomic(review.folder / 'rounds' / group / 'outline.json',
+                                json.dumps({'time': outline.get('time'), 'items': of_round}, indent=1).encode())
+        self.cut_outline()
+
+    def cut_outline(self, kept=None):
+        """The session's overview keeps no block with no change of the review left in it: one of a file that
+        has none now (committed as it reads, say), or whose lines, found in the file, no change touches (the
+        part of it a commit took); nor an item left with no block. A block whose lines are gone from a file
+        that still has a change stays, for the overview's next update to judge. kept: where the overview as
+        it was is kept, if it is cut."""
         review = self.review
         place = review.folder / 'outline.json'
         outline = redpen.read_json(place, None)
-        if not isinstance(outline, dict) or self.is_outline_old(outline):
+        if not isinstance(outline, dict):
             return
+        # A moved file's blocks may name its old place: they are the file's at its new one.
+        owner = {old: new for new, old in review.moves(review.rows()).items()}
+        facts = {}
+
+        def facts_of(key):
+            """Whether the file has a change now, and its lines before the session and now, where it has."""
+            if key not in facts:
+                try:
+                    file = review.file(key)
+                    places = review.places(key, file)
+                    moved = review.move_of(key)
+                    if moved:
+                        places = review.moved_places(places, review.places(*moved))
+                    is_changed = bool(file.get('link')) or \
+                        review.read(file, 'orig', places['orig']) != review.read(file, 'disk', places['disk'])
+                    facts[key] = (is_changed, review.lines_of(key) if is_changed else None)
+                except redpen.Refusal:
+                    # A file the record has no more.
+                    facts[key] = (False, None)
+            return facts[key]
+
+        def has_change(block):
+            is_changed, lines = facts_of(owner.get(block.get('key'), block.get('key')))
+            if not is_changed or block.get('start') is None or None in (lines['orig'], lines['disk']):
+                return is_changed
+            span = redpen.located(lines[block['side']], block)
+            if span is None:
+                return True
+            return any(redpen.touches((a1, a2) if block['side'] == 'orig' else (b1, b2), *span)
+                       for _, a1, a2, b1, b2 in redpen.changes_between(lines['orig'], lines['disk']))
+
         items = outline.get('items') or []
-        of_round = [{**item, 'blocks': blocks} for item in items
-                    for blocks in [[block for block in item.get('blocks') or [] if block.get('key') in taken]] if blocks]
-        if of_round:
-            redpen.write_atomic(review.folder / 'rounds' / group / 'outline.json',
-                                json.dumps({'time': outline.get('time'), 'items': of_round}, indent=1).encode())
         left = [{**item, 'blocks': blocks} for item in items
-                for blocks in [[block for block in item.get('blocks') or [] if block.get('key') not in whole]]
+                for blocks in [[block for block in item.get('blocks') or [] if has_change(block)]]
                 if blocks or not item.get('blocks')]
         if left != items:
+            if kept:
+                redpen.write_atomic(kept, json.dumps(outline, indent=1).encode())
             redpen.write_atomic(place, json.dumps({**outline, 'items': left}, indent=1).encode())
 
     @staticmethod

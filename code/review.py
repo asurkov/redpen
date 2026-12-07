@@ -71,6 +71,9 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
                     overview as it read then, cut to the round's files
   split             there once that one round was made the rounds its commits would have closed (the
                     session kind's split_rounds()); journal-before-split.json, the journal as it was
+  outline-cut       there once the overview was cut to the blocks that still have a change of the
+                    review in them (the session kind's cut_outline(), as each commit cuts it since);
+                    outline-before-cut.json, the overview as it was, if it was cut
 
 A session's review is of a round: the session's changes no commit took yet. A commit closes it (the
 session kind's checkpoint()): each file it touched gets the committed text as its baseline and as its
