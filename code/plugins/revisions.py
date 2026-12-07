@@ -328,12 +328,15 @@ class Source:
 
     def edit_comment(self, comment_id, text):
         """Rewords a draft for GitHub; True where the comment is one of the drafts. One your pending review
-        has already is a draft again, as it reads otherwise here than there: the next push updates it."""
+        has already is a draft again, as it reads otherwise here than there: the next push updates it. One
+        the agent drafted for the user is the user's own once they reword it, and no longer said to be the
+        agent's."""
         drafts = self.drafts()
         found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
         if not found:
             return False
         found['text'] = text
+        found.pop('draftedBy', None)
         self.keep_drafts(drafts)
         return True
 

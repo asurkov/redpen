@@ -1733,6 +1733,13 @@ class Revisions(unittest.TestCase):
         self.assertEqual(self.rv.source.drafts()['comments'][0]['pushed']['id'], 501)
         with self.assertRaises(review.Refusal):
             self.rv.edit_comment(comment['id'], '  ')
+        # One the agent drafted for the user is said to be its draft until the user rewords it.
+        whose = lambda: [entry.get('draftedBy') for thread in self.rv.listing()['threads'] for entry in thread['entries']]
+        drafts['comments'][0]['draftedBy'] = 'Claude'
+        self.rv.source.keep_drafts(drafts)
+        self.assertEqual(whose(), ['Claude'])
+        self.rv.edit_comment(comment['id'], 'Lower case, I think.')
+        self.assertEqual(whose(), [None])
 
     def drafted(self, name, text):
         return self.rv.comment({'key': listed(self.rv)[name]['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': name, 'text': text})

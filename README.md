@@ -642,7 +642,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   top, lines of the file as the head has it, or with `"side": "orig"` as it was at the base commit, none
   for the whole file), as drafts among your own: listed, pushed and submitted with them, each saying
   **Claude's draft** in its thread, not You, and in its row of the drawer's Comments, before its first
-  line (`Source.add_drafts()` in `plugins/revisions.py`). It keeps
+  line (`Source.add_drafts()` in `plugins/revisions.py`), until you reword it with **Edit**: it is
+  yours then. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
