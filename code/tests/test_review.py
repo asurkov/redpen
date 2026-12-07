@@ -1307,6 +1307,10 @@ class Commit(unittest.TestCase):
         asked = self.rv.commit_question()
         self.assertIn(f'=== {top} (branch ', asked)
         self.assertIn('Recent subjects:\n  base\nFiles:\n  ' + f'{self.top}/a.py +1 -1', asked)
+        # The patch itself, of the files to commit alone.
+        self.assertIn(f'=== {self.top}/a.py\n', asked)
+        self.assertIn('+ 1 | A1', asked)
+        self.assertNotIn(f'{self.top}/b.py\n', asked)
         self.rv.set_commit_draft({top: 'Change a\n'})
         self.assertEqual(self.tree()['draft'], 'Change a')
         self.assertFalse(self.rv.commit_plan()['isDrafting'])
@@ -1316,7 +1320,16 @@ class Commit(unittest.TestCase):
         time.sleep(0.002)
         self.assertTrue(self.rv.ask_commit(is_redrafted=True)['isDrafting'])
         self.assertIsNotNone(self.rv.commit_question())
-        # Of a.py alone: with b.py accepted too, it is no draft of what Commit takes.
+        # Of a.py alone: with b.py accepted too, it is no draft of what Commit takes, but shows at once, old,
+        # while a new one is asked for.
+        self.accept('b.py')
+        self.assertEqual((self.tree()['draft'], self.tree()['isDraftOld']), ('Change a', True))
+        time.sleep(0.002)
+        self.assertTrue(self.rv.ask_commit()['isDrafting'])
+        # Committed, the message is spent: none shows for the next commit.
+        self.rv.set_commit_draft({top: 'Change a and b'})
+        self.rv.commit(top, [f'{self.top}/a.py'], 'Change a and b')
+        self.edit('b.py', 'B2\n')
         self.accept('b.py')
         self.assertIsNone(self.tree()['draft'])
         with self.assertRaises(review.Refusal):
@@ -1381,10 +1394,10 @@ class Commit(unittest.TestCase):
         self.assertIn(f'{self.top}/b.py +1 -1', asked)
         self.rv.set_outline({'items': [{'title': 'A and B', 'text': 't', 'blocks': [{'path': f'{self.top}/a.py'}]}],
                              'commit': {top: 'Change a and b', '/nowhere': 'x'}})
-        # b.py is still to review: the draft is of both.
-        self.assertIsNone(self.tree()['draft'])
+        # b.py is still to review: the draft is of both, shown old.
+        self.assertEqual((self.tree()['draft'], self.tree()['isDraftOld']), ('Change a and b', True))
         self.accept('b.py')
-        self.assertEqual(self.tree()['draft'], 'Change a and b')
+        self.assertEqual((self.tree()['draft'], self.tree()['isDraftOld']), ('Change a and b', False))
         # The mod runs, and the draft holds: Commit asks for none.
         write(review.store / self.who / 'review', {'mod-watcher': 'idle'})
         self.assertFalse(self.rv.ask_commit()['isDrafting'])
@@ -1392,7 +1405,7 @@ class Commit(unittest.TestCase):
         self.edit('b.py', 'B2\n')
         self.accept('b.py')
         self.assertEqual(len(self.tree()['files']), 2)
-        self.assertIsNone(self.tree()['draft'])
+        self.assertEqual((self.tree()['draft'], self.tree()['isDraftOld']), ('Change a and b', True))
         # An answer with no draft, or a broken one, keeps the overview.
         self.assertEqual(len(self.rv.set_outline({'items': [{'title': 'A', 'text': 't'}], 'commit': 'x'})['items']), 1)
 

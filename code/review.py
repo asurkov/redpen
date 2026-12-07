@@ -374,6 +374,12 @@ push_seconds = 60
 commit_turn = threading.Lock()
 # The most of the changes, in characters, the question for an overview shows a model with no tools, and
 # of each line of them.
+# How an overview reads: a summary with links into the code, not a walk through it.
+overview_shape = ('Keep it high-level: three to six items in all (one for a small change), the most important first, '
+                  'each a title and one sentence; small changes go together in a last item, "Smaller changes". Each '
+                  'item links to its code with few blocks: a whole file (no start and end) where the item is that '
+                  "file's change, else the lines where it is. A note only where the block's place does not say what "
+                  'it is, in a few words.')
 shown_change_chars = 200_000
 shown_line_chars = 400
 # How alike a file gone from its place and a new file must be to be one file moved, as git's rename
@@ -1671,7 +1677,8 @@ class Review:
         nothing pending and a text other than HEAD's, to commit (a moved file with its old place); the ones
         left out, each with why; the branch, and the one a push goes to (None with no upstream); and the
         message drafted for just those files as they read (review/commit-draft.json), with the overview or
-        as the page asked. drafter: who drafts the message the page asks for, the session's agent while its
+        as the page asked; else one drafted of some of them, or as they read before, isDraftOld, which the page
+        shows at once while it asks for a new one. drafter: who drafts the message the page asks for, the session's agent while its
         Claude Code mod runs and a work tree has files of the session's alone to draft it of, else None; isDrafting: an ask of the page's waits for it
         (review/commit-ask.json), commit_draft_seconds at most; failedDraft: why the last ask brought no
         draft, once it waits no more for one, else None.
@@ -1690,11 +1697,16 @@ class Review:
             if not files and not left:
                 continue
             covered = {listed['key']: hashed for listed, why, hashed in entries if not why}
-            is_covered = bool(files) and (draft.get('covers') or {}).get(top) == covered
+            message = (draft.get('messages') or {}).get(top)
+            drafted = (draft.get('covers') or {}).get(top) or {}
+            is_covered = bool(files) and drafted == covered
+            # A draft of other files or texts (some accepted since, or edited), if of any of these: shown at
+            # once all the same, while a new one is drafted.
+            is_old = bool(files and message) and not is_covered and bool(set(drafted) & set(covered))
             trees.append({'top': top, 'files': files, 'left': left,
                           'branch': (git(top, 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip(),
                           'upstream': (git(top, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}') or b'').decode().strip() or None,
-                          'draft': (draft.get('messages') or {}).get(top) if is_covered else None})
+                          'draft': message if is_covered or is_old else None, 'isDraftOld': is_old})
         asked = read_json(self.folder / 'commit-ask.json', {}) or {}
         # Files edited elsewhere alone: a draft would be of no file of the session's.
         drafter = self.agent() if shared('channel').mod_state(self.reached_session()) and any(tree['files'] for tree in trees) else None
@@ -1717,7 +1729,7 @@ class Review:
         in its owner's record too (review/git-commit-asks.json), where that session's mod looks, and drafts it
         with --session naming the review. Returns the plan."""
         plan = self.commit_plan()
-        if plan['drafter'] and (is_redrafted or any(tree['files'] and not tree['draft'] for tree in plan['trees'])):
+        if plan['drafter'] and (is_redrafted or any(tree['files'] and (not tree['draft'] or tree['isDraftOld']) for tree in plan['trees'])):
             moment = now()
             write_atomic(self.folder / 'commit-ask.json', json.dumps({'time': moment}).encode())
             self.source.note_commit_ask(moment)
@@ -1741,6 +1753,10 @@ class Review:
         items = self.outline_shown(is_whole=True)['items']
         if items:
             out += ['', 'The overview of the changes:', *(f"- {item['title']}: {item['text']}" for item in items)]
+        # The patch itself: the message says what the commit does, not what the overview said of it.
+        keys = {listed['key'] for entries in self.commit_files().values() for listed, why, _ in entries if not why}
+        out += ['', 'The changes to commit, by file, each changed stretch with the lines around it; a line starts with '
+                '+ (added), - (taken away) or neither:', self.changes_shown(keys)]
         return '\n'.join(out)
 
     def set_commit_draft(self, data):
@@ -1823,6 +1839,12 @@ class Review:
             # A git review against HEAD follows it at once: what the commit took leaves it. Read anew: a
             # poll that saw HEAD move may have carried it over already.
             Review(self.session).source.after_commit()
+            # Its message is spent: the work tree's next commit is of other changes.
+            draft = read_json(self.folder / 'commit-draft.json', {}) or {}
+            if top in (draft.get('messages') or {}):
+                write_atomic(self.folder / 'commit-draft.json', json.dumps({
+                    **draft, 'messages': {t: m for t, m in draft['messages'].items() if t != top},
+                    'covers': {t: c for t, c in (draft.get('covers') or {}).items() if t != top}}, indent=1).encode())
             # What the commit took of files with nothing pending was accepted: a kind that carries it on to a
             # later review hears of it (plugins/gdocs.py: accept once along gdocsync's chain).
             accepted = {file['path'] for file in tree['files']}
@@ -1905,14 +1927,15 @@ class Review:
             out.append('=== Not shown, past what the question holds: ' + ', '.join(left))
         return '\n'.join(out) or '(No file changed since: keep the items that still hold.)'
 
-    def changes_shown(self):
+    def changes_shown(self, keys=None):
         """The work's changes as a model with no tools reads them: by file, each changed stretch with the
         lines around it, each line marked + (added), - (taken away) or neither, and numbered in the file as
-        it is now, or, in brackets, as it was; past shown_change_chars, the files left are only named."""
+        it is now, or, in brackets, as it was; past shown_change_chars, the files left are only named. keys:
+        of those files alone."""
         out, left = [], []
         size = 0
         for file in self.listing()['files']:
-            if not file['all'] or file['isOther'] or file['isGenerated']:
+            if not file['all'] or file['isOther'] or file['isGenerated'] or keys is not None and file['key'] not in keys:
                 continue
             if size > shown_change_chars:
                 left.append(file['path'])
@@ -2333,19 +2356,18 @@ def outline_asked(changes, source, name, titles=None, is_forked=False, is_users=
         'A line starts with + (added), - (taken away) or neither (unchanged), then its number in the file as it is '
         f'now, or, in brackets, as it was{before}.']
     return '\n'.join([
-        f'{asker} for an overview of {changes}{diffed}: what they do, by purpose, each part pointing at its '
-        f'code. {write}',
+        f'{asker} for an overview of {changes}{diffed}: a high-level summary a reviewer takes in at a glance, by '
+        f'purpose, each part linking to its code. {write}',
         '```json',
-        '{"items": [{"title": "<a few words>", "text": "<one or two sentences: what it does and why>",',
-        '  "blocks": [{"path": "<absolute path>", "start": <first line>, "end": <last line>, "note": "<a short line>"}]}]}',
+        '{"items": [{"title": "<a few words>", "text": "<one sentence: what it does and why>",',
+        '  "blocks": [{"path": "<absolute path>", "start": <first line>, "end": <last line>, "note": "<a few words, or none>"}]}]}',
         '```',
+        overview_shape,
         'Lines are counted from 1 in the file as it is now. For lines taken away, or a deleted file, add '
         f'"side": "orig" and count in the file as it was{before}. A block with no start and end is the whole '
-        'file. Group the changes by purpose, not by file, in the order a reviewer should read them, and let '
-        f'every change belong to an item: {"the page lists" if is_forked else "the command and the page list"} '
-        'those no block covers. Leave out the '
-        'files the project generates (lockfiles, those marked linguist-generated or by a generator\'s banner). Each note says '
-        'what its block does, in a few words; say only what the code shows.', *again, *shown])
+        f'file, and covers all its changes: {"the page lists" if is_forked else "the command and the page list"} '
+        'those no block covers. Leave out the files the project generates (lockfiles, those marked '
+        'linguist-generated or by a generator\'s banner). Say only what the code shows.', *again, *shown])
 
 
 def commit_trees_told(trees):
@@ -2380,15 +2402,16 @@ def outline_update_asked(changes, items):
         'Answer with JSON alone, no words and no fence around it:',
         '```json',
         '{"keep": [<the numbers of the items above that still hold as they are>],',
-        ' "items": [{"title": "<a few words>", "text": "<one or two sentences: what it does and why>",',
+        ' "items": [{"title": "<a few words>", "text": "<one sentence: what it does and why>",',
         '   "replaces": <the number of the item above it rewrites; none for a new one>,',
-        '   "blocks": [{"path": "<absolute path>", "start": <first line>, "end": <last line>, "note": "<a short line>"}]}]}',
+        '   "blocks": [{"path": "<absolute path>", "start": <first line>, "end": <last line>, "note": "<a few words, or none>"}]}]}',
         '```',
+        overview_shape,
         'Keep an item whose code and words still hold. Rewrite one that the changes alter or add to, with all its '
-        'blocks, as "replaces" it; leave out one whose code is gone. Let each change below belong to a block, of an '
-        'item rewritten or new. Lines are counted from 1 in the file as it is now; a block with no start and end is '
-        'the whole file. Leave out the files the project generates. Each note says what its block does, in a few '
-        'words; say only what the code shows.',
+        'blocks, as "replaces" it; leave out one whose code is gone. A change below that fits an item goes into it, '
+        'rewritten; one that fits none into a new item or "Smaller changes". Let each change below belong to a '
+        'block. Lines are counted from 1 in the file as it is now; a block with no start and end is the whole file, '
+        'and covers all its changes. Leave out the files the project generates. Say only what the code shows.',
         'You have no tools here: the changes since are below, by file, each changed stretch with the lines around '
         'it. A line starts with + (added), - (taken away) or neither (unchanged), then its number in the file as it '
         'is now; a line taken away has none, but in a file the overview saw no change of, its number in brackets, '

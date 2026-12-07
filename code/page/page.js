@@ -2108,11 +2108,11 @@ async function drawJournal() {
 
 // Commit: a drawer (drawers.js), beside the review: what of the session's changes is accepted, by
 // git work tree, the files to commit, ticked, those left out, by why, and the message. The session's agent
-// drafts it with the overview, as a turn that edited ends, so it is there at once while it is of the files to
-// commit as they read; else the drawer asks for one (review.py --ask-commit), which the Claude Code mod
-// drafts by a fork of the session, and says so while the server says the ask waits (three minutes at most,
-// or till the mod says it brought none); Redraft asks anew. With no mod to draft it, nothing is promised. A
-// git review's message is drafted so by the session that ran it, whose mod looks for its asks too.
+// drafts it with the overview, as a turn that edited ends, so it is there at once; where it is not of the files
+// to commit as they read, it shows all the same while the drawer asks for one (review.py --ask-commit), from
+// the patch, which the Claude Code mod drafts by a fork of the session, and says so while the server says
+// the ask waits (three minutes at most, or till the mod says it brought none); Redraft asks anew. With no
+// mod to draft it, nothing is promised. A git review's message is drafted so by the session that ran it, whose mod looks for its asks too.
 // Commit and push, the main button, commits the ticked files alone, with the message as it reads, and pushes
 // the branch; Commit only leaves the push out. The user's click is the commit's go-ahead: nothing commits
 // without it.
@@ -2363,7 +2363,8 @@ function drawDraftStatus(top) {
   const said = isWaiting ? (typed ? `${state.agent} is drafting a message; what you typed stays` :
     input.value.trim() ? `${state.agent} is redrafting the message…` : `${state.agent} is drafting the message…`) :
     // A Redraft that brought none leaves the draft there was, and says so.
-    tree.draft ? (plan.failedDraft && commitState.isRedrafted ? `No new draft came from ${state.agent} (${plan.failedDraft})` : `Drafted by ${state.agent}`) :
+    tree.draft ? (plan.failedDraft && (commitState.isRedrafted || tree.isDraftOld) ? `No new draft came from ${state.agent} (${plan.failedDraft})` :
+      tree.isDraftOld ? `Drafted by ${state.agent} before the last changes` : `Drafted by ${state.agent}`) :
     plan.failedDraft ? `No draft came from ${state.agent} (${plan.failedDraft}): write the message` :
     plan.drafter ? 'No draft yet' : '';
   status.replaceChildren(said, span('spring', ''));
