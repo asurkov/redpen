@@ -548,8 +548,8 @@ class Source:
     def line_url(self, comment):
         """Where a draft's lines are among the PR's files on GitHub, as the review's head has them: the
         head's lines, or the base's for one on the text before; a whole file's, the file there; None for one
-        on an item of the overview or on a folder. GitHub shows a line no hunk has too, so one whose push
-        goes into the review's text has its link as well."""
+        on an item of the overview or on a folder. One whose push goes into the review's text, its lines in
+        no hunk of the diff, has its link as well: GitHub opens the file's diff for it, not the line."""
         if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
             return None
         start, end = comment.get('start'), comment.get('end')

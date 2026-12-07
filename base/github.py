@@ -149,8 +149,9 @@ def file_anchor(name):
 
 def line_url(slug, n, head, name, side=None, start=None, end=None):
     """Where lines start..end of a file are among the PR's files as its commit head has them: side R,
-    the head's lines; L, the base's. GitHub shows a line no hunk of the diff has, too. With no lines, the
-    file there."""
+    the head's lines; L, the base's. GitHub goes to a line a hunk of its diff has, one taken away by its L
+    and any other by its R (an unchanged line's L finds nothing), and for a line outside every hunk opens
+    the file's diff, though signed out its older page shows that line too. With no lines, the file there."""
     lines = '' if not start else f'{side}{start}' + (f'-{side}{end}' if end and end != start else '')
     return f'{files_url(slug, n, head)}#{file_anchor(name)}{lines}'
 

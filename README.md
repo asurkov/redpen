@@ -564,9 +564,11 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   them. Each change, and in a rendered doc each block, has **GitHub ↗**: its lines among the PR's files
   as the review's head has them (`…/pull/N/files/<head>#diff-<sha256 of the path>R<first>-R<last>`, the
   head's lines; `L`, the base's, for lines taken away), which stay those lines once the PR has more
-  commits. GitHub shows a line no hunk of the diff has, too. A PR that has commits the review has not
-  is marked **behind** after its link, once GitHub, asked since the review was made, names another head:
-  run the review again with the PR's new head.
+  commits. GitHub goes to the lines where a hunk of its diff has them, a line taken away by `L` and any
+  other by `R`; for lines outside every hunk (a block shown unchanged may be) it opens the file's diff
+  at its top, though signed out its older page shows such a line too. A PR that has commits the review
+  has not is marked **behind** after its link, once GitHub, asked since the review was made, names
+  another head: run the review again with the PR's new head.
 - With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
   lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
   head's where they read the same there, found again by the lines it quotes where the text moved (an
@@ -587,7 +589,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
 - A draft's row among the Review drawer's comments links its lines among the PR's files on GitHub
-  (**↗**, at the review's head: `R` the head's lines, `L` the base's, a line no hunk has too), says
+  (**↗**, at the review's head: `R` the head's lines, `L` the base's; for a line no hunk of the diff has,
+  GitHub opens the file's diff), says
   where it stands (not pushed, pending on GitHub) and has its own **Copy** and **✕**; the PR's threads
   on GitHub are listed among them, each its author's. A row goes to its comment wherever it is clicked.
   **Copy drafts (N)**, over the rows, copies the drafts your pending review has not as they read, to
