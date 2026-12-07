@@ -498,6 +498,8 @@ async function refresh() {
   state.goneFolders = new Set((listing.goneFolders || []).map(path => `${path}/`));
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
+  // The doc page's ⋯ says what it holds: a PR review's whole doc takes a comment for GitHub.
+  byId('moreButton').title = `More: the source, the whole doc's ${listing.delivery === 'github' ? 'Comment' : 'Revise'} and actions, the overview, History`;
   state.agent = listing.agent || 'Claude';
   // Commit, with changes of the work: a session's own, or a git review's, whoever made them.
   state.isGit = Boolean(listing.isGit);
