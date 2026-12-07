@@ -11,7 +11,7 @@
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton } from '../editor.js';
 import { linesTarget } from '../places.js';
-import { byId, copied, span } from '../ui.js';
+import { byId, span } from '../ui.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
 let shell, state, renderedView;
@@ -431,11 +431,8 @@ function fillChip(chip) {
   const revise = (title, isOff, isLead = false) => {
     commentButton(chip, words, title, () => openRenderedBox(), isLead ? 'main' : '').disabled = isOff;
   };
-  const copy = () => {
-    button(chip, 'Copy source', copySource).title = 'Copy the lines of the source this comes from, or of the text selected';
-  };
   // In a PR's review: the way to these lines among the PR's files on GitHub, where its other comments are;
-  // the lines Revise and Copy source take, those of the text selected or of the block or the change.
+  // the lines Revise takes, those of the text selected or of the block or the change.
   // Lines no hunk of the PR's diff has, unchanged and far from a change, GitHub does not go to: the
   // tooltip says the link opens the file's diff. So it does for text whose lines in the source are not
   // known (what a spec's render adds of its own, say), and the tooltip says that.
@@ -454,7 +451,6 @@ function fillChip(chip) {
       return false;
     }
     revise(`${words.title('selection')} (r)`, !renderedTarget(), true);
-    copy();
     github();
     return true;
   }
@@ -464,7 +460,7 @@ function fillChip(chip) {
   if (!state.rendered.lines) {
     return false;
   }
-  // A change of the spec's other file is accepted, commented on and copied here all the same, in that file
+  // A change of the spec's other file is accepted and commented on here all the same, in that file
   // (homeOf()); where its file's placement could not be read, Open shows it there.
   const home = homeOf(change);
   const placed = home ? home.placed : change.placed;
@@ -479,10 +475,9 @@ function fillChip(chip) {
     }
     return true;
   }
-  // A closed round's change is to read: commented on, copied, not accepted.
+  // A closed round's change is to read: commented on, not accepted.
   if (state.isReadOnly) {
     revise(`Ask ${state.agent} about this change, or say what to change (r)`, !placed, true);
-    copy();
     return true;
   }
   const isAccepted = placed?.state === 'accepted';
@@ -506,7 +501,6 @@ function fillChip(chip) {
   });
   made.disabled = goingOn.disabled = !spans.length;
   revise(`${words.title('change')} (r)`, !placed);
-  copy();
   // What changed since the accepted text is shown of the open file alone.
   if (earlier && !home) {
     button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
@@ -517,7 +511,7 @@ function fillChip(chip) {
   if (home) {
     // Which of the spec's files it is of: where what is done to it is done, where a comment on it goes.
     chip.append(Object.assign(span('said', `in ${shortened(home.file, workRoot())}`), {
-      title: `This change is in ${home.path}: Accept, a comment and Copy source act there`,
+      title: `This change is in ${home.path}: Accept and a comment act there`,
     }));
     return true;
   }
@@ -715,17 +709,6 @@ function reloadHomes() {
     homesLoading = null;
   });
   return homesLoading;
-}
-
-// Copies the lines of the source what renderedTarget() names comes from: the text selected, the current
-// block, or the current change.
-async function copySource() {
-  const target = renderedTarget();
-  if (!target) {
-    return toast('Select text, or click a change, to copy its source.');
-  }
-  const count = target.end - target.start + 1;
-  toast(await copied(target.quote) ? `Copied ${count} line${count === 1 ? '' : 's'} of the source` : 'Copying failed: the page could not reach the clipboard');
 }
 
 // The threads of a rendered change ({key, placed}): those on its lines in either end; of none, the threads
