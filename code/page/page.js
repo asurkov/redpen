@@ -2813,16 +2813,7 @@ function openItemBox(item) {
 
 // Sends a comment on an overview item, or a reply in its thread, the way a line's comment goes.
 function commentItem(index, item, text, thread) {
-  return queued(async () => {
-    try {
-      await asked('/comment', { item: index, title: item.title, text, thread });
-      state.itemReply = null;
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-    await drawOverview();
-  });
+  return posted('/comment', { item: index, title: item.title, text, thread }, { taken: () => (state.itemReply = null), drawn: drawOverview });
 }
 
 // A button's icon and its word: the word alone, or, where the room is short, the icon alone, the word
@@ -3040,16 +3031,7 @@ function openFolderBox(path) {
 
 // Sends a comment on a folder, or a reply in its thread, the way a line's comment goes.
 function commentFolder(path, text, thread) {
-  return queued(async () => {
-    try {
-      await asked('/comment', { folder: path, text, thread });
-      state.folderReply = null;
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-    drawList();
-  });
+  return posted('/comment', { folder: path, text, thread }, { taken: () => (state.folderReply = null), drawn: drawList });
 }
 
 // Opens a block of the overview, by its place among all of them: its file at its lines.
@@ -3276,30 +3258,30 @@ async function copyDraft(thread, where) {
     isCopied && thread.lineUrl ? 'Open its lines ↗' : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
 }
 
-function comment(target) {
+// What the user does to a comment or a thread, asked of the server (path, body) in turn with the page's
+// other asks: a refusal is said in a toast, and either way the page then reads the review anew. after:
+// taken(), once the server took it; drawn(), once the page has read anew, for what the reading does not draw.
+function posted(path, body, { taken, drawn } = {}) {
   return queued(async () => {
     try {
-      await asked('/comment', state.plain ? { plain: state.plain, ...target } : { key: state.key, ...target });
+      await asked(path, body);
+      taken?.();
     } catch (error) {
       toast(error.message);
     }
     await refresh();
+    await drawn?.();
   });
+}
+
+function comment(target) {
+  return posted('/comment', state.plain ? { plain: state.plain, ...target } : { key: state.key, ...target });
 }
 
 // Rewords a comment still a draft (entrySaid()'s Save): its box stays open, with what was typed, where the
 // server refuses.
 function editComment(id, text) {
-  return queued(async () => {
-    try {
-      await asked('/edit-comment', { id, text });
-      draftEdit.id = null;
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-    drawThreads();
-  });
+  return posted('/edit-comment', { id, text }, { taken: () => (draftEdit.id = null), drawn: drawThreads });
 }
 
 // Draws the threads anew wherever they show, after what the page alone knows of one changed: a draft
@@ -3315,26 +3297,12 @@ function drawThreads() {
 
 // Deletes a comment not sent yet.
 function uncomment(id) {
-  return queued(async () => {
-    try {
-      await asked('/uncomment', { id });
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-  });
+  return posted('/uncomment', { id });
 }
 
 // Takes a thread off the page.
 function resolve(id) {
-  return queued(async () => {
-    try {
-      await asked('/resolve', { id });
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-  });
+  return posted('/resolve', { id });
 }
 
 // A review of Google Docs: Publish, while docs have accepted changes, and ↻ Google Docs, each while it has
@@ -3389,14 +3357,8 @@ function push() {
 
 // Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back.
 function settle(id, resolved) {
-  return queued(async () => {
-    try {
-      await asked('/github-resolve', { id, resolved });
-      toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false));
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
+  return posted('/github-resolve', { id, resolved }, {
+    taken: () => toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false)),
   });
 }
 
@@ -3477,7 +3439,7 @@ async function main() {
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox: pageThread, threadLines, shortened, workRoot,
+    state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => {

@@ -14,7 +14,7 @@ import { byId, copied, span } from '../ui.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
 let shell, state, renderedView;
-let asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot;
+let asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot;
 // What the doc shows: its changes marked (diff), or one of its two ends as it reads, nothing marked
 // (before, after); kept from file to file till the page loads again. A place named (a line, a thread, an
 // overview's place, a change) is the diff's: going there shows the changes again. And since: what changed
@@ -123,11 +123,11 @@ export const renderedFileView = {
   },
 };
 
-// The view, given the page's shell: {state, api, asked, queued, toast, holdToast, show, act, refresh,
+// The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
 // threadBox, threadLines, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts}.
 export function createRenderedView(given) {
   shell = given;
-  ({ state, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
+  ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
   renderedView = new RenderedView(byId('renderedDoc'), { takeKey: shell.takeKey, picked: drawRenderedBar, selected: drawRenderedBar, reviewOf });
   return renderedFileView;
 }
@@ -415,8 +415,10 @@ function renderedNotes() {
 function fillChip(chip) {
   const change = renderedChange();
   const words = commentWords(state.agent, state.delivery);
-  const revise = (title, isOff) => {
-    const made = button(chip, words.verb, () => openRenderedBox());
+  // One button leads, filled: what the chip is there for. Accept, on a change to review; with nothing to
+  // accept, what is said of the text (isLead), or the way to where the change is accepted.
+  const revise = (title, isOff, isLead = false) => {
+    const made = button(chip, words.verb, () => openRenderedBox(), isLead ? 'main' : '');
     made.dataset.key = 'r';
     made.title = title;
     made.disabled = isOff;
@@ -443,7 +445,7 @@ function fillChip(chip) {
     if (!renderedView.selectedItems().length) {
       return false;
     }
-    revise(`${words.title('selection')} (r)`, !renderedTarget());
+    revise(`${words.title('selection')} (r)`, !renderedTarget(), true);
     copy();
     github();
     return true;
@@ -460,7 +462,7 @@ function fillChip(chip) {
     const name = shortened(other || { path: change.placed.elsewhere }, workRoot());
     if (other) {
       chip.append(span('said', `In ${name}`));
-      button(chip, 'Open', () => queued(() => show(other.key, { change: change.key }))).title = `Show ${name} rendered at this change, to accept or revise it there`;
+      button(chip, 'Open', () => queued(() => show(other.key, { change: change.key })), 'main').title = `Show ${name} rendered at this change, to accept or revise it there`;
     } else {
       chip.append(span('said', `In ${name}, which the review has unchanged: an edit of another file renders there`));
     }
@@ -468,7 +470,7 @@ function fillChip(chip) {
   }
   // A closed round's change is to read: commented on, copied, not accepted.
   if (state.isReadOnly) {
-    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed);
+    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed, true);
     copy();
     return true;
   }
@@ -482,7 +484,7 @@ function fillChip(chip) {
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  const made = button(chip, selected ? `${label} selection` : label, () => actRendered());
+  const made = button(chip, selected ? `${label} selection` : label, () => actRendered(), isAccepted ? '' : 'main');
   made.dataset.key = 'a';
   made.title = selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
     : `${label} the lines of the source this change comes from (a)`;
@@ -892,16 +894,7 @@ function drawRenderedThreads(isForced = false) {
 }
 
 function commentRendered(body) {
-  return queued(async () => {
-    try {
-      await asked('/comment', { key: state.key, ...body });
-      state.renderedReply = null;
-    } catch (error) {
-      toast(error.message);
-    }
-    await refresh();
-    drawRenderedBar();
-  });
+  return posted('/comment', { key: state.key, ...body }, { taken: () => (state.renderedReply = null), drawn: drawRenderedBar });
 }
 
 // The text whose blocks the doc shows: the file before the review in Before, else the file as it is now.
