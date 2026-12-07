@@ -31,6 +31,8 @@ export class RenderedView {
     this.isPointerDown = false;
     // The card round what is current, over the doc.
     this.card = null;
+    // The threads of what is current, in the doc under it (placeThreads()).
+    this.threadsBox = null;
     // The doc laid out anew (its width, a picture loaded, a fold opened) has the card where it is then.
     this.sizes = new ResizeObserver(() => this.placeFrame());
   }
@@ -65,8 +67,9 @@ export class RenderedView {
     this.threadedBlocks = [];
     this.block = null;
     this.stillBlocks = null;
-    // Its threads are marked anew in it.
+    // Its threads are marked anew in it, and those shown in it went with the doc before.
     this.threadsDrawn = '';
+    this.threadsBox = null;
     // Buttons at a selection, and the card, stand outside the doc, which went with the one shown before.
     this.chip?.remove();
     this.chip = null;
@@ -92,7 +95,7 @@ export class RenderedView {
     await new Promise(resolve => {
       this.frame.addEventListener('load', resolve, { once: true });
       this.frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">'
-        + '<link rel="stylesheet" href="../../page/tokens.css"><link rel="stylesheet" href="../../page/rendered.css"><link rel="stylesheet" href="../../page/actions.css">'
+        + '<link rel="stylesheet" href="../../page/tokens.css"><link rel="stylesheet" href="../../page/thread.css"><link rel="stylesheet" href="../../page/rendered.css"><link rel="stylesheet" href="../../page/actions.css">'
         + `</head><body><main>${html}</main></body></html>`;
     });
     const doc = this.frame.contentDocument;
@@ -111,7 +114,12 @@ export class RenderedView {
     doc.addEventListener('selectionchange', () => {
       clearTimeout(this.selectionTimer);
       this.selectionTimer = setTimeout(() => {
-        if (this.block && !this.selection() && !this.threadedBlocks.includes(this.block)) {
+        // A field of a thread in the doc has the keys: what is written there is no selection of the doc's.
+        if (this.threadsBox?.contains(doc.activeElement)) {
+          return;
+        }
+        // A block with a thread or a comment's box shown under it stays current, whatever is selected.
+        if (this.block && !this.selection() && !this.threadedBlocks.includes(this.block) && !this.threadsBox) {
           this.pick(-1);
           return;
         }
@@ -214,12 +222,13 @@ export class RenderedView {
   // above it gave back.
   placeChip(fill) {
     const doc = this.frame.contentDocument;
-    const marks = this.changes[this.current]?.marks;
-    const anchor = marks ? this.items().find(item => item.contains(marks.at(-1))) || marks.at(-1) : this.block;
+    const anchor = this.anchor();
     const top = anchor?.getBoundingClientRect().top;
     this.chip?.remove();
     this.chip = null;
     if (!doc || !anchor) {
+      this.threadsBox?.remove();
+      this.threadsBox = null;
       this.placeFrame();
       return;
     }
@@ -237,8 +246,42 @@ export class RenderedView {
         anchor.after(chip);
       }
     }
+    this.seatThreads(anchor);
     this.frame.contentWindow.scrollBy(0, anchor.getBoundingClientRect().top - top);
     this.placeFrame();
+  }
+
+  // The block the buttons and the threads of what is current stand under: the last one of the current
+  // change, or the current block; none with nothing current.
+  anchor() {
+    const marks = this.changes[this.current]?.marks;
+    return marks ? this.items().find(item => item.contains(marks.at(-1))) || marks.at(-1) : this.block;
+  }
+
+  // Stands the threads of what is current (nodes, the page's boxes) in the doc, under its block and its
+  // buttons, as a thread in the source stands under its lines. Says whether there is such a place: with
+  // nothing current there is none, and the page shows them under the doc.
+  placeThreads(nodes) {
+    const anchor = this.anchor();
+    this.threadsBox?.remove();
+    this.threadsBox = null;
+    if (!anchor) {
+      return false;
+    }
+    if (nodes.length) {
+      this.threadsBox = this.frame.contentDocument.createElement('div');
+      this.threadsBox.className = 'threads';
+      this.threadsBox.append(...nodes);
+      this.seatThreads(anchor);
+    }
+    return true;
+  }
+
+  // The threads' place: after the buttons, where they stand under the block, else after the block.
+  seatThreads(anchor) {
+    if (this.threadsBox) {
+      (this.chip?.isConnected && !this.chip.classList.contains('floating') ? this.chip : anchor).after(this.threadsBox);
+    }
   }
 
   // Draws the card round what is current: all the blocks the current change is in, as one, or the current
@@ -333,7 +376,7 @@ export class RenderedView {
   items() {
     const main = this.frame.contentDocument?.querySelector('main');
     return [...main?.children || []].flatMap(child => (/^(UL|OL|DL)$/.test(child.tagName) ? [...child.children] : [child]))
-      .filter(item => item !== this.chip);
+      .filter(item => item !== this.chip && item !== this.threadsBox);
   }
 
   // The doc's blocks shown unchanged, none in a change, each with its words, in the doc's order.
@@ -367,7 +410,8 @@ export class RenderedView {
   // beside the text selects and nothing shows, is none.
   selection() {
     const selection = this.frame.contentWindow?.getSelection();
-    const isSome = selection && !selection.isCollapsed
+    // Text selected in a thread shown in the doc is the thread's, to copy: none of the doc's.
+    const isSome = selection && !selection.isCollapsed && !this.threadsBox?.contains(selection.anchorNode)
       && (selection.toString().trim() || selection.getRangeAt(0).cloneContents().querySelector('img, svg'));
     return isSome ? selection : null;
   }
@@ -501,12 +545,15 @@ export class RenderedView {
     if (this.chip?.contains(event.target)) {
       return;
     }
-    // A comment's icon: its block is picked, then its thread is the one to show (handlers.talked(id)), which
-    // draws the icons anew: the one clicked is gone from the doc by then.
-    const talked = event.target.closest?.('.talk')?.dataset.thread;
-    this.pickAt(this.selectionEnd() || event.target);
-    if (talked) {
-      this.handlers.talked?.(talked);
+    // A click in a thread shown in the doc is the thread's: it picks nothing, its links open as the doc's.
+    if (!this.threadsBox?.contains(event.target)) {
+      // A comment's icon: its block is picked, then its thread is the one to show (handlers.talked(id)),
+      // which draws the icons anew: the one clicked is gone from the doc by then.
+      const talked = event.target.closest?.('.talk')?.dataset.thread;
+      this.pickAt(this.selectionEnd() || event.target);
+      if (talked) {
+        this.handlers.talked?.(talked);
+      }
     }
     const link = event.target.closest('a[href]');
     if (!link) {

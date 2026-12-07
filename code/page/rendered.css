@@ -271,6 +271,20 @@ th.reviewed {
   font-size: 11px;
 }
 
+/* The threads of what is current, in the doc under it and its buttons (RenderedView.placeThreads()): the
+   page's own words, in its type, not the doc's. Their look is thread.css's. */
+.threads {
+  margin: 0 0 18px;
+  list-style: none;
+}
+
+.threads .thread {
+  width: auto;
+  max-width: 640px;
+  margin: 0 0 8px;
+  font: 13px/1.5 system-ui, -apple-system, sans-serif;
+}
+
 /* A thread in the doc (RenderedView.markThreads()), in the colour a commented line has in the source: its
    words underlined, those selected when it was made, and a comment's icon after them; one with no such
    words, its icon alone after its block's text. The thread stepped to is washed too, its words or all of

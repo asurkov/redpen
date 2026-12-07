@@ -262,14 +262,14 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   change on lines of the source that did not change (a paragraph split by a blank line, or two joined) takes the change
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
-  the source (on removed blocks, their old lines), and its thread shows under the doc while its change
+  the source (on removed blocks, their old lines), and its thread shows in the doc, under its passage and its buttons as a thread in the source stands under its lines (`thread.css` is the look of both), while its change
   is the current one, and in the source at its lines; a thread's words are underlined in the doc, in a commented line's colour, with a comment's icon
-  after them, a click on either showing the thread under the doc, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
+  after them, a click on either showing the thread there, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
   block or its change, washed while it is the thread stepped to (a browser without highlights of its own outlines the block in dashes). Where the lines a comment quotes read otherwise now, after the agent's answer changed them, say, its thread has **Changed since your comment**, in the source too: those lines word by word, what went struck out and then what came, found between the lines that stood over and under them when the comment was made. A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, marked so too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
   unchanged is text to read: a click on it brings no buttons, and leaves the current change as it is;
-  on one with a thread, the click makes it the current one, its threads under the doc. Text selected
+  on one with a thread, the click makes it the current one, its threads under it. Text selected
   there brings the buttons, at the selection: **Revise** (`r`) starts a thread on
   the lines of the source the blocks the selection is in come from, a changed block's being its
   change's new lines; a click elsewhere takes it away. In a
@@ -339,7 +339,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   that file rendered at the change. Selecting part of such a change, and Since, are the open file's alone.
   A thread on that file's lines stands in the doc all the same,
   whichever of the spec's files the doc is shown by: its change, or its block shown unchanged, is
-  outlined, and its box is under the doc while that one is current; a change that is of two of them
+  outlined, and its box is under it while that one is current; a change that is of two of them
   (a paragraph added at the end of one, another at the start of the next) has the threads of both. A
   comment on the whole of another of its files is under the doc with the open file's, while no change
   is current, and says which file it is on. A definition list's terms and definitions are blocks of their

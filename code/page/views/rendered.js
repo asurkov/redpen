@@ -146,7 +146,7 @@ export function createRenderedView(given) {
     // panel under the doc open; clicked again while it shows, the panel is put away and the wash with it, and
     // a block that was current for its thread alone is so no more.
     talked: id => {
-      const isShown = state.thread === id && shutAt === null && !byId('renderedThreads').hidden;
+      const isShown = state.thread === id && shutAt === null && areThreadsShown();
       state.thread = isShown ? null : id;
       shutAt = isShown ? currentAt() : null;
       if (isShown && renderedView.block) {
@@ -906,7 +906,7 @@ function focusThread(thread) {
     // In a change of several blocks, the one the thread is on: a step from a thread to the next one of
     // the same change moves to its block, and its box under the doc comes into sight.
     renderedView.reveal(threadBlock(thread));
-    return byId('renderedThreads').querySelector('.thread.current')?.scrollIntoView({ block: 'nearest' });
+    return (renderedView.threadsBox || byId('renderedThreads')).querySelector('.thread.current')?.scrollIntoView({ block: 'nearest' });
   }
   const block = [...threadSpots()].find(([, threads]) => threads.some(other => other.id === thread.id))?.[0];
   return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');
@@ -1020,6 +1020,11 @@ function restoreReading(places) {
   }
 }
 
+// Whether threads show now: in the doc under what is current, or under the doc.
+function areThreadsShown() {
+  return Boolean(renderedView.threadsBox?.isConnected) || !byId('renderedThreads').hidden;
+}
+
 // What is current in the doc, by a name: the block shown unchanged, by its place among those, or the change,
 // by its key; one name for none.
 function currentAt() {
@@ -1046,7 +1051,7 @@ function drawRenderedThreads(isForced = false) {
   }
   const isShut = shutAt !== null && !writing;
   const threads = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut]);
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt()]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }
@@ -1101,8 +1106,11 @@ function drawRenderedThreads(isForced = false) {
         && !shell.inTextWhy(writing.target) ? writing.target.quote : undefined,
     }));
   }
-  byId('renderedThreads').replaceChildren(...boxes);
-  byId('renderedThreads').hidden = !boxes.length;
+  // In the doc, under what is current, as a thread in the source stands under its lines; under the doc
+  // with nothing current there (the whole file's threads), and for a comment on the whole file.
+  const isInDoc = renderedView.placeThreads(writing?.target?.isFile ? [] : boxes) && !writing?.target?.isFile;
+  byId('renderedThreads').replaceChildren(...(isInDoc ? [] : boxes));
+  byId('renderedThreads').hidden = isInDoc || !boxes.length;
 }
 
 function commentRendered(body) {

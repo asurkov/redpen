@@ -2784,7 +2784,8 @@ function itemThread(item, index) {
 // thread stepped to, and what the page does for a thread. The field being written in keeps the keys while
 // the box is drawn anew.
 function pageThread(thread, writing, on) {
-  const isFocused = writing && (writing.isOpening || document.activeElement === writing.input);
+  // The field may stand in the rendered doc's frame, a document of its own.
+  const isFocused = writing && (writing.isOpening || (writing.input && writing.input.ownerDocument.activeElement === writing.input));
   const box = threadBox(thread, writing, {
     agent: state.agent,
     delivery: state.delivery,
