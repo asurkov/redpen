@@ -642,6 +642,12 @@ export class DiffView {
     const revise = button(bar, 'Revise', () => this.openBox(this.changeTarget(change)));
     revise.dataset.key = 'r';
     revise.title = `Revise this change with ${this.agent}: what to change, or what to ask before you accept (r)`;
+    // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
+    // githubUrl()); lines taken away, by the line of the text shown they stood at.
+    const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
+    if (url) {
+      button(bar, 'GitHub ↗', () => window.open(url, '_blank', 'noopener')).title = 'Open these lines among the PR\'s files on GitHub';
+    }
     return zone;
   }
 

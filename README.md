@@ -547,6 +547,15 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   run again with the PR's new head, the head's texts are read anew and what was accepted stays, so a
   change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
   the new base's text where it fits. Without `--pr` the review is of those two revisions.
+- With `--pr`, the page names the PR and links it on GitHub: the header's title is the link
+  (**owner/repo#N ↗**), with the PR's own title after it; the doc page, which has no header, has it in
+  its bar after the doc's name (**PR #N ↗** where the bar is short), and in **⋯** as **Open the PR on
+  GitHub ↗** and **This doc in the PR ↗**. The PR's title, its author and its state (said when it is a
+  draft, merged or closed) are GitHub's, asked with its comments; offline, the link stands without
+  them. Each change, and in a rendered doc each block, has **GitHub ↗**: its lines among the PR's files
+  as the review's head has them (`…/pull/N/files/<head>#diff-<sha256 of the path>R<first>-R<last>`, the
+  head's lines; `L`, the base's, for lines taken away), which stay those lines once the PR has more
+  commits. GitHub shows a line no hunk of the diff has, too.
 - With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
   lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
   head's where they read the same there, found again by the lines it quotes where the text moved (an

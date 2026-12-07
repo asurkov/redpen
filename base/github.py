@@ -1,9 +1,10 @@
 """GitHub's API, for redpen's parts: a PR's review comments, comments and reviews read page by page with their
-ETags, its review threads with their resolved state (GraphQL, with a token), and what a part writes there:
-your comments as your pending review, never submitted (push()), a thread resolved or reopened (settle()),
-anything else by ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API sends every call to a
-stand-in for GitHub's API instead, a test's."""
-import json, os, re, time, urllib.error, urllib.request
+ETags, the PR's own title and state, its review threads with their resolved state (GraphQL, with a token), a
+PR's addresses on GitHub (pr_url(), files_url(), line_url()), and what a part writes there: your comments as
+your pending review, never submitted (push()), a thread resolved or reopened (settle()), anything else by
+ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API sends every call to a stand-in for
+GitHub's API instead, a test's."""
+import hashlib, json, os, re, time, urllib.error, urllib.request
 
 API = os.environ.get('REDPEN_GITHUB_API') or 'https://api.github.com'
 AGENT = 'redpen (github.com/asurkov/redpen)'
@@ -16,28 +17,35 @@ class Refused(Exception):
 
 
 def fetch(slug, n, cache):
-    """Asks GitHub for the PR's review comments, comments and reviews, page by page, each with its last
-    ETag; offline or rate limited, keeps what it had and says why. With a token, also its review threads
-    (threads()), whose resolved state the REST API does not give; without one, none."""
+    """Asks GitHub for the PR's review comments, comments and reviews, page by page, and for the PR itself
+    (data's pr, its facts()), each with its last ETag; offline or rate limited, keeps what it had and says
+    why. With a token, also its review threads (threads()), whose resolved state the REST API does not
+    give; without one, none."""
     token, pages, data, now = os.environ.get('GITHUB_TOKEN'), dict(cache.get('pages', {})), {}, time.time()
+
+    def page(url):
+        was = pages.get(url)
+        ask = {'User-Agent': AGENT, 'Accept': 'application/vnd.github+json',
+               **({'If-None-Match': was['etag']} if was and was.get('etag') else {}),
+               **({'Authorization': f'Bearer {token}'} if token else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=ask), timeout=10) as r:
+                pages[url] = {'etag': r.headers.get('ETag'), 'items': json.load(r),
+                              'next': next(iter(re.findall(r'<([^>]+)>;\s*rel="next"', r.headers.get('Link') or '')), None)}
+        except urllib.error.HTTPError as e:
+            if e.code != 304 or not was:
+                raise
+        return pages[url]
     try:
         for kind, path in (('review', f'pulls/{n}/comments'), ('issue', f'issues/{n}/comments'), ('reviews', f'pulls/{n}/reviews')):
             url, data[kind] = f'{API}/repos/{slug}/{path}?per_page=100', []
             while url:
-                was = pages.get(url)
-                ask = {'User-Agent': AGENT, 'Accept': 'application/vnd.github+json',
-                       **({'If-None-Match': was['etag']} if was and was.get('etag') else {}),
-                       **({'Authorization': f'Bearer {token}'} if token else {})}
-                try:
-                    with urllib.request.urlopen(urllib.request.Request(url, headers=ask), timeout=10) as r:
-                        got = pages[url] = {'etag': r.headers.get('ETag'), 'items': json.load(r),
-                                            'next': next(iter(re.findall(r'<([^>]+)>;\s*rel="next"', r.headers.get('Link') or '')), None)}
-                except urllib.error.HTTPError as e:
-                    if e.code != 304 or not was:
-                        raise
-                    got = was
+                got = page(url)
                 data[kind] += got['items']
                 url = got['next']
+        # The PR itself, for what the page says of it: of all GitHub tells, its facts() alone are kept.
+        url = f'{API}/repos/{slug}/pulls/{n}'
+        data['pr'] = pages[url]['items'] = facts(page(url)['items'])
     except urllib.error.HTTPError as e:
         reset = e.headers.get('X-RateLimit-Reset')
         why = (f'rate limited until {time.strftime("%H:%M", time.localtime(int(reset)))}' if e.headers.get('X-RateLimit-Remaining') == '0'
@@ -113,9 +121,38 @@ def call(method, url, data=None):
     return got, more
 
 
-def files_url(slug, n):
-    """Where the PR's files are on GitHub, and a pending review is submitted."""
-    return f'https://github.com/{slug}/pull/{n}/files'
+def facts(pr):
+    """What the page says of a PR, of what GitHub tells of it (or of these facts, kept): {title, state,
+    author, head}, state one of open, draft, merged and closed, head its last commit."""
+    if not isinstance(pr, dict) or 'author' in pr:
+        return pr
+    state = 'merged' if pr.get('merged') else 'draft' if pr.get('draft') and pr.get('state') == 'open' else pr.get('state')
+    return {'title': pr.get('title'), 'state': state, 'author': (pr.get('user') or {}).get('login'),
+            'head': (pr.get('head') or {}).get('sha')}
+
+
+def pr_url(slug, n):
+    """Where the PR is on GitHub."""
+    return f'https://github.com/{slug}/pull/{n}'
+
+
+def files_url(slug, n, head=None):
+    """Where the PR's files are on GitHub, and a pending review is submitted; with head, its files as that
+    commit of it has them, whose lines stay where they are once the PR has more commits."""
+    return f'{pr_url(slug, n)}/files' + (f'/{head}' if head else '')
+
+
+def file_anchor(name):
+    """A file's place on the page of a PR's files, by its path in the repository."""
+    return f'diff-{hashlib.sha256(name.encode()).hexdigest()}'
+
+
+def line_url(slug, n, head, name, side=None, start=None, end=None):
+    """Where lines start..end of a file are among the PR's files as its commit head has them: side R,
+    the head's lines; L, the base's. GitHub shows a line no hunk of the diff has, too. With no lines, the
+    file there."""
+    lines = '' if not start else f'{side}{start}' + (f'-{side}{end}' if end and end != start else '')
+    return f'{files_url(slug, n, head)}#{file_anchor(name)}{lines}'
 
 
 def short(q):

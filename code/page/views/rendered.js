@@ -422,6 +422,14 @@ function fillChip(chip) {
   const copy = () => {
     button(chip, 'Copy source', copySource).title = 'Copy the lines of the source this comes from, or of the text selected';
   };
+  // In a PR's review: the way to these lines among the PR's files on GitHub, where its other comments are;
+  // the lines Revise and Copy source take, those of the text selected or of the block or the change.
+  const github = () => {
+    if (shell.githubUrl(null)) {
+      button(chip, 'GitHub ↗', () => window.open(shell.githubUrl(renderedTarget()), '_blank', 'noopener'))
+        .title = 'Open the lines of the source this comes from among the PR\'s files on GitHub';
+    }
+  };
   if (renderedView.block) {
     if (!renderedView.selectedItems().length) {
       return false;
@@ -429,6 +437,7 @@ function fillChip(chip) {
     revise(isForGitHub ? 'Comment on the text selected, in the PR: a draft until you push it (r)'
       : `Revise the text selected with ${state.agent}: what to change in it, or what to ask (r)`, !renderedTarget());
     copy();
+    github();
     return true;
   }
   if (!change) {
@@ -481,6 +490,7 @@ function fillChip(chip) {
   } else if (mode === 'since') {
     button(chip, 'Whole change', () => showMode('diff')).title = 'Show the doc\'s changes whole again, from the doc before the review (d)';
   }
+  github();
   // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
   const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
   const along = renderedView.changes.filter(other => other.key !== change.key

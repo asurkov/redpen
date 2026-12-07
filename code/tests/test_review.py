@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import base64, contextlib, datetime, io, json, os, re, threading, time, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, threading, time, unittest
 from unittest import mock
 
 import scratch
@@ -1600,6 +1600,69 @@ class Revisions(unittest.TestCase):
                 time.sleep(0.02)
         self.assertEqual(fetched.call_args.args[:2], ('me/docs', 7))
         self.assertIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+
+    def test_a_prs_listing_says_where_it_is_on_github_and_each_file_its_place_among_the_prs_files(self):
+        listing = self.rv.listing()
+        self.assertEqual((listing['prUrl'], listing['prFilesUrl']),
+                         ('https://github.com/me/docs/pull/7', f'https://github.com/me/docs/pull/7/files/{self.head}'))
+        anchor = f"diff-{hashlib.sha256(b'a.md').hexdigest()}"
+        self.assertEqual(listed(self.rv)['a.md']['prAnchor'], anchor)
+        # GitHub was not asked yet: nothing of the PR's title, state or author.
+        self.assertFalse({'prTitle', 'prState', 'prAuthor'} & set(listing))
+        # Copy's link of the file is that place among the PR's files as they are now.
+        links = [option['text'] for option in review.copy_options(str(self.top / 'a.md'), self.rv.source.listing_extra()) if option['id'] == 'pr']
+        self.assertEqual(links, [f'https://github.com/me/docs/pull/7/files#{anchor}'])
+        # Two revisions that are no PR's have none of it.
+        plain = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, '')).listing()
+        self.assertFalse('prUrl' in plain or any('prAnchor' in file for file in plain['files']))
+
+    def test_what_github_said_of_the_pr_is_in_its_listing(self):
+        said = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': self.head}
+        write(self.rv.folder, {'github.json': json.dumps({'data': {**self.github_data(), 'pr': said}, 'checked': time.time()})})
+        listing = self.rv.listing()
+        self.assertEqual((listing['prTitle'], listing['prState'], listing['prAuthor']), ('Upper case', 'draft', 'ana'))
+
+    def test_a_prs_facts_are_its_title_its_author_its_head_and_one_state(self):
+        github = review.shared('github')
+        told = lambda **more: {'title': 'T', 'state': 'open', 'draft': False, 'merged': False, 'user': {'login': 'ana'},
+                               'head': {'sha': 'abc'}, 'body': 'long', **more}
+        self.assertEqual(github.facts(told()), {'title': 'T', 'state': 'open', 'author': 'ana', 'head': 'abc'})
+        states = [github.facts(told(**more))['state'] for more in ({'draft': True}, {'state': 'closed'}, {'state': 'closed', 'merged': True},
+                                                                    {'state': 'closed', 'draft': True})]
+        self.assertEqual(states, ['draft', 'closed', 'merged', 'closed'])
+        # Facts kept are told as they are.
+        self.assertEqual(github.facts(github.facts(told())), github.facts(told()))
+
+    def test_github_is_asked_for_the_pr_itself_and_what_it_said_is_kept_while_nothing_changed(self):
+        github = review.shared('github')
+        asked = []
+
+        class Answer(io.BytesIO):
+            headers = {'ETag': 'W/"1"'}
+
+        def answer(request, timeout=None):
+            etag = request.get_header('If-none-match')
+            asked.append((request.full_url, etag))
+            if etag:
+                raise github.urllib.error.HTTPError(request.full_url, 304, 'Not Modified', {}, io.BytesIO())
+            pr = {'title': 'Upper case', 'state': 'open', 'draft': True, 'user': {'login': 'ana'}, 'head': {'sha': 'abc'}, 'body': 'long'}
+            return Answer(json.dumps(pr if request.full_url.endswith('/pulls/7') else []).encode())
+        with mock.patch.dict(os.environ), mock.patch.object(github.urllib.request, 'urlopen', side_effect=answer):
+            os.environ.pop('GITHUB_TOKEN', None)
+            first = github.fetch('me/docs', 7, {})
+            again = github.fetch('me/docs', 7, first)
+        facts = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': 'abc'}
+        self.assertEqual((first['data']['pr'], again['data']['pr'], first['error'], again['error']), (facts, facts, None, None))
+        self.assertEqual(([url for url, _ in asked[:4]][-1], len(asked)), (f'{github.API}/repos/me/docs/pulls/7', 8))
+        # Asked again with each page's ETag, GitHub says nothing changed.
+        self.assertTrue(all(etag for _, etag in asked[4:]))
+
+    def test_a_line_of_a_prs_file_has_its_address_among_the_prs_files(self):
+        github = review.shared('github')
+        at = f"https://github.com/me/docs/pull/7/files/abc#diff-{hashlib.sha256(b'docs/a.md').hexdigest()}"
+        url = lambda *lines: github.line_url('me/docs', 7, 'abc', 'docs/a.md', *lines)
+        self.assertEqual([url(), url('R', 3, 3), url('R', 3, 5), url('L', 2, 4)], [at, f'{at}R3', f'{at}R3-R5', f'{at}L2-L4'])
+        self.assertEqual(github.line_url('me/docs', 7, None, 'docs/a.md'), at.replace('/files/abc', '/files'))
 
     def test_a_comment_on_a_pr_is_a_draft_for_github_that_reaches_no_session(self):
         key = listed(self.rv)['a.md']['key']

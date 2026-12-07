@@ -535,7 +535,7 @@ async function refresh() {
   }
   tellRebase(listing.rebased);
   // A closed round's page is headed by its session's title: the round's button beside it names the commit.
-  byId('title').textContent = listing.round?.of || listing.title;
+  drawPr(listing);
   document.title = `${listing.title} · redpen`;
   drawViews();
   drawProgress();
@@ -1017,6 +1017,13 @@ function docMenu() {
     // A PR's review has it in the bar, as Review.
     ...(state.isPrReview ? [] : [{ label: 'Overview', title: byId('overviewButton').title, act: () => byId('overviewButton').click() }]),
     { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
+  // A PR's review: the PR on GitHub, and the open doc among its files there.
+  if (state.pr) {
+    items.push(null, { label: 'Open the PR on GitHub ↗', note: state.pr.name, title: prWords(), act: () => openApart(state.pr.url) });
+    if (githubUrl(null)) {
+      items.push({ label: 'This doc in the PR ↗', title: 'This doc\'s changes among the PR\'s files on GitHub', act: () => openApart(githubUrl(null)) });
+    }
+  }
   // The header's way between the rounds, which the doc page has not.
   if (!byId('roundButton').hidden) {
     items.push(null, ...roundItems().filter(Boolean));
@@ -2753,6 +2760,69 @@ function hideTip() {
   tipOwner = null;
 }
 
+// Names the review in the header, and in a PR's review makes the name its way to the PR on GitHub: the
+// header's title a link to it, with the PR's own title after it and its state where it is not plainly
+// open; on the doc page, which has no header, the same link in its bar, after the doc's name. The PR's
+// title, state and author are what GitHub last said (the listing's prTitle, prState, prAuthor), there once
+// it was asked. A closed round's page is headed by its session's title: the round's button beside it
+// names the commit.
+let prDrawn = null;
+function drawPr(listing) {
+  const title = listing.round?.of || listing.title;
+  state.pr = listing.prUrl ? { name: listing.pr, url: listing.prUrl, filesUrl: listing.prFilesUrl, title: listing.prTitle,
+    state: listing.prState, author: listing.prAuthor } : null;
+  // Drawn anew only when it reads otherwise: a link made again under the pointer loses its hover.
+  const drawing = JSON.stringify([title, state.pr]);
+  if (drawing === prDrawn) {
+    return;
+  }
+  prDrawn = drawing;
+  const pr = state.pr;
+  byId('prLink').hidden = !pr;
+  if (!pr) {
+    byId('title').textContent = title;
+    return;
+  }
+  const [repo, number] = pr.name.split('#');
+  const stateWord = () => (pr.state && pr.state !== 'open' ? [span('state', pr.state)] : []);
+  const link = Object.assign(document.createElement('a'), { href: pr.url, target: '_blank', rel: 'noopener', title: prWords() });
+  link.append(`${pr.name} ↗`);
+  byId('title').replaceChildren(link, ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
+  byId('prLink').href = pr.url;
+  byId('prLink').title = prWords();
+  byId('prLink').replaceChildren(span('repo', repo), span('short', 'PR '), `#${number} ↗`, ...stateWord());
+}
+
+// What a PR's link says of it under the pointer: its title, its state and who opened it, as far as GitHub
+// was asked, and where the link goes.
+function prWords() {
+  const { name, title, state: stateWord, author } = state.pr;
+  const facts = [stateWord, author && `by ${author}`].filter(Boolean).join(', ');
+  return [title, facts, `Open ${name} on GitHub`].filter(Boolean).join('\n');
+}
+
+// Where the open file is among the PR's files on GitHub, as the review's head has them (the listing's
+// prFilesUrl, then the file's prAnchor), at the lines of a place in it where it names some (target: {side,
+// start, end}, as a comment is on them): the head's lines R, the base's L, as line_url() in
+// ../../base/github.py makes them; lines taken away from a text that is neither's, by the head's line they
+// stood at (anchor, with anchorSide the head's). The file alone with no such lines; none in a review of
+// no PR.
+function githubUrl(target) {
+  const anchor = state.files.find(file => file.key === state.key)?.prAnchor;
+  if (!state.pr?.filesUrl || !anchor) {
+    return null;
+  }
+  const side = { orig: 'L', disk: 'R' }[target?.side];
+  const lines = side && target.start ? `${side}${target.start}${target.end > target.start ? `-${side}${target.end}` : ''}`
+    : target?.anchorSide === 'disk' && target.anchor ? `R${target.anchor}` : '';
+  return `${state.pr.filesUrl}#${anchor}${lines}`;
+}
+
+// Opens an address elsewhere apart from the page, which stays.
+function openApart(url) {
+  window.open(url, '_blank', 'noopener');
+}
+
 // The header with its buttons' words while its row has room for them and a title of --titleRoom, with
 // their icons while it has not (and, short of room still, on two rows): the room the words take is
 // measured as they go, so they come back only when it is there.
@@ -3059,12 +3129,12 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp, githubUrl });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
     holdToast: () => clearTimeout(toastTimer),

@@ -212,11 +212,20 @@ class Source:
 
     def listing_extra(self):
         """A git review's, with nothing to reject into nor to commit, and no work tree to list; a PR's, how
-        many of its drafts for GitHub a push would send (toPush)."""
-        return {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': self.of.get('pr'),
-                'rebased': self.of.get('rebased'),
-                **({'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text'))}
-                   if self.of.get('pr') else {})}
+        many of its drafts for GitHub a push would send (toPush), where the PR is on GitHub (prUrl) and its
+        files as the head has them (prFilesUrl, which a file's prAnchor and a line follow, as
+        base/github.py's line_url() makes them), and what GitHub last said of it, once asked: its title,
+        its state (open, draft, merged or closed) and who opened it (prTitle, prState, prAuthor)."""
+        extra = {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': self.of.get('pr'),
+                 'rebased': self.of.get('rebased')}
+        if not self.of.get('pr'):
+            return extra
+        github, told = redpen.shared('github'), (self.github_cache().get('data') or {}).get('pr') or {}
+        return {**extra,
+                'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text')),
+                'prUrl': github.pr_url(*self.pr()), 'prFilesUrl': github.files_url(*self.pr(), self.of['head']),
+                **{name: told[fact] for name, fact in (('prTitle', 'title'), ('prState', 'state'), ('prAuthor', 'author'))
+                   if isinstance(told.get(fact), str)}}
 
     def changes_named(self):
         return (f"the changes of the PR {self.of['pr']}" if self.of.get('pr') else

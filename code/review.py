@@ -839,10 +839,15 @@ class Review:
             files = [listed for listed in files if self.in_scope(listed, paths, is_docs, top)]
         # Generated files, which the page folds away; Claude's own and temporary ones are folded already.
         marked = generated_paths([listed['path'] for listed in files if not listed['isOther']])
+        extra = self.source.listing_extra()
         for listed in files:
             listed['isGenerated'] = listed['path'] in marked
             # A file of a ReSpec spec, which shows rendered as the whole spec.
             listed['isSpec'] = bool(spec_index(listed['path'], top, self.spec_commits()))
+            # A PR's file: its place on the page of the PR's files, which the PR's address there goes before
+            # (prFilesUrl) and a line may follow.
+            if extra.get('pr') and top:
+                listed['prAnchor'] = shared('github').file_anchor(os.path.relpath(listed['path'], top))
         info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
@@ -876,7 +881,7 @@ class Review:
                                    for listed in files),
                 # What its kind adds: whether it is a git review, whose changes are anyone's (isGit), and its
                 # last move to another base commit ({from, to, time, isAhead}, rebased).
-                **self.source.listing_extra(),
+                **extra,
                 # Where the page's full tree starts.
                 'top': top,
                 # What the page's own code is now: a page made of other code loads itself again.
@@ -2887,7 +2892,7 @@ def addresses(path, extra, memo):
     if extra.get('pr'):
         slug, number = extra['pr'].split('#')
         found.append({'id': 'pr', 'label': 'Link in the PR', 'place': 'the PR', 'hasAnchors': False, 'note': extra['pr'],
-                      'text': f"{shared('github').files_url(slug, number)}#diff-{hashlib.sha256(name.encode()).hexdigest()}"})
+                      'text': shared('github').line_url(slug, number, None, name)})
     elif extra.get('hasTree') is not False:
         if repo not in memo:
             memo[repo] = published(repo)

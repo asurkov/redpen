@@ -1928,6 +1928,55 @@ body.docPage #changeSteps {
   }
 }
 
+/* A PR's review: the way to the PR on GitHub (drawPr() in page.js), the header's title on a patch's page,
+   and in the bar of the doc page, which has no header: after the doc's name, by the PR's number alone
+   where the bar has not the room for its repository too. */
+#title a,
+#prLink {
+  color: var(--link);
+  text-decoration: none;
+}
+
+#title a:hover,
+#prLink:hover {
+  text-decoration: underline;
+}
+
+#title .prTitle {
+  margin-left: 8px;
+  color: var(--dim);
+  font-weight: normal;
+}
+
+#title .state,
+#prLink .state {
+  margin-left: 6px;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: normal;
+}
+
+#prLink {
+  flex: none;
+  white-space: nowrap;
+}
+
+#prLink[hidden],
+body:not(.docPage) #prLink,
+#prLink .short {
+  display: none;
+}
+
+@container fileBar (max-width: 1000px) {
+  #prLink .repo {
+    display: none;
+  }
+
+  #prLink .short {
+    display: inline;
+  }
+}
+
 /* The line over a rendered doc, where the bar has the counts: there while it has more to say. */
 #renderedBar[hidden] {
   display: none;

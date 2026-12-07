@@ -208,7 +208,9 @@ base=$(git -C "$clone" merge-base origin/main "$head")
 then `--git "$clone" --base $base --head $head --pr <owner>/<repo>#<N>`. Base is the merge base, as on
 GitHub, so changes that landed on main since do not show as reverted. Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
-what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
+what was accepted stays. With `--pr`, the page links the PR on GitHub (the header's title; on the doc
+page **PR #N ↗** in its bar and in **⋯**), and each change its lines among the PR's files (**GitHub
+↗**); the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
 drafts for GitHub, which reach no session: **Push N to GitHub** sends them as the user's pending review,
 never submitted, which they submit on GitHub. Without `--pr`, its comments reach the session that ran
