@@ -1687,8 +1687,14 @@ class Revisions(unittest.TestCase):
         draft = lambda line, quote: self.rv.comment({'key': files['a.md']['key'], 'side': 'orig', 'start': line, 'end': line, 'quote': quote,
                                                       'anchor': line, 'anchorSide': 'disk', 'text': 'On the text before.'})['id']
         changed, same = draft(1, 'a1'), draft(2, 'shared')
+        # Lines taken away in part: from the first one taken away to the last, which GitHub finds a range by.
+        taken_away = review.KINDS['revisions'].taken_away
+        gone = ((2, 2, 2, 0), (6, 3, 4, 1))
+        self.assertEqual([taken_away(gone, *lines) for lines in ((1, 3), (3, 9), (1, 9), (4, 7))], [(2, 3), (3, 8), (2, 8), (6, 7)])
+        both = self.rv.comment({'key': files['a.md']['key'], 'side': 'orig', 'start': 1, 'end': 2, 'quote': 'a1\nshared', 'anchor': 1,
+                                'anchorSide': 'disk', 'text': 'On both.'})['id']
         links = {thread['id']: thread['lineUrl'].rpartition('#diff-')[2][64:] for thread in self.rv.listing()['threads']}
-        self.assertEqual((links[changed], links[same]), ('L1', 'R2'))
+        self.assertEqual((links[changed], links[same], links[both]), ('L1', 'R2', 'L1'))
 
     def test_a_comment_on_a_pr_is_a_draft_for_github_that_reaches_no_session(self):
         key = listed(self.rv)['a.md']['key']

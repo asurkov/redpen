@@ -618,7 +618,8 @@ class Source:
         on an item of the overview or on a folder. One whose push goes into the review's text, its lines in
         no hunk of the diff, has its link as well: GitHub opens the file's diff for it, not the line. The
         base's lines that read the same in the head are linked by the head's, as GitHub finds an unchanged
-        line by those alone (on_head())."""
+        line by those alone (on_head()); those the diff takes away in part, from the first to the last it
+        takes away (taken_away())."""
         if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
             return None
         relative = os.path.relpath(comment['path'], self.of['repo'])
@@ -627,7 +628,7 @@ class Source:
         lines = ('R', start, end) if has_lines else ()
         if has_lines and comment.get('side') == 'orig':
             there = on_head(self.hunks(relative), start, end)
-            lines = ('R', *there) if there else ('L', start, end)
+            lines = ('R', *there) if there else ('L', *taken_away(self.hunks(relative), start, end))
         return redpen.shared('github').line_url(*self.pr(), self.of['head'], relative, *lines)
 
     def hunks(self, relative):
@@ -756,6 +757,15 @@ def on_head(hunks, start, end):
         return None
     moved = sum(added - count for first, count, _, added in hunks if (first + count - 1 if count else first) < start)
     return start + moved, end + moved
+
+
+def taken_away(hunks, start, end):
+    """Of the base's lines start..end, some of which the diff's hunks take away (on_head() has none for
+    them): from the first one taken away to the last, (start, end). GitHub finds a range of the base's
+    lines by its first line, which it knows only if the diff takes it away, and selects up to its last
+    only if it takes that one away too. The page does the same (githubUrl() in page/page.js)."""
+    gone = [(first, first + count - 1) for first, count, _, _ in hunks if count and first <= end and start <= first + count - 1]
+    return max(start, gone[0][0]), min(end, gone[-1][1])
 
 
 def copy_of(lines, quote, start, end):
