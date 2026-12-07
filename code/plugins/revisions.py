@@ -24,6 +24,8 @@ ORDER = 20
 # A PR review's text is kept up to this many characters: GitHub takes 65536 of a review's body, and a push
 # adds the comments it can place on no line.
 review_text_chars = 40000
+# How many comments one review.py --draft may keep.
+drafted_comments = 50
 
 
 def opened(review):
@@ -403,6 +405,69 @@ class Source:
             'user wrote into the text there is, where it still holds. The user edits it on the page and submits it with '
             'the comments.'])
 
+    def add_drafts(self, data):
+        """Keeps comments the agent drafted for the user (review.py --draft) as drafts for GitHub, as those
+        the user makes on the page are, each said there to be the agent's draft: {comments: [{path, start,
+        end, side, text}]}, path absolute or from the repository's top, lines counted from 1 in the file as
+        the head has it, or with side "orig" as it was at the base commit; one with no lines is on the
+        whole file. Refuses them all where one names a file the PR does not change, as GitHub takes a
+        comment there alone, or lines its file does not have, or says nothing, saying which. Returns
+        [(the draft kept, whether GitHub takes it on its lines)]."""
+        if not self.of.get('pr'):
+            raise redpen.Refusal(400, 'Only a PR review takes drafts: what you have to say of another review, say in the chat.')
+        items = data.get('comments') if isinstance(data, dict) else None
+        if not isinstance(items, list) or not items:
+            raise redpen.Refusal(400, 'No comments: {"comments": [{"path", "start", "end", "text"}]}.')
+        if len(items) > drafted_comments:
+            raise redpen.Refusal(400, f'{len(items)} comments: at most {drafted_comments} at a time.')
+        review, problems, bodies = self.review, [], []
+        for n, item in enumerate(items, 1):
+            where = f'Comment {n}'
+            if not isinstance(item, dict) or not isinstance(item.get('path'), str):
+                problems.append(f'{where} names no path.')
+                continue
+            if not isinstance(item.get('text'), str) or not item['text'].strip():
+                problems.append(f'{where} says nothing.')
+                continue
+            path = os.path.normpath(os.path.join(self.of['repo'], item['path']))
+            found = next((redpen.key(p) for p in (path, os.path.realpath(path))
+                          if (review.record / 'files' / f'{redpen.key(p)}.json').exists()), None)
+            side = item.get('side') or 'disk'
+            if not found:
+                problems.append(f"{where}: {path} is not among the PR's changed files, where alone GitHub takes a comment.")
+                continue
+            if side not in ('disk', 'orig'):
+                problems.append(f'{where}: side is "disk" (the file as the head has it) or "orig" (as it was at the base commit).')
+                continue
+            texts = review.lines_of(found)
+            body = {'key': found, 'text': item['text'], 'draftedBy': review.agent()}
+            if item.get('start') is None and item.get('end') is None:
+                # On the whole file, as the page makes one: all the lines of the text shown.
+                bodies.append({**body, 'side': 'disk', 'start': 1, 'end': max(1, len(texts['disk'] or [])), 'quote': '', 'isFile': True})
+                continue
+            try:
+                start, end = int(item['start']), int(item['end'] if item.get('end') is not None else item['start'])
+            except (KeyError, TypeError, ValueError):
+                problems.append(f'{where}: start and end are line numbers.')
+                continue
+            if texts[side] is None:
+                problems.append(f'{where}: {path} is no text the page shows by lines; leave out start and end.')
+                continue
+            if not 1 <= start <= end <= len(texts[side]):
+                problems.append(f'{where}: {path} has no lines {start}-{end}{" at the base commit" if side == "orig" else ""}: '
+                                f'it has {len(texts[side])}.')
+                continue
+            # The base's lines: on the head's where they read the same there, else by the head's line they stood at.
+            place = ({'side': side, 'start': start, 'end': end} if side == 'disk' else
+                     on_newer(redpen.read_bytes(review.record / 'review/orig' / found), redpen.read_bytes(review.record / 'head' / found), start, end))
+            lines = texts[place['side']]
+            quote = '\n'.join(lines[place['start'] - 1:place['end']])
+            bodies.append({**body, **place, 'quote': quote, **copy_of(lines, quote, place['start'], place['end'])})
+        if problems:
+            raise redpen.Refusal(400, 'No draft was kept:\n' + '\n'.join(problems))
+        kept = [review.comment(body) for body in bodies]
+        return [(comment, self.pushed_form(comment)['path'] is not None) for comment in kept]
+
     def threads(self):
         """The threads the review adds to its own: a PR's drafts for GitHub, then its threads there."""
         return self.drafted_threads() + self.github_threads()
@@ -426,7 +491,9 @@ class Source:
             out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
                         **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
-                                     'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {})}]})
+                                     'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {}),
+                                     # One the agent drafted for the user (add_drafts()): the page says whose.
+                                     **({'draftedBy': c['draftedBy']} if c.get('draftedBy') else {})}]})
         return out
 
     def pr(self):
@@ -657,6 +724,18 @@ class Source:
 
     def on_poll(self, lock):
         pass
+
+
+def copy_of(lines, quote, start, end):
+    """Which copy of its quote's first line in its text a comment on lines start..end is on, as the page
+    says it of a comment made there (copyOf() in page/places.js), so that its lines are found again once
+    the text moved: {nth, before, after}; {} for a quote with no line that is not blank."""
+    quoted = next((line.strip() for line in quote.split('\n') if line.strip()), None)
+    if not quoted:
+        return {}
+    read = lambda numbers: next((lines[n - 1].strip() for n in numbers if lines[n - 1].strip()), '')
+    return {'nth': sum(quoted in line for line in lines[:start - 1]), 'before': read(range(start - 1, 0, -1)),
+            'after': read(range(end + 1, len(lines) + 1))}
 
 
 def on_newer(orig, newer, start, end):

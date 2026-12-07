@@ -138,6 +138,23 @@ the head of the pending review, and the drawer's **Submit…** (Comment, Approve
 needs `GITHUB_TOKEN` in the server's environment) pushes and submits the review on the user's second
 click. Pushing and submitting are the user's clicks alone: never do either for them.
 
+**Drafting a PR review's comments.** To propose comments on a PR, put them on its review page as drafts,
+JSON on stdin of
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'
+{"comments": [{"path": "docs/a.md", "start": 12, "end": 14, "text": "…"}]}
+EOF
+```
+
+`path` absolute or from the repository's top; lines from 1 in the file as the PR's head has it, or with
+`"side": "orig"` as it was at the base commit; no start and end for the whole file. The command refuses
+them all if one names a file the PR does not change (GitHub takes a comment there alone) or lines its
+file does not have, and says which go in the review's text, their lines being in no hunk of the diff.
+The drafts are the user's to read, delete and post, among their own: each says in its thread that it is
+your draft, and nothing reaches GitHub until they push or submit. Write the review's text from them
+(above) once they stand.
+
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits

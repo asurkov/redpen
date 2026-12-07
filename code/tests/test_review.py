@@ -1847,6 +1847,42 @@ class Revisions(unittest.TestCase):
         with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'}):
             self.assertIs(self.rv.listing()['canPush'], True)
 
+    def test_the_agent_drafts_comments_on_a_pr_for_the_user_by_a_command(self):
+        added = self.committed({'long.md': ''.join(f'l{n}\n' for n in range(1, 21)) + 'shared\nmore\n'}, on=self.head)
+        rv = self.reviewed(added)
+        kept = rv.source.add_drafts({'comments': [
+            {'path': 'a.md', 'start': 1, 'end': 1, 'text': 'Lower case, please.'},
+            {'path': f'{self.top}/long.md', 'start': 21, 'text': 'Which shared?'},
+            {'path': 'long.md', 'start': 2, 'end': 3, 'text': 'Far from the change.'},
+            {'path': 'gone.md', 'start': 1, 'end': 1, 'side': 'orig', 'text': 'Why gone?'},
+            {'path': 'b.md', 'text': 'Why this file?'}]})
+        # Whether GitHub takes each on its lines: in a hunk of the diff, and not a whole file.
+        self.assertEqual([is_placed for _, is_placed in kept], [True, True, False, True, False])
+        threads = {thread['entries'][0]['text']: thread for thread in rv.listing()['threads']}
+        self.assertEqual(rv.listing()['toPush'], 5)
+        case = threads['Lower case, please.']
+        self.assertEqual((case['goesTo'], case['side'], case['start'], case['quote'], case['nth'], case['before'], case['after']),
+                         ('GitHub', 'disk', 1, 'A1', 0, '', 'shared'))
+        self.assertEqual([(entry['by'], entry['state'], entry['draftedBy']) for entry in case['entries']], [('user', 'draft', 'Claude')])
+        shared = threads['Which shared?']
+        self.assertEqual((shared['start'], shared['end'], shared['quote'], shared['before'], shared['after']), (21, 21, 'shared', 'l20', 'more'))
+        # On the base's lines of a file the head deleted: by the head's line they stood at.
+        gone = threads['Why gone?']
+        self.assertEqual((gone['side'], gone['start'], gone['quote'], gone['anchorSide']), ('orig', 1, 'g', 'disk'))
+        self.assertEqual((threads['Why this file?']['isFile'], threads['Why this file?']['quote']), (True, ''))
+        # One wrong, none kept: a file the PR does not change, lines its file has not, nothing said.
+        with self.assertRaises(review.Refusal) as refused:
+            rv.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'text': 'Fine.'}, {'path': 'README.md', 'start': 1, 'text': 'x'},
+                                               {'path': 'a.md', 'start': 9, 'text': 'x'}, {'path': 'a.md', 'start': 1, 'text': ' '}]})
+        said = str(refused.exception)
+        self.assertEqual((refused.exception.status, len(rv.listing()['threads'])), (400, 5))
+        for why in ("Comment 2: ", "is not among the PR's changed files", 'Comment 3: ', 'has no lines 9-9: it has 3', 'Comment 4 says nothing'):
+            self.assertIn(why, said)
+        # Another review of two revisions takes none.
+        plain = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, ''))
+        with self.assertRaises(review.Refusal):
+            plain.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'text': 'Fine.'}]})
+
     def test_a_push_heads_the_pending_reviews_text_with_the_reviews_own(self):
         self.drafted('a.md', 'Lower case.')
         self.rv.comment({'key': listed(self.rv)['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})

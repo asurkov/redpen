@@ -628,6 +628,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   Without a token the drawer says so there, with **Open the PR ↗**: the text is copied with its
   **Copy** and the comments with **Copy drafts (N)** over them, to post by hand. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
+- With `--pr`, `review.py --draft <review>` keeps comments the agent drafted for you, JSON on stdin
+  (`{"comments": [{"path", "start", "end", "side", "text"}]}`: a path absolute or from the repository's
+  top, lines of the file as the head has it, or with `"side": "orig"` as it was at the base commit, none
+  for the whole file), as drafts among your own: listed, pushed and submitted with them, each saying
+  **Claude's draft** in its thread, not You (`Source.add_drafts()` in `plugins/revisions.py`). It keeps
+  none where one names a file the PR does not change or lines its file does not have, and says which
+  go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown

@@ -860,7 +860,9 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // Who said an entry of a thread: the agent, a GitHub user by their login, a Google Docs user by their name,
 // or the user.
 export function whoSaid(entry, agent) {
-  return entry.by === 'claude' ? agent : entry.by === 'github' ? `@${entry.author}` : entry.by === 'gdocs' ? entry.author : 'You';
+  // A draft the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
+  return entry.by === 'claude' ? agent : entry.by === 'github' ? `@${entry.author}` : entry.by === 'gdocs' ? entry.author
+    : entry.draftedBy ? `${entry.draftedBy}'s draft` : 'You';
 }
 
 // A way from a thread from elsewhere to where it is (a PR's on GitHub, a Google Doc's), or from a draft for

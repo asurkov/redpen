@@ -23,6 +23,8 @@ Usage: review.py [--session ID] [--port N]   start the server unless it runs; pr
                                              for the page of REVIEW (the session's); say the changes
                                              it leaves out; a PR review's, also the review's text
                                              ({"body"})
+       review.py --draft REVIEW              keep the comments on stdin, JSON, as drafts for GitHub
+                                             on a PR review's page, the agent's for the user to post
        review.py --prompt-hook               UserPromptSubmit hook: hands the session's comments to
                                              the model, those no waiting command took
        review.py --count-comments            print how many comments of the session's and its git
@@ -1340,6 +1342,9 @@ class Review:
         # A comment on the whole file, its lines all of the text it was made on.
         if body.get('isFile') is True:
             comment['isFile'] = True
+        # One the agent drafted for the user (a PR review's, review.py --draft): the page says whose it is.
+        if isinstance(body.get('draftedBy'), str):
+            comment['draftedBy'] = body['draftedBy'][:40]
         if plain is not None:
             comment['isUnchanged'] = True
         return self.kept_comment(comment, body)
@@ -2593,6 +2598,27 @@ def commit_draft(session, is_kept, failed=None):
         print('The commit messages are on the page.')
     except Refusal as e:
         sys.exit(str(e))
+
+
+def draft(name):
+    """Keeps the comments on stdin, JSON, as drafts for GitHub on a PR review's page, the agent's for the
+    user to read, delete and post (plugins/revisions.py's add_drafts()), and says where each goes."""
+    try:
+        data = json.load(sys.stdin)
+    except ValueError as e:
+        sys.exit(f'The comments on stdin are not JSON: {e}')
+    try:
+        review = Review(name)
+        add = getattr(review.source, 'add_drafts', None)
+        if not add:
+            raise Refusal(400, 'Only a PR review takes drafts: what you have to say of another review, say in the chat.')
+        kept = add(data)
+    except Refusal as e:
+        sys.exit(str(e))
+    print(f"{len(kept)} draft{'s are' if len(kept) != 1 else ' is'} on the page of {name}, for the user to read and to post:")
+    for comment, is_placed in kept:
+        where = review.source.pushed_form(comment)['where']
+        print(f"  {where}" + ('' if is_placed else " (in no hunk of the PR's diff, or on a whole file: it goes in the review's text, by its place)"))
 
 
 def outline(name):
@@ -3922,6 +3948,8 @@ def main():
     parser.add_argument('--count-comments', action='store_true')
     parser.add_argument('--answer', metavar='ID')
     parser.add_argument('--outline', nargs='?', const='', metavar='REVIEW')
+    parser.add_argument('--draft', metavar='REVIEW',
+                        help="keep the comments on stdin, JSON, as drafts for GitHub on a PR review's page")
     parser.add_argument('--generated', nargs='+', metavar='PATH')
     parser.add_argument('--accept-all', action='store_true', help="accept what is pending of every file of the session's review")
     # Not --describe, the flag of the mod that asked by a prompt in the chat: that mod, loaded until a
@@ -3972,6 +4000,8 @@ def main():
         return answer(args.session, args.answer, args.change)
     if args.outline is not None:
         return outline(args.outline or args.session)
+    if args.draft:
+        return draft(args.draft)
     if args.generated:
         return print('\n'.join(sorted(generated_paths([os.path.abspath(path) for path in args.generated]))))
     if args.ask_overview:
