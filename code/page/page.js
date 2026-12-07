@@ -2601,7 +2601,7 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     foot.prepend(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text here and its comments from the bar, and submit it on the PR.',
+      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text with Copy over it and its comments with Copy drafts over them, and submit it on the PR.',
     }));
     row.append(span('spring', ''));
     if (state.pr) {

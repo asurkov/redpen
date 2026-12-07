@@ -620,8 +620,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   submit there. Nothing is submitted where the push failed or left a draft or the text out, and
   GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
   GitHub's own threads, the text is gone with them, and GitHub is asked for the PR's comments anew.
-  Without a token the drawer says so there, with **Open the PR ↗**: the text is copied from it and the
-  comments from the bar, to post by hand. On the doc page a drawer
+  Without a token the drawer says so there, with **Open the PR ↗**: the text is copied with its
+  **Copy** and the comments with **Copy drafts (N)** over them, to post by hand. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 
