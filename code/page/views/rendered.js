@@ -42,6 +42,11 @@ let areAcceptedOpen = false;
 let pairs = null;
 // The change that was current as the diff gave way to an end, by its key: current again once back.
 let leftChange = null;
+// A spec's other files the doc's changes are of, each as its own render places them (its /rendered) and with
+// its texts (its /file): {path: {key, path, signature, opened, lines}}; homesOf() reads them. What is done to
+// such a change is done in its file, from the doc it shows in, whichever of the spec's files that is by.
+let homes = {};
+let homesLoading = null;
 
 export const renderedFileView = {
   name: 'rendered',
@@ -203,6 +208,7 @@ async function drawRendered(key, place) {
     state.renderedReply = null;
     leftChange = null;
   }
+  homes = await homesOf(diff.lines);
   state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks,
     otherBlocks: diff.otherBlocks, acceptedLines: diff.acceptedLines };
   state.renderedDrawn = '';
@@ -273,14 +279,14 @@ function renderedSpec(pending) {
 // (Pending: those to review, the accepted settled; Accepted: the accepted, their diffs shown; All: all of
 // them); on the doc page, which has none, those to review, or all of them once the accepted are shown.
 function reviewOf(key) {
-  const isAccepted = state.rendered?.lines?.[key]?.state === 'accepted';
+  const isAccepted = placedOf({ key, placed: state.rendered?.lines?.[key] })?.state === 'accepted';
   const stepped = state.isDocPage ? (areAcceptedOpen ? 'all' : 'pending') : state.view;
   return { isAccepted, isOpen: stepped !== 'pending', isStepped: stepped === 'all' || !state.rendered?.lines || (stepped === 'accepted') === isAccepted };
 }
 
 // How many of the doc's changes wait for their review, and how many are accepted.
 function counted() {
-  const accepted = renderedView.changes.filter(change => state.rendered.lines[change.key]?.state === 'accepted').length;
+  const accepted = renderedView.changes.filter(change => placedOf({ key: change.key, placed: state.rendered.lines[change.key] })?.state === 'accepted').length;
   return { toReview: renderedView.changes.length - accepted, accepted };
 }
 
@@ -328,11 +334,15 @@ function drawRenderedBar() {
   if (!state.rendered) {
     return;
   }
+  // An accept or an Undo in another file of the spec, or an edit of it: its placement is read anew.
+  if (Object.values(homes).some(home => state.files.find(file => file.key === home.key)?.signature !== home.signature)) {
+    reloadHomes();
+  }
   const bar = byId('renderedBar');
   const { changes, current } = renderedView;
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, current, block, changes.length, state.agent, state.delivery, selectedLines(),
+  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, homesStamp(), current, block, changes.length, state.agent, state.delivery, selectedLines(),
     renderedView.selectedItems().length > 0]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
@@ -372,8 +382,8 @@ function whereWords() {
   }
   const { toReview, accepted } = counted();
   const change = renderedChange();
-  const isAccepted = change?.placed?.state === 'accepted';
-  const alike = renderedView.changes.filter(other => (state.rendered.lines[other.key]?.state === 'accepted') === isAccepted);
+  const isAccepted = placedOf(change)?.state === 'accepted';
+  const alike = renderedView.changes.filter(other => (placedOf({ key: other.key, placed: state.rendered.lines[other.key] })?.state === 'accepted') === isAccepted);
   const place = change ? alike.findIndex(other => other.key === change.key) + 1 : 0;
   const waiting = !toReview ? (accepted ? 'Nothing to review' : 'No change shows rendered')
     : `${place && !isAccepted ? `${place} of ` : ''}${toReview} ${state.isReadOnly ? `change${toReview === 1 ? '' : 's'}` : 'to review'}`;
@@ -454,8 +464,11 @@ function fillChip(chip) {
   if (!state.rendered.lines) {
     return false;
   }
-  if (change.placed?.elsewhere) {
-    // A change of the spec's other file is accepted and revised there.
+  // A change of the spec's other file is accepted, commented on and copied here all the same, in that file
+  // (homeOf()); where its file's placement could not be read, Open shows it there.
+  const home = homeOf(change);
+  const placed = home ? home.placed : change.placed;
+  if (change.placed?.elsewhere && !home) {
     const other = state.files.find(file => file.path === change.placed.elsewhere);
     const name = shortened(other || { path: change.placed.elsewhere }, workRoot());
     if (other) {
@@ -468,17 +481,18 @@ function fillChip(chip) {
   }
   // A closed round's change is to read: commented on, copied, not accepted.
   if (state.isReadOnly) {
-    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed, true);
+    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !placed, true);
     copy();
     return true;
   }
-  const isAccepted = change.placed?.state === 'accepted';
+  const isAccepted = placed?.state === 'accepted';
   const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
-  // With text selected in part of it, Accept takes the selected blocks' lines alone, and so does Unaccept.
-  const selected = selectedSpans(action);
-  const spans = selected || actedSpans(change.placed, action);
+  // With text selected in part of it, Accept takes the selected blocks' lines alone, and so does Unaccept:
+  // in the open file's changes.
+  const selected = home ? null : selectedSpans(action);
+  const spans = selected || actedSpans(placed, action);
   // One to review again, something of it accepted before, says why it is back.
-  const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && change.placed?.earlier];
+  const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && placed?.earlier];
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
@@ -489,14 +503,22 @@ function fillChip(chip) {
     kind: isAccepted ? '' : 'main',
   });
   made.disabled = goingOn.disabled = !spans.length;
-  revise(`${words.title('change')} (r)`, !change.placed);
+  revise(`${words.title('change')} (r)`, !placed);
   copy();
-  if (earlier) {
+  // What changed since the accepted text is shown of the open file alone.
+  if (earlier && !home) {
     button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
   } else if (mode === 'since') {
     button(chip, 'Whole change', () => showMode('diff')).title = 'Show the doc\'s changes whole again, from the doc before the review (d)';
   }
   github();
+  if (home) {
+    // Which of the spec's files it is of: where what is done to it is done, where a comment on it goes.
+    chip.append(Object.assign(span('said', `in ${shortened(home.file, workRoot())}`), {
+      title: `This change is in ${home.path}: Accept, a comment and Copy source act there`,
+    }));
+    return true;
+  }
   // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
   const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
   const along = renderedView.changes.filter(other => other.key !== change.key
@@ -600,19 +622,84 @@ function actRendered(isGoingOn = false) {
   if (!change || state.isReadOnly) {
     return;
   }
-  if (change.placed?.elsewhere) {
+  const home = homeOf(change);
+  if (change.placed?.elsewhere && !home) {
     return toast('This change is in another file of the spec: Open shows it there.');
   }
-  const action = change.placed?.state === 'accepted' ? 'unaccept' : 'accept';
-  const selected = selectedSpans(action);
+  const placed = home ? home.placed : change.placed;
+  const action = placed?.state === 'accepted' ? 'unaccept' : 'accept';
+  const selected = home ? null : selectedSpans(action);
   if (selected) {
     return act(action, selected, isGoingOn);
   }
-  const spans = actedSpans(change.placed, action);
+  const spans = actedSpans(placed, action);
   if (!spans.length) {
     return toast('This change could not be placed in the source: v shows the source.');
   }
+  if (home) {
+    // In the spec's other file; the doc stays the open file's, its change in its new state, then on.
+    return act(action, Object.assign([...spans], { what: 'a change' }), false, home).then(async () => {
+      await reloadHomes();
+      if (isGoingOn && !renderedView.go('next') && state.files.length > 1) {
+        await shell.stepNow('next');
+      }
+    });
+  }
   return act(action, Object.assign([...spans], { what: 'a change' }), isGoingOn);
+}
+
+// Where a rendered change ({key, placed}) of the spec's other file lies in that file, as its own render
+// places it ({...home, file, placed}, its file's key and texts with it); none for the open file's change, or
+// where that file's placement is not read.
+function homeOf(change) {
+  const path = change?.placed?.elsewhere;
+  const home = path ? homes[path] : null;
+  const placed = home?.lines?.[change.key];
+  const file = home && state.files.find(candidate => candidate.key === home.key);
+  return placed && !placed.elsewhere && file ? { ...home, file, placed } : null;
+}
+
+// How a rendered change ({key, placed}) is placed where it is reviewed: in its own file, the open one or the
+// spec's other one it is of.
+function placedOf(change) {
+  return homeOf(change)?.placed || change?.placed;
+}
+
+// What the spec's other files' placements were read from: the doc's bar is drawn anew once they are read anew.
+function homesStamp() {
+  return Object.values(homes).map(home => `${home.key} ${home.signature}`).join(',');
+}
+
+// Reads the spec's other files that the doc's changes are of, each as homes holds it, in the doc's mode;
+// none where its placement cannot be read (its render not kept, say), whose changes Open then shows there.
+async function homesOf(lines) {
+  const [left, right] = modeSides[mode];
+  const paths = [...new Set(Object.values(lines || {}).map(placed => placed.elsewhere).filter(Boolean))];
+  const found = await Promise.all(paths.map(async path => {
+    const file = state.files.find(candidate => candidate.path === path);
+    if (!file) {
+      return null;
+    }
+    try {
+      const [opened, diff] = await Promise.all([asked(`/file/${file.key}`), asked(`/rendered/${file.key}?left=${left}&right=${right}`)]);
+      return diff.lines && !diff.pending ? [path, { key: file.key, path, signature: file.signature, opened, lines: diff.lines }] : null;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(found.filter(Boolean));
+}
+
+// Reads the spec's other files anew and draws the doc's bar with them, once at a time.
+function reloadHomes() {
+  homesLoading ||= homesOf(state.rendered?.lines).then(found => {
+    homes = found;
+    homesLoading = null;
+    drawRenderedBar();
+  }, () => {
+    homesLoading = null;
+  });
+  return homesLoading;
 }
 
 // Copies the lines of the source what renderedTarget() names comes from: the text selected, the current
@@ -786,8 +873,8 @@ function focusThread(thread) {
 function renderedTarget() {
   // Lines of one of the file's texts, quoted whole, as a comment made in the source says them
   // (linesTarget() in places.js).
-  const on = (name, [start, end]) => {
-    const text = (state.opened.texts[name].text || '').split('\n');
+  const on = (name, [start, end], opened = state.opened) => {
+    const text = (opened.texts[name].text || '').split('\n');
     return linesTarget(name, start, end, text.slice(start - 1, end).join('\n'), line => text[line - 1] ?? '', text.length);
   };
   const shown = shownSide();
@@ -802,18 +889,21 @@ function renderedTarget() {
   if (renderedView.block) {
     return onShown(blockLines(renderedView.block));
   }
-  const placed = renderedChange()?.placed;
+  // A change of the spec's other file: its lines there, its file named (key) for the comment to go to.
+  const home = homeOf(renderedChange());
+  const placed = home ? home.placed : renderedChange()?.placed;
   if (!placed || placed.elsewhere) {
     return null;
   }
+  const mine = target => target && (home ? { ...target, key: home.key } : target);
   if (placed.right) {
-    return onShown(placed.right);
+    return mine(on(shown, placed.right, home?.opened));
   }
   if (!placed.left) {
     return null;
   }
   const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
-  return { ...on('orig', placed.left), anchor, anchorSide: 'disk' };
+  return mine({ ...on('orig', placed.left, home?.opened), anchor, anchorSide: 'disk' });
 }
 
 // A block of the doc's lines in the text shown: of one shown unchanged, as the server placed it

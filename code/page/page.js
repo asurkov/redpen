@@ -1226,16 +1226,18 @@ function whatOf(change) {
 // isGoingOn (Space, or a change's ↓): then on to the next change, as n goes: the one that took this one's
 // place, or the next one down, or into the next file. A file left with nothing more in the view opens the
 // next anyway.
-function act(action, change, isGoingOn = false) {
+// home: another file than the open one to act in, {key, opened}, as a rendered spec's change of its other
+// file is accepted from the doc the open file shows.
+function act(action, change, isGoingOn = false, home = null) {
   if (state.isReadOnly) {
     return toast('A closed round is to read: its changes are committed.');
   }
   const [left, right] = actionSides[action];
-  const { key, opened } = state;
+  const { key, opened } = home || state;
   return queued(async () => {
     // Shown anew since it was asked for, after an earlier action say: the change's lines were read
     // from texts the file no longer has.
-    if (opened !== state.opened) {
+    if (!home && opened !== state.opened) {
       return;
     }
     const name = nameOf(opened.path);
@@ -1251,7 +1253,7 @@ function act(action, change, isGoingOn = false) {
     }
     await refreshAll();
     // On from where the change was, as the view shown has the file anew: the change that took its place.
-    if (isGoingOn && state.key === key) {
+    if (isGoingOn && !home && state.key === key) {
       await state.shown?.afterAct?.();
     }
   });
@@ -2958,9 +2960,9 @@ function prWords() {
   return [title, facts, behind, `Open ${name} on GitHub`].filter(Boolean).join('\n');
 }
 
-// Where the open file is among the PR's files on GitHub, as the review's head has them (the listing's
-// prFilesUrl, then the file's prAnchor), at the lines of a place in it where it names some (target: {side,
-// start, end}, as a comment is on them): the head's lines R, the base's L, as line_url() in
+// Where the open file, or the file target names (key: a rendered spec's other file), is among the PR's
+// files on GitHub, as the review's head has them (the listing's prFilesUrl, then the file's prAnchor), at
+// the lines of a place in it where it names some (target: {side, start, end}, as a comment is on them): the head's lines R, the base's L, as line_url() in
 // ../../base/github.py makes them; lines taken away from a text that is neither's, by the head's line they
 // stood at (anchor, with anchorSide the head's). The base's lines that read the same in the head are
 // linked by the head's, as GitHub finds an unchanged line by those alone: the lines no hunk of the file's
@@ -2970,7 +2972,7 @@ function prWords() {
 // away is linked, one hunk's, as GitHub finds a range of them by such lines alone (taken_away() there).
 // The file alone with no such lines; none in a review of no PR.
 function githubUrl(target) {
-  const file = state.files.find(candidate => candidate.key === state.key);
+  const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
   if (!state.pr?.filesUrl || !file?.prAnchor) {
     return null;
   }
@@ -3002,7 +3004,7 @@ function githubLines(file, target) {
 // of the lines it names is in no hunk of the file's diff as GitHub shows it (the file's prShownHunks, each
 // with its context), and it goes to no other line. The link's tooltip says so.
 function isOffGitHubDiff(target) {
-  const file = state.files.find(candidate => candidate.key === state.key);
+  const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
   const [letter, start] = (file?.prShownHunks && githubLines(file, target)) || [];
   const at = letter === 'L' ? 0 : 2;
   return Boolean(letter) && !file.prShownHunks.some(hunk => hunk[at] <= start && start <= hunk[at] + hunk[at + 1] - 1);
@@ -3015,7 +3017,7 @@ function isOffGitHubDiff(target) {
 // as is_in_hunk() in ../plugins/revisions.py tells a draft's. Null for one that goes on its lines, and in
 // a review of no PR.
 function inTextWhy(target) {
-  const hunks = state.files.find(file => file.key === state.key)?.prShownHunks;
+  const hunks = state.files.find(file => file.key === (target?.key ?? state.key))?.prShownHunks;
   if (state.delivery !== 'github' || !target) {
     return null;
   }

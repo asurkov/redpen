@@ -327,9 +327,13 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   not load (no network), the page says so within seconds and shows the source; a request that hangs
   is given up after a minute. Before ReSpec runs, each start tag of the sources is marked
   with its element's lines (`base/respec.py`), which places the spec's blocks in the source as
-  `sourcepos` places Markdown's, and the marks come out before the diff. A change of another file of
-  the spec says which ("In section/terms.html"), with **Open**, which shows that file rendered at the
-  change, to accept or revise it there. A thread on that file's lines stands in the doc all the same,
+  `sourcepos` places Markdown's, and the marks come out before the diff. The spec is one doc: a change of
+  another of its files has the buttons the open file's have (Accept, Comment or Revise, Copy source,
+  GitHub ↗), which act in that file, and says which ("in section/terms.html"); the page reads that file's
+  own placement of the doc's changes and its texts for them, again after an accept there or an edit. Where
+  that file's placement cannot be read, the change says which file it is in, with **Open**, which shows
+  that file rendered at the change. Selecting part of such a change, and Since, are the open file's alone.
+  A thread on that file's lines stands in the doc all the same,
   whichever of the spec's files the doc is shown by: its change, or its block shown unchanged, is
   outlined, and its box is under the doc while that one is current; a change that is of two of them
   (a paragraph added at the end of one, another at the start of the next) has the threads of both. A
