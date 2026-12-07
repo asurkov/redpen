@@ -886,7 +886,10 @@ async function show(key, place) {
   }
   if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
-    button(byId('fileActions'), 'Revise', revise).title = `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
+    // A PR review's is a comment for GitHub.
+    const isForGitHub = state.delivery === 'github';
+    button(byId('fileActions'), isForGitHub ? 'Comment' : 'Revise', revise).title = isForGitHub ? 'Comment on the whole file in the PR: a draft until you push it'
+      : `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
   }
   for (const [action, label, kind] of state.isDocPage ? [] : fileActionsOf(view)) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
@@ -1000,8 +1003,9 @@ function docMenu() {
   }));
   if (file && state.isText) {
     items.push({
-      label: 'Revise the whole doc',
-      title: `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`,
+      label: state.delivery === 'github' ? 'Comment on the whole doc' : 'Revise the whole doc',
+      title: state.delivery === 'github' ? 'Comment on the whole file in the PR: a draft until you push it'
+        : `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`,
       act: () => state.shown.reviseFile(diffView.fileTarget()),
     });
   }

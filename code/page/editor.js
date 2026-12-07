@@ -638,10 +638,12 @@ export class DiffView {
     }
     this.actionButtons(bar, spans(change), true);
     // Revise: what to change, or what to ask before accepting, for the agent; with Accept, what a change's
-    // review comes to.
-    const revise = button(bar, 'Revise', () => this.openBox(this.changeTarget(change)));
+    // review comes to. In a PR's review, whose comments are drafts for GitHub, it is Comment.
+    const isForGitHub = this.delivery === 'github';
+    const revise = button(bar, isForGitHub ? 'Comment' : 'Revise', () => this.openBox(this.changeTarget(change)));
     revise.dataset.key = 'r';
-    revise.title = `Revise this change with ${this.agent}: what to change, or what to ask before you accept (r)`;
+    revise.title = isForGitHub ? 'Comment on this change in the PR: a draft until you push it (r)'
+      : `Revise this change with ${this.agent}: what to change, or what to ask before you accept (r)`;
     // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
     // githubUrl()); lines taken away, by the line of the text shown they stood at.
     const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
@@ -717,7 +719,7 @@ export class DiffView {
     if (selected.length) {
       this.actionButtons(row, selected, false);
     }
-    button(row, 'Revise', () => this.openBox(target));
+    button(row, this.delivery === 'github' ? 'Comment' : 'Revise', () => this.openBox(target));
     const { lineNumber, column } = this.shown.getSelection().getPosition();
     this.addWidget('offer', node, { lineNumber, column }, true, this.barsUnder(lineNumber, target));
   }
@@ -733,7 +735,8 @@ export class DiffView {
     head.className = 'head';
     const lines = target.start === target.end ? `line ${target.start}` : `lines ${target.start}–${target.end}`;
     const isForGitHub = this.delivery === 'github';
-    head.append(`Revise ${target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`} ${isForGitHub ? 'on GitHub' : `with ${this.agent}`}`, spring());
+    const place = target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`;
+    head.append(isForGitHub ? `Comment on ${place} in the PR` : `Revise ${place} with ${this.agent}`, spring());
     button(head, '✕', () => this.dropWidget('box'), 'quiet').title = 'Close';
     const input = box.appendChild(document.createElement('textarea'));
     input.placeholder = isForGitHub ? 'Your comment on the PR, a draft until you push it' : 'What to change, or what to ask before you accept';
@@ -768,7 +771,7 @@ export class DiffView {
         this.dropWidget('box');
       }
     };
-    button(foot, 'Revise', send, 'main');
+    button(foot, isForGitHub ? 'Comment' : 'Revise', send, 'main');
     // The editor must not take the box's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'wheel']) {
       box.addEventListener(name, event => event.stopPropagation());

@@ -565,7 +565,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   (`base/github.py`; a token only from `GITHUB_TOKEN`, never kept; without one,
   resolved threads are not known). With a token, **Resolve** resolves a thread on GitHub, and the toast's
   **Reopen** reopens it.
-- With `--pr`, Revise drafts a comment for GitHub, which reaches no session
+- With `--pr`, Revise is **Comment**, on a change, a selection and the whole file, in the source as in
+  the rendered doc: it drafts a comment for GitHub, which reaches no session
   (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
   lines as they read, to edit. **Push N to GitHub** sends the drafts as your pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
