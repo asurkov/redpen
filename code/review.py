@@ -3109,10 +3109,11 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
     folder), {pending}: each one the page is to make, {id, src}, src the address its frame loads, from the
     review's API. Its relative images are each text's own (images, as rendered() takes them).
 
-    A change of the spec's other files names that file (elsewhere), where it is accepted. The source's
-    changes no rendered change takes are counted (unrenderedCount) and not offered: whether taking them
-    leaves the spec rendering as it does would take another render. between, the file's accepted text,
-    as rendered() takes it."""
+    A change of the spec's other files names that file (elsewhere), where it is accepted, and has its lines
+    in it (there); the blocks of those files have theirs (otherBlocks): a thread on another file's lines is
+    found by them, whichever file the spec is shown by. The source's changes no rendered change takes are
+    counted (unrenderedCount) and not offered: whether taking them leaves the spec rendering as it does
+    would take another render. between, the file's accepted text, as rendered() takes it."""
     if texts[0] is None or texts[1] is None:
         raise Refusal(422, 'The file is not text.')
     got = [kept / 'rendered' / f'{name}.html' for name in sources]
@@ -3133,15 +3134,16 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
 def spec_block_lines(diff, respec, page, name, top):
     """Where each top-level block of a spec's render (page, its marks in it) comes from, as block_lines()
     has it of Markdown: its lines in the file name (from top), [(first, last)], None for a block of
-    another file or of none; and the other file each block comes from, by its path, else None. None for
-    both where no block has a mark: the spec has none to give, its body read as Markdown, say."""
+    another file or of none; and the other file each block comes from, (its path, the block's first line
+    there, its last), else None. None for both where no block has a mark: the spec has none to give, its
+    body read as Markdown, say."""
     lines, others = [], []
     for _, block in diff.split_blocks(page):
         found = respec.places(block)
         # An include's blocks, its placeholder's mark in them, are the include's: the file most marks are of.
         source = max(found, key=lambda each: found[each][2]) if found else None
         lines.append(found[source][:2] if source == name else None)
-        others.append(os.path.join(top, source) if source and source != name else None)
+        others.append((os.path.join(top, source), *found[source][:2]) if source and source != name else None)
     return (lines, others) if any(lines) or any(others) else (None, None)
 
 
@@ -3150,8 +3152,8 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     renders; page, the diff shown), the source's changes none of them takes, and where the right text's
     blocks lie: rendered()'s lines, unrendered and blocks. blocks: each text's blocks' lines as
     block_lines() finds them; for a spec, as spec_block_lines() does, with elsewhere, the other file each
-    block comes from, and rendered_spec()'s elsewhere and unrenderedCount. between: the accepted text,
-    which gives each change its state (reviewed_parts())."""
+    block comes from and its lines there, and rendered_spec()'s elsewhere, there, otherBlocks and
+    unrenderedCount. between: the accepted text, which gives each change its state (reviewed_parts())."""
     is_spec = blocks is not None
     if blocks is None:
         blocks = [placed_blocks(diff, text) for text in texts]
@@ -3173,7 +3175,10 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
                 if places[n] is not None and blocks[n][places[n]]:
                     spans[n].append(blocks[n][places[n]])
                 elif places[n] is not None and elsewhere and elsewhere[n][places[n]]:
-                    others.setdefault(key, elsewhere[n][places[n]])
+                    # Of the first other file it has blocks of: its lines there, in each text.
+                    path, *there = elsewhere[n][places[n]]
+                    if others.setdefault(key, (path, [[], []]))[0] == path:
+                        others[key][1][n].append(there)
     # Where each change stands in the two texts: after the last line of the last block before it, in each
     # (0 with none before). Blocks it adds or removes alone are put in, or put back, there.
     stands, passed = {}, [0, 0]
@@ -3184,9 +3189,9 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
             if places[n] is not None and blocks[n][places[n]]:
                 passed[n] = blocks[n][places[n]][1]
     lines, beside = {}, set()
+    around = lambda placed: [min(first for first, _ in placed), max(last for _, last in placed)] if placed else None
     for key, (olds, news) in found.items():
-        left = [min(first for first, _ in olds), max(last for _, last in olds)] if olds else None
-        right = [min(first for first, _ in news), max(last for _, last in news)] if news else None
+        left, right = around(olds), around(news)
         parts = parts_taken(ops, left, right, split, False, stands[key])
         # One on lines of the source that did not change, a paragraph split by a blank line or two joined,
         # comes of the change beside them.
@@ -3195,9 +3200,14 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
             beside.add(key)
         taken.update(at for ats, _ in parts for at in ats)
         lines[key] = {'left': left, 'right': right, 'spans': [span_of(part) for _, part in parts], 'stands': stands[key]}
-        # A change of a spec's other file alone is accepted there.
-        if not olds and not news and key in others:
-            lines[key]['elsewhere'] = others[key]
+        if key in others:
+            path, (olds_there, news_there) = others[key]
+            # Where it lies in the spec's other file, as left and right say of this one: a thread on those
+            # lines stands at it.
+            lines[key]['there'] = {'path': path, 'left': around(olds_there), 'right': around(news_there)}
+            # A change of a spec's other file alone is accepted there.
+            if not olds and not news:
+                lines[key]['elsewhere'] = path
     unrendered = [span_of(op[1:]) for at, op in enumerate(ops) if at not in taken]
     older = raws[0]
     if between is not None:
@@ -3228,7 +3238,12 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     # blocks of an accepted change takes there.
     held = {} if between is None else {'acceptedLines': accepted_lines(blocks[1], between, texts[1])}
     if elsewhere is not None:
-        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown, **held}
+        # The blocks that are not this file's, as shown has this file's: [first line, last, words, shown
+        # unchanged, the path of the spec's other file they are of], the lines and the path None for a block
+        # of no file (what ReSpec adds of its own).
+        rest = [None if place else [*(other[1:] if other else (None, None)), block_words(diff, block), still[n], other[0] if other else None]
+                for n, (place, other, (_, block)) in enumerate(zip(blocks[1], elsewhere[1], diff.split_blocks(raws[1])))]
+        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown, 'otherBlocks': rest, **held}
     return {'lines': lines, 'unrendered': unrendered, 'blocks': shown, **held}
 
 

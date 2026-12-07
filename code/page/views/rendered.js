@@ -6,7 +6,8 @@
 // marked. A change's actions take the lines of the source it comes from, as the server placed them
 // (accept, unaccept), and stand under it in the doc; a comment from the doc goes on lines of a side, with
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
-// under the doc with its Revise box. A change of a spec's other file opens there by its key ({change}).
+// under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
+// a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton } from '../editor.js';
 import { linesTarget } from '../places.js';
@@ -203,7 +204,7 @@ async function drawRendered(key, place) {
     leftChange = null;
   }
   state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks,
-    acceptedLines: diff.acceptedLines };
+    otherBlocks: diff.otherBlocks, acceptedLines: diff.acceptedLines };
   state.renderedDrawn = '';
   // The doc is drawn anew, and with it what stands in it: the current change's buttons.
   byId('renderedBar').dataset.drawn = '';
@@ -627,41 +628,77 @@ async function copySource() {
 
 // The threads of a rendered change ({key, placed}): those on its lines in either end; of none, the threads
 // on the whole file. One on the accepted text, which the doc does not show (made in the source, on lines an
-// accept kept), stands at the change that holds the line of the file it was made beside.
+// accept kept), stands at the change that holds the line of the file it was made beside. A spec's doc is
+// of several files: a thread on the lines of another of them than the open one stands at its change too,
+// by the change's lines in that file (threadPlaced()).
 function renderedThreads(change) {
   const meets = (lines, start, end) => Boolean(lines) && start <= lines[1] && lines[0] <= end;
   return state.threads.filter(thread => {
-    if (thread.key !== state.key || !change) {
+    if (!change) {
       return thread.key === state.key && thread.isFile;
     }
-    if (thread.isFile) {
+    const placed = threadPlaced(thread, change.placed);
+    if (thread.isFile || !placed) {
       return false;
     }
-    const placed = change.placed;
     if (thread.side === 'disk' || thread.side === 'orig') {
-      return meets(placed?.[thread.side === 'disk' ? 'right' : 'left'], ...threadLines(thread));
+      return meets(placed[thread.side === 'disk' ? 'right' : 'left'], ...threadLines(thread));
     }
-    return thread.anchorSide === 'disk' && (placed?.right ? meets(placed.right, thread.anchor, thread.anchor)
-      : Boolean(placed?.spans.some(part => Math.max(1, part.rightStart) === thread.anchor)));
+    return thread.anchorSide === 'disk' && (placed.right ? meets(placed.right, thread.anchor, thread.anchor)
+      : Boolean(placed.spans?.some(part => Math.max(1, part.rightStart) === thread.anchor)));
   });
+}
+
+// The path of the file a thread is on, where that is another file than the open one; none for the open
+// file's thread, or one of a file the page does not list.
+function otherPath(thread) {
+  return thread.key === state.key ? null : state.files.find(file => file.key === thread.key)?.path || null;
+}
+
+// Where a change lies (placed, the server's) in the file a thread is on: in the open file; of a spec's
+// change, in the spec's other file the thread is on ({left, right}, its there). None in any other file.
+function threadPlaced(thread, placed) {
+  if (thread.key === state.key) {
+    return placed || null;
+  }
+  return placed?.there && placed.there.path === otherPath(thread) ? placed.there : null;
+}
+
+// The doc's blocks as the server placed them in the file a thread is on, each [first line, last, words,
+// shown unchanged] or null for a block of another file, in the order of shownBlocks(): the open file's
+// (state.rendered.blocks), or those of the spec's other file the thread is on (among otherBlocks).
+function threadBlocks(thread) {
+  const { blocks, otherBlocks } = state.rendered || {};
+  if (thread.key === state.key || !blocks) {
+    return blocks || null;
+  }
+  const path = otherPath(thread);
+  return blocks.map((block, at) => (path && otherBlocks?.[at]?.[4] === path ? otherBlocks[at] : null));
+}
+
+// Every block of the doc as the server has it, a spec's blocks of its other files and of none among the
+// open file's: what a block is found by in the doc, its words and whether it shows unchanged.
+function docBlocks() {
+  const { blocks, otherBlocks } = state.rendered || {};
+  return (blocks || []).map((block, at) => block || otherBlocks?.[at] || null);
 }
 
 // Where the threads on lines that show unchanged stand in the doc: at the block of the text shown their
 // lines are in, found in the frame by its words, the nth of those shown unchanged that read alike (the
 // server gives each block's lines and words); {block: threads}. Of a thread on a change, its change's.
 function threadSpots() {
-  const blocks = state.rendered?.blocks;
   const spots = new Map();
-  if (!blocks) {
+  if (!state.rendered?.blocks) {
     return spots;
   }
   const onChanges = new Set(renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })));
   for (const thread of state.threads) {
-    if (thread.key !== state.key || thread.isFile || thread.side !== shownSide() || onChanges.has(thread)) {
+    if (thread.isFile || thread.side !== shownSide() || onChanges.has(thread)) {
       continue;
     }
     const [start, end] = threadLines(thread);
-    const at = blocks.findIndex(block => block?.[3] && block[0] <= end && start <= block[1]);
+    // Of the blocks of its file: the open one's, or the spec's other file's.
+    const at = threadBlocks(thread).findIndex(block => block?.[3] && block[0] <= end && start <= block[1]);
     if (at < 0) {
       continue;
     }
@@ -673,10 +710,10 @@ function threadSpots() {
   return spots;
 }
 
-// The element of the server's block at (state.rendered.blocks), one shown unchanged: found in the doc by
-// its words, the nth of those shown unchanged that read alike.
+// The element of the server's block at (among docBlocks()), one shown unchanged: found in the doc by
+// its words, the nth of those shown unchanged that read alike, whatever file each is of.
 function stillBlock(at) {
-  const blocks = state.rendered.blocks;
+  const blocks = docBlocks();
   const nth = blocks.slice(0, at).filter(block => block?.[3] && block[2] === blocks[at][2]).length;
   return renderedView.reading(blocks[at][2], nth);
 }
@@ -694,8 +731,8 @@ function focusLine(line) {
   return spot ? spot.go() : toast(`Line ${line} is not found in the rendered doc: v shows it in the source.`);
 }
 
-// The block of the text shown that a thread's lines start in, among the blocks the server placed
-// (state.rendered.blocks, in the order of shownBlocks()): where the thread is in a change of several
+// The block of the text shown that a thread's lines start in, among the blocks the server placed in its
+// file (threadBlocks(), in the order of shownBlocks()): where the thread is in a change of several
 // blocks. None for a thread on the whole file or on the other text, or where the doc's blocks are not the
 // server's.
 function threadBlock(thread) {
@@ -705,7 +742,7 @@ function threadBlock(thread) {
     return null;
   }
   const [start, end] = threadLines(thread);
-  return shown[blocks.findIndex(block => block && block[0] <= end && start <= block[1])] || null;
+  return shown[threadBlocks(thread).findIndex(block => block && block[0] <= end && start <= block[1])] || null;
 }
 
 // The blocks inside the changes that threads are on, each marked as a block shown unchanged with a thread
@@ -784,12 +821,14 @@ function itemLines(item) {
 }
 
 // What the server said of a block shown unchanged ([first line, last, words, shown unchanged, its first
-// line before]): the nth of those that read alike is the nth of the doc's.
+// line before]): the nth of those that read alike is the nth of the doc's, whatever file each is of. None
+// for a block that is not the open file's (a spec's other file's, or what ReSpec adds).
 function blockPlaced(block) {
   const stills = renderedView.stills();
   const text = stills.find(still => still.block === block)?.text;
   const nth = stills.filter(still => still.text === text).findIndex(still => still.block === block);
-  return text == null ? null : (state.rendered?.blocks || []).filter(placed => placed?.[3] && placed[2] === text)[nth] || null;
+  const found = text == null ? null : docBlocks().filter(placed => placed?.[3] && placed[2] === text)[nth];
+  return found && state.rendered.blocks.includes(found) ? found : null;
 }
 
 function blockLines(block) {
@@ -860,8 +899,9 @@ function drawRenderedThreads(isForced = false) {
   };
   const boxes = threads.map(thread => threadBox(thread, writing?.thread === thread.id ? writing : null, {
     send: text => {
-      const { side, start, end, quote, anchor, anchorSide } = thread;
-      return commentRendered({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+      // An answer goes to the thread's file: a spec's doc shows those of its other files too.
+      const { key, side, start, end, quote, anchor, anchorSide } = thread;
+      return commentRendered({ key, side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
     },
     cancel,
     reply: () => {

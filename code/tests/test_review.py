@@ -2749,6 +2749,30 @@ class RenderedSpec(unittest.TestCase):
         diff = self.rendered(rv, 'left=orig&right=disk', index_key)
         self.assertEqual([placed['right'] for placed in diff['lines'].values() if not placed.get('elsewhere')], [[2, 2]])
 
+    def test_what_is_of_the_spec_s_other_file_has_its_lines_there_for_a_thread_on_them(self):
+        write(self.top, {'spec/index.html': self.index.replace('Intro text.', 'Intro words.'),
+                         'spec/section/a.html': '<h2>A</h2>\n<p>Alpha beta delta.</p>\n<p>Gamma.</p>\n'})
+        rv = reviewed(self.top)
+        pending = self.rendered(rv)['pending']
+        rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('base', 'disk'))])
+        index, section = str(self.top / 'spec/index.html'), str(self.top / 'spec/section/a.html')
+        # Shown by a.html: the intro's change is index.html's, on its line 2 there in both texts; and so are
+        # its blocks, by their lines there, their words and whether they show unchanged, where a.html has none.
+        diff = self.rendered(rv)
+        self.assertEqual([placed['there'] for placed in diff['lines'].values() if placed.get('elsewhere')],
+                         [{'path': index, 'left': [2, 2], 'right': [2, 2]}])
+        self.assertEqual([placed.get('there') for placed in diff['lines'].values() if not placed.get('elsewhere')], [None])
+        self.assertEqual(diff['otherBlocks'], [[2, 2, 'Intro words', False, index], None, None, None, [4, 4, 'b as text b', True, index]])
+        self.assertEqual([block and block[:4] for block in diff['blocks']],
+                         [None, [1, 1, 'A', True], [2, 2, 'Alpha beta delta', False], [3, 3, 'Gamma', True], None])
+        # Shown by index.html, a.html's are the ones there: a thread on its line 2, or on its line 3, which
+        # shows unchanged, is found by them.
+        diff = self.rendered(rv, 'left=orig&right=disk', listed(rv)['spec/index.html']['key'])
+        self.assertEqual([placed['there'] for placed in diff['lines'].values() if placed.get('elsewhere')],
+                         [{'path': section, 'left': [2, 2], 'right': [2, 2]}])
+        self.assertEqual(diff['otherBlocks'], [None, [1, 1, 'A', True, section], [2, 2, 'Alpha beta delta', False, section],
+                                               [3, 3, 'Gamma', True, section], None])
+
     def test_a_definition_list_s_terms_are_placed_each_on_its_own_lines(self):
         terms = '<dl>\n<dt>GNAP</dt>\n<dd>Grant one.</dd>\n<dt>AS</dt>\n<dd>A server.</dd>\n</dl>\n'
         write(self.top, {'spec/section/a.html': terms})

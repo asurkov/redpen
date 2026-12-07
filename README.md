@@ -329,7 +329,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   with its element's lines (`base/respec.py`), which places the spec's blocks in the source as
   `sourcepos` places Markdown's, and the marks come out before the diff. A change of another file of
   the spec says which ("In section/terms.html"), with **Open**, which shows that file rendered at the
-  change, to accept or revise it there. A definition list's terms and definitions are blocks of their
+  change, to accept or revise it there. A thread on that file's lines stands in the doc all the same,
+  whichever of the spec's files the doc is shown by: its change, or its block shown unchanged, is
+  outlined, and its box is under the doc while that one is current. A definition list's terms and definitions are blocks of their
   own, as a list's items are, so an edit of one term is accepted apart from an edit of the next.
   Source changes that do not render are counted, with **Show source**, not **Accept them**: whether
   taking them leaves the spec rendering as it does would take another render. ReSpec's own blocks (its
