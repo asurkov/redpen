@@ -1526,10 +1526,35 @@ button.commitFile.out:hover:not(:disabled) {
   gap: 6px;
 }
 
+/* A comment's row: its place, the way to its lines on GitHub and where it stands, its own buttons at the
+   end; under them its first line. The row goes to the comment wherever it is clicked. */
+#outline .comments li {
+  cursor: pointer;
+}
+
 #outline .comments .note {
+  flex: 1 1 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#outline .comments .there {
+  flex: none;
+  color: var(--link);
+  text-decoration: none;
+}
+
+#outline .comments .state {
+  flex: none;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+#outline .comments li button.quiet {
+  flex: none;
+  padding: 0 4px;
+  font-size: 11px;
 }
 
 #outline .purpose > summary {
@@ -1643,18 +1668,6 @@ button.commitFile.out:hover:not(:disabled) {
 
 #waitingList li.current {
   background: var(--chosen);
-}
-
-/* Over the rows: what is done to all of a PR review's drafts (Copy drafts). */
-#waitingList li.head {
-  justify-content: flex-end;
-  cursor: default;
-}
-
-#waitingList .there {
-  flex: none;
-  color: var(--link);
-  text-decoration: none;
 }
 
 #waitingList .where,

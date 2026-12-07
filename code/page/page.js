@@ -550,6 +550,7 @@ async function refresh() {
   drawViews();
   drawProgress();
   drawWaiting();
+  drawComments();
   state.top = listing.top;
   drawFlatButton();
   fitHeader();
@@ -1438,7 +1439,7 @@ async function showThread(thread) {
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
   diffView.currentThread = thread.id;
-  // Its place among the threads, in the count and in the strip's list.
+  // Its place among the threads, in the count and in their list, the strip's or the Review drawer's.
   drawProgress();
   drawWaiting();
   markComment();
@@ -1549,8 +1550,9 @@ function takeKey(event) {
     // While the count of threads is pressed, n and p are the threads'.
     stepThread(steps[key]);
   } else if (state.areThreadsStepped && key === 'Escape') {
-    // Esc gives n and p back to the changes, once it has nothing else to close: a menu, a drawer.
-    if (!document.querySelector('.menu, .drawer:not([hidden])')) {
+    // Esc gives n and p back to the changes, once it has nothing else to close: a drawer, which took this
+    // press already, or a menu, which takes it next.
+    if (!event.defaultPrevented && !document.querySelector('.menu')) {
       armThreads(false);
     }
   } else if (!isOpen) {
@@ -2524,8 +2526,8 @@ function renderOverview() {
 
 // A PR review's own part of the drawer, over the changes by purpose: the review's text, which GitHub shows
 // over the review's comments, as Claude wrote it when Write asked or as the user edited it here; and the
-// user's comments on the PR, the drafts for GitHub, in the order they are stepped through, each a way to
-// its place, the one last stepped to marked.
+// comments on the PR (commentsSection()), the user's drafts for GitHub and the threads there, each a way
+// to its place.
 function reviewParts(review) {
   const text = document.createElement('section');
   text.className = 'item reviewText';
@@ -2577,25 +2579,7 @@ function reviewParts(review) {
     const from = review.drafts ? `from your ${review.drafts} comment${review.drafts === 1 ? '' : 's'} and the PR's changes` : 'from the PR\'s changes';
     text.append(Object.assign(document.createElement('p'), { className: 'none', textContent: `No review text yet. Write asks ${state.agent} for one, ${from}.` }));
   }
-  const drafts = draftThreads();
-  const comments = document.createElement('section');
-  comments.className = 'item comments';
-  comments.append(span('title', `Comments · ${drafts.length}`));
-  if (!drafts.length) {
-    comments.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'No comment on the PR yet.' }));
-  }
-  const list = comments.appendChild(document.createElement('ol'));
-  for (const thread of drafts) {
-    const row = list.appendChild(document.createElement('li'));
-    row.dataset.thread = thread.id;
-    row.className = thread.id === state.thread ? 'current' : '';
-    const last = thread.entries.at(-1);
-    const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
-      : blockPlace(thread.isFile ? { path: thread.path } : thread);
-    button(row, where, () => queued(() => showComment(thread)), 'where').title = `${thread.path || where}\n${last.left ? `not pushed: ${last.left}` : last.state === 'pushed' ? 'in your pending review on GitHub' : 'not pushed'}`;
-    row.append(span('note', last.text.trim().split('\n')[0]));
-  }
-  return [text, comments, reviewFoot(review, drafts.length)];
+  return [text, commentsSection(), reviewFoot(review, draftThreads().length)];
 }
 
 // What a review is submitted as: GitHub's name for it, the menu's word, and the words that say it.
@@ -2696,10 +2680,11 @@ function markComment() {
   }
 }
 
-// Steps to the next or previous of a PR review's comments, round the ends, from the drawer's ↑ and ↓.
+// Steps to the next or previous of a PR review's comments, those the drawer lists, round the ends, from
+// the drawer's ↑ and ↓.
 function stepComment(direction) {
   return queued(async () => {
-    const drafts = draftThreads();
+    const drafts = orderedThreads();
     if (!drafts.length) {
       return toast('No comment on the PR yet.');
     }
@@ -3106,14 +3091,86 @@ function describe(what) {
   });
 }
 
+// A thread's place in words: an overview item's title, a folder, or its file's name and lines.
+function threadWhere(thread) {
+  const lines = thread.start === thread.end ? thread.start : `${thread.start}–${thread.end}`;
+  return thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
+    : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
+}
+
+// Where a thread stands by its last word: Claude's answer, whose it is on GitHub, a draft for GitHub
+// pushed or not, a comment for Claude sent or not.
+function threadState(thread) {
+  const last = thread.entries.at(-1);
+  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}`
+    : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
+      : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
+}
+
+// A PR review's comments in its Review drawer, the list the strip at the bottom is for another review: the
+// user's drafts for GitHub and the PR's threads there, in the order they are stepped through
+// (orderedThreads()), the one last stepped to marked. A row is a way to its comment, by its place and
+// its first line, with the way to its lines among the PR's files (↗), where it stands, and on a draft
+// its own Copy and ✕. Over the rows, Copy drafts copies the drafts GitHub has not, to post by hand.
+let commentsDrawn = '';
+function commentsSection() {
+  const threads = orderedThreads();
+  commentsDrawn = JSON.stringify([threads, state.toPush, state.agent]);
+  const section = document.createElement('section');
+  section.className = 'item comments';
+  const head = section.appendChild(document.createElement('div'));
+  head.className = 'itemHead';
+  head.append(span('title', `Comments · ${threads.length}`));
+  if (state.toPush) {
+    // Asked for as the drafts change, so that the copy on its click need not wait.
+    draftsText();
+    button(head, `Copy drafts (${state.toPush})`, copyDrafts, 'quiet').title = copyDraftsTitle;
+  }
+  if (!threads.length) {
+    section.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'No comment on the PR yet.' }));
+  }
+  const list = section.appendChild(document.createElement('ol'));
+  for (const thread of threads) {
+    const row = list.appendChild(document.createElement('li'));
+    row.dataset.thread = thread.id;
+    row.className = thread.id === state.thread ? 'current' : '';
+    const last = thread.entries.at(-1);
+    const where = threadWhere(thread);
+    const going = button(row, where, () => queued(() => showComment(thread)), 'where');
+    going.title = `${thread.path || where}${last.left ? `\nnot pushed: ${last.left}` : ''}`;
+    if (thread.lineUrl) {
+      row.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
+        textContent: '↗', title: `${where} among the PR's files on GitHub` }));
+    }
+    row.append(span(`state ${last.by}`, threadState(thread)), span('spring', ''));
+    if (thread.goesTo && last.state === 'draft') {
+      button(row, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on GitHub`;
+      button(row, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
+    }
+    row.append(span('note', last.text.trim().split('\n')[0]));
+    // The whole row goes to the comment, its first line too; its buttons and its link do their own.
+    row.addEventListener('click', event => !event.target.closest('button, a') && going.click());
+  }
+  return section;
+}
+
+// Draws the Review drawer's comments anew once they changed (one made, deleted or pushed, GitHub's read
+// again), where the drawer has them: the rest of the drawer stays as it is, a text being edited in it too.
+function drawComments() {
+  const section = byId('outline').querySelector('.comments');
+  if (section && JSON.stringify([orderedThreads(), state.toPush, state.agent]) !== commentsDrawn) {
+    section.replaceWith(commentsSection());
+  }
+}
+
 // The strip at the bottom: how many threads there are and how many of them wait for Claude; and,
 // opened, the threads of every file in the order they are stepped through (orderedThreads()), each row a
-// way to its place, the one last stepped to marked. A PR review's draft for GitHub has the way to its
-// lines there and its own Copy, and over the rows Copy drafts copies those GitHub has not, to post by hand.
+// way to its place, the one last stepped to marked. Not in a PR's review, whose comments are listed in
+// its Review drawer (commentsSection()).
 function drawWaiting() {
-  const { comments, delivery, agent, toPush } = state;
-  const threads = orderedThreads();
-  const drawing = JSON.stringify({ comments, threads, delivery, agent, toPush, current: state.thread });
+  const { comments, delivery, agent } = state;
+  const threads = state.isPrReview ? [] : orderedThreads();
+  const drawing = JSON.stringify({ comments, threads, delivery, agent, current: state.thread });
   if (drawing === drawn.waiting) {
     return;
   }
@@ -3128,43 +3185,25 @@ function drawWaiting() {
     const row = document.createElement('li');
     row.className = thread.id === state.thread ? 'current' : '';
     const last = thread.entries.at(-1);
-    const lines = thread.start === thread.end ? thread.start : `${thread.start}–${thread.end}`;
-    const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
-      : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
+    const where = threadWhere(thread);
     // Its whole place on hover, where the row cuts it short.
     row.append(Object.assign(span('where', where), { title: where }));
-    if (thread.lineUrl) {
-      row.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
-        textContent: '↗', title: `${where} among the PR's files on GitHub` }));
-    }
-    row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : thread.origin ? `${whoSaid(last, agent)} on ${thread.origin}`
-      : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
-        : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
+    row.append(span(`state ${last.by}`, threadState(thread)));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
     text.className = 'text';
-    // The whole row goes to the thread, its place and its state too; its buttons and its link do their own.
-    row.addEventListener('click', event => !event.target.closest('button, a') && text.click());
-    if (thread.goesTo && last.state === 'draft') {
-      button(row, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on GitHub`;
-    }
+    // The whole row goes to the thread, its place and its state too; its button does its own.
+    row.addEventListener('click', event => !event.target.closest('button') && text.click());
     if (thread.entries.length === 1 && last.state === 'draft') {
       button(row, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     return row;
   });
-  if (delivery === 'github' && toPush) {
-    // Asked for as the drafts change, so that the copy on its click need not wait.
-    draftsText();
-    const head = Object.assign(document.createElement('li'), { className: 'head' });
-    button(head, `Copy drafts (${toPush})`, copyDrafts, 'quiet').title = copyDraftsTitle;
-    rows.unshift(head);
-  }
   byId('waitingList').replaceChildren(...rows);
 }
 
 // A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
 // Push sends them, or, where redpen's server has no token to push with (canPush), the button copies them
-// to post by hand, as Copy drafts over the strip's list does with a token too.
+// to post by hand, as Copy drafts over the Review drawer's comments does with a token too.
 const copyDraftsTitle = 'Copy your comments GitHub has not yet, in the order of the docs, each with its place linked to its lines in the PR, its quote and its text: to post on the PR by hand';
 function drawPush() {
   const pushing = byId('pushButton');

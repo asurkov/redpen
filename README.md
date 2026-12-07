@@ -372,7 +372,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   spec includes them (each file's `readingOrder`), a file's by their lines. In a rendered change of
   several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
   The strip at the bottom lists the threads of every file in that order, a row a way to its thread, the
-  one last stepped to marked. While Claude's
+  one last stepped to marked; a PR's review has no strip, its comments are listed in its Review drawer.
+  While Claude's
   waiting command runs (SKILL.md, "Waiting for comments"), a comment goes to Claude as it is made, and its thread says so
   until the answer comes. Otherwise it goes to Claude when the command next starts, or with the user's
   next message in that session, through the `UserPromptSubmit` hook
@@ -585,8 +586,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
-- A draft's row in the strip's list links its lines among the PR's files on GitHub (**↗**, at the
-  review's head: `R` the head's lines, `L` the base's, a line no hunk has too) and has its own **Copy**.
+- A draft's row among the Review drawer's comments links its lines among the PR's files on GitHub
+  (**↗**, at the review's head: `R` the head's lines, `L` the base's, a line no hunk has too), says
+  where it stands (not pushed, pending on GitHub) and has its own **Copy** and **✕**; the PR's threads
+  on GitHub are listed among them, each its author's. A row goes to its comment wherever it is clicked.
   **Copy drafts (N)**, over the rows, copies the drafts your pending review has not as they read, to
   post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
   the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
@@ -595,7 +598,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
 - With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
-  GitHub shows over a review's comments, and **Comments · N**: your drafts in the order they are stepped
+  GitHub shows over a review's comments, and **Comments · N**: your drafts and the PR's threads on GitHub in the order they are stepped
   through, each row a way to its place, the one last stepped to marked, the head's ↑ and ↓ stepping
   through them. **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told

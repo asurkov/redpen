@@ -220,7 +220,8 @@ never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the serv
 page offers **Copy N drafts** instead: the drafts as Markdown, in the docs' order, each with a link to
 its lines in the PR, to post there by hand. **N comments** in the bar steps through them: pressed, it
 goes to the next one and gives ↑ ↓ and `n` `p` to the comments until pressed again or Esc (`t` and
-`Shift+t` step through them at any time); the strip at the bottom lists them. Without `--pr`, its comments reach the session that ran
+`Shift+t` step through them at any time); the **Review** drawer lists them, each with the link to its
+lines in the PR, its own **Copy** and, over the rows, **Copy drafts (N)**. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown
