@@ -1,18 +1,19 @@
 /* A change's buttons, the same under its lines in the source (.changeBar, drawn by editor.js), at a selection
    there (.offerRow) and in a rendered doc (.chip, in the doc's own frame, which links this sheet and
    rendered.css, not page.css): actionPair(), commentButton() and githubButton() in editor.js make them.
-   Quiet, words on their ground with a wash under the pointer, but for the one that leads. */
+   One look and one size in all three. Quiet, words on their ground with a wash under the pointer, but for
+   the one that leads, which is light too: tinted, not filled. */
 .changeBar button,
 .offerRow button,
 .chip button {
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 12px;
-  line-height: 22px;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -28,11 +29,6 @@
 .chip button:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-/* A bar in the source is a line's height: its buttons a little lower than the doc's. */
-.changeBar button {
-  line-height: 20px;
 }
 
 /* The action beside it, then on to the next change: close to it, and small. */
@@ -52,19 +48,20 @@
   color: var(--ink);
 }
 
-/* The one that leads (Accept on a change to review, Revise on text selected in a doc), as the page's main
-   button: on the current change's bar, at a selection and in the doc's toolbar. With the ↓ beside it, one
-   button in two parts. */
+/* The one that leads (Accept on a change to review, Revise on text selected in a doc), the default: its
+   words in the accent on a tint of it, a shade heavier, not the page's filled main button, which a row of
+   them down a file would make loud. On the current change's bar, at a selection and in the doc's toolbar.
+   With the ↓ beside it, one button in two parts. */
 :is(.changeBar.current, .offerRow, .chip) button.main,
 :is(.changeBar.current, .offerRow, .chip) button.main + .goOn {
-  background: var(--accent);
-  color: var(--ground);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
+  font-weight: 500;
 }
 
 :is(.changeBar.current, .offerRow, .chip) button.main:hover:not(:disabled),
 :is(.changeBar.current, .offerRow, .chip) button.main + .goOn:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.1);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 :is(.changeBar.current, .offerRow, .chip) button.main:has(+ .goOn) {
@@ -78,7 +75,7 @@
 }
 
 /* A button's key after its word, the letter alone, faint: on the current change's bar, and in the doc's
-   toolbar, which is the current change's alone; on the filled button, in its own ink. */
+   toolbar, which is the current change's alone; on the one that leads, in its own ink. */
 .changeBar.current button[data-key]::after,
 .chip button[data-key]::after {
   content: attr(data-key);
@@ -92,5 +89,6 @@
 
 :is(.changeBar.current, .chip) button.main[data-key]::after,
 :is(.changeBar.current, .chip) button.main + .goOn[data-key]::after {
-  color: var(--ground);
+  color: inherit;
+  font-weight: 400;
 }

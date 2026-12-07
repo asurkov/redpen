@@ -437,7 +437,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   key held. Shift means nothing here: Shift+click extends a selection, as in any
   editor. A button or folder reached by Tab takes Space as its own press; one clicked leaves Space
   to accept. The keys need the page to have the focus, which the app leaves in the chat when it opens
-  the page; till then the current bar says "Click the page to use the keys" in the keys' place (a key shows after its button's word, a faint letter). A change's buttons look the same in the source and in a rendered doc (`actions.css`): quiet words but for Accept, filled, with its ↓ one button in two parts, on the current change's bar alone in the source, the other bars' faint till the pointer is on them. With lines selected, `a`, Space and the Accept and ↓
+  the page; till then the current bar says "Click the page to use the keys" in the keys' place (a key shows after its button's word, a faint letter). A change's buttons look the same in the source and in a rendered doc (`actions.css`): one size, quiet words but for Accept, the default, its words in the accent on a tint of it (not filled), with its ↓ one button in two parts; in the source on the current change's bar alone, the other bars' faint till the pointer is on them. With lines selected, `a`, Space and the Accept and ↓
   buttons at the selection, beside Revise, take only the selected lines of the
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
