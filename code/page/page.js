@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, addSuggestion, awaitedWords, button, elsewhereFoot, goesWords, leftWhy, loaded, marked, suggestTitle, whoSaid } from './editor.js';
+import { DiffView, addSuggestion, awaitedWords, button, draftEdit, elsewhereFoot, entrySaid, goesWords, leftWhy, loaded, marked, suggestTitle, whoSaid } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
@@ -2801,10 +2801,7 @@ function threadBox(thread, writing, on) {
     head.className = 'head';
     head.appendChild(document.createElement('b')).textContent = whoSaid(entry, state.agent);
     head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), span('spring', ''));
-    if (entry.state === 'draft') {
-      button(head, '✕', () => uncomment(entry.id), 'quiet').title = 'Delete the comment';
-    }
-    row.appendChild(marked(entry.text, thread.quote));
+    entrySaid(row, head, entry, thread.quote, { uncomment, save: editComment, redraw: drawThreads });
     leftWhy(row, entry);
   }
   const last = thread?.entries.at(-1);
@@ -3345,6 +3342,32 @@ function comment(target) {
   });
 }
 
+// Rewords a comment still a draft (entrySaid()'s Save): its box stays open, with what was typed, where the
+// server refuses.
+function editComment(id, text) {
+  return queued(async () => {
+    try {
+      await asked('/edit-comment', { id, text });
+      draftEdit.id = null;
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+    drawThreads();
+  });
+}
+
+// Draws the threads anew wherever they show, after what the page alone knows of one changed: a draft
+// opened to reword, or closed.
+function drawThreads() {
+  drawList();
+  diffView.mark(state.plain ? plainThreads(state.plain) : state.threads.filter(thread => thread.key === state.key));
+  state.shown?.redraw?.();
+  if (!byId('overview').hidden) {
+    renderOverview();
+  }
+}
+
 // Deletes a comment not sent yet.
 function uncomment(id) {
   return queued(async () => {
@@ -3505,7 +3528,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp, githubUrl, inTextWhy });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

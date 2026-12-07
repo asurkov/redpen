@@ -363,7 +363,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   page's own words around a comment (its box's heading and the note on where it goes), and a change's
   buttons, cannot be selected, and the page's text is not dragged anywhere but in a field: a stray drag
   once carried a box's note and a code line into the chat as the user's message.
-  **Reply** adds to the thread, **Resolve** takes it off the page. An answer that came with a change
+  **Reply** adds to the thread, **Resolve** takes it off the page. A comment the agent has not yet has
+  **Edit**, which opens its text to reword where it stands (Enter or **Save**; Esc leaves it as it
+  was), and **✕**, which deletes it. An answer that came with a change
   links to that change. The header counts the open threads (a PR review's are its comments), with how
   many Claude answered last. Pressed, the count goes to the next thread and gives the file bar's ↑ and ↓,
   and `n` and `p`, to the threads until it is pressed again or Esc: on the doc page the place between
@@ -591,7 +593,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   overview item's, a folder's) in the review's text by their place. A comment on lines no hunk of the
   diff has says so before it is made and after: its box ("…in the review's text: no hunk of the PR's diff
   has these lines"), which then has no Suggest, and its draft; so does one on a whole file, a folder or
-  an item of the overview ("…it is on no lines of the PR's diff"). A draft edited on GitHub since, or
+  an item of the overview ("…it is on no lines of the PR's diff"). A draft has **Edit** as a comment
+  not sent has, also once pushed: reworded, it is a draft again, which the next push updates in your
+  pending review. A draft edited on GitHub since, or
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.

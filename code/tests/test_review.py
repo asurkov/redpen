@@ -1136,6 +1136,14 @@ class CommentDelivery(unittest.TestCase):
             review.count_comments(self.who)
         return int(out.getvalue())
 
+    def test_a_comment_still_waiting_is_reworded_and_one_sent_is_not(self):
+        comment = self.comment('Why upper case?')
+        self.rv.edit_comment(comment['id'], 'Why the upper case?')
+        self.assertEqual([(c['id'], c['text']) for c in self.rv.comments()], [(comment['id'], 'Why the upper case?')])
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.edit_comment('gone', 'Too late.')
+        self.assertEqual(refused.exception.status, 409)
+
     def test_the_mods_state_says_where_a_comment_goes(self):
         self.assertEqual(self.rv.listing()['delivery'], 'message')
         for state, delivery in (('idle', 'now'), ('busy', 'turn')):
@@ -1707,6 +1715,24 @@ class Revisions(unittest.TestCase):
         self.assertFalse((self.rv.folder / 'comments.json').exists() and json.loads((self.rv.folder / 'comments.json').read_text()))
         self.rv.uncomment(comment['id'])
         self.assertEqual(self.rv.listing()['threads'], [])
+
+    def test_a_draft_for_github_is_reworded_and_one_pushed_is_a_draft_again(self):
+        key = listed(self.rv)['a.md']['key']
+        comment = self.rv.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'text': 'Lower case, please.'})
+        said = lambda: [(entry['state'], entry['text']) for thread in self.rv.listing()['threads'] for entry in thread['entries']]
+        self.rv.edit_comment(comment['id'], '  Lower case here.\n')
+        self.assertEqual(said(), [('draft', 'Lower case here.')])
+        # One your pending review has as it reads is pushed; reworded, it waits for the next push, which
+        # updates it there.
+        drafts = self.rv.source.drafts()
+        drafts['comments'][0]['pushed'] = {'review': 50, 'id': 501, 'body': 'Lower case here.'}
+        self.rv.source.keep_drafts(drafts)
+        self.assertEqual((said(), self.rv.listing()['toPush']), ([('pushed', 'Lower case here.')], 0))
+        self.rv.edit_comment(comment['id'], 'Lower case, everywhere.')
+        self.assertEqual((said(), self.rv.listing()['toPush']), ([('draft', 'Lower case, everywhere.')], 1))
+        self.assertEqual(self.rv.source.drafts()['comments'][0]['pushed']['id'], 501)
+        with self.assertRaises(review.Refusal):
+            self.rv.edit_comment(comment['id'], '  ')
 
     def drafted(self, name, text):
         return self.rv.comment({'key': listed(self.rv)[name]['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': name, 'text': text})

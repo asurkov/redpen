@@ -285,12 +285,12 @@ class Source:
         return [thread for thread in review.threads() if thread_round(found, thread) == self.of['group']]
 
     def forwarded(self, what, body):
-        """The session's review, where a reply in one of its threads, that thread's resolving or the taking
-        back of such a reply goes; None for what is the round's own."""
+        """The session's review, where a reply in one of its threads, that thread's resolving, or the taking
+        back or the rewording of such a reply goes; None for what is the round's own."""
         own = self.review
         if what == 'comment' and body.get('thread') and not any(thread['id'] == body['thread'] for thread in own.threads()) \
                 or what == 'resolve' and not any(thread['id'] == body.get('id') for thread in own.threads()) \
-                or what == 'uncomment' and not any(comment.get('id') == body.get('id') for comment in own.comments()):
+                or what in ('uncomment', 'edit-comment') and not any(comment.get('id') == body.get('id') for comment in own.comments()):
             return redpen.Review(self.of['session'])
         return None
 

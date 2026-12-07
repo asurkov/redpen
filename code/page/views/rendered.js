@@ -8,7 +8,7 @@
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change}).
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { button } from '../editor.js';
+import { button, draftEdit } from '../editor.js';
 import { copyOf } from '../places.js';
 import { byId, copied, span } from '../ui.js';
 
@@ -851,7 +851,7 @@ function drawRenderedThreads(isForced = false) {
   const change = renderedChange();
   const threads = renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
   const writing = state.renderedReply;
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread]);
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }

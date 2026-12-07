@@ -101,7 +101,7 @@ export function spansWithin(change, start, end) {
 export class DiffView {
   // handlers: act(action, spans) for a change's button, or with a list of spans for the selected
   // lines, comment({side, start, end, quote, text}),
-  // uncomment(id) for a comment not sent yet, resolve(id) for a thread, gaveUp() when the editor gave
+  // uncomment(id) for a comment not sent yet, editComment(id, text) to reword one, resolve(id) for a thread, gaveUp() when the editor gave
   // up comparing the texts.
   constructor(element, handlers) {
     this.handlers = handlers;
@@ -387,7 +387,7 @@ export class DiffView {
   // them what was said, in a zone. A poll that found nothing new leaves them alone.
   mark(threads) {
     const model = this.shown.getModel();
-    const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.()]);
+    const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id]);
     if (!model || drawing === this.threadsDrawn) {
       return;
     }
@@ -514,10 +514,8 @@ export class DiffView {
       const who = head.appendChild(document.createElement('b'));
       who.textContent = whoSaid(entry, this.agent);
       head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
-      if (entry.state === 'draft') {
-        button(head, '✕', () => this.handlers.uncomment(entry.id), 'quiet').title = 'Delete the comment';
-      }
-      row.appendChild(marked(entry.text, thread.quote));
+      entrySaid(row, head, entry, thread.quote, { uncomment: this.handlers.uncomment, save: this.handlers.editComment,
+        redraw: () => this.mark(this.threads) });
       leftWhy(row, entry);
       // The change Claude made in answer: a way to it, while the page lists its file.
       if (entry.change) {
@@ -898,6 +896,56 @@ export function elsewhereFoot(foot, thread, settle) {
   }
   if (thread.canSettle) {
     button(foot, 'Resolve', () => settle(thread.id, true), 'quiet').title = `Resolve the conversation on ${thread.origin}`;
+  }
+}
+
+// The draft being reworded on the page, one at a time: its id and its text as typed so far, kept through
+// the redraws; none, with no id.
+export const draftEdit = { id: null, text: '' };
+
+// What an entry of a thread says, in its row, and a draft's own buttons in the row's head: Edit, for one
+// of the user's the agent has not yet, or a PR's, which a push after it updates on GitHub; ✕, for one not
+// sent or pushed. While it is reworded (draftEdit) its text is in a box, with Save and Cancel. quote: the
+// lines its thread is on; on: uncomment(id), save(id, text), and redraw(), which draws the thread anew.
+export function entrySaid(row, head, entry, quote, on) {
+  const canEdit = entry.by === 'user' && (entry.state === 'draft' || entry.state === 'pushed');
+  if (!canEdit || draftEdit.id !== entry.id) {
+    if (canEdit) {
+      button(head, 'Edit', () => {
+        Object.assign(draftEdit, { id: entry.id, text: entry.text, isOpening: true });
+        on.redraw();
+      }, 'quiet').title = 'Reword the comment';
+    }
+    if (entry.state === 'draft') {
+      button(head, '✕', () => on.uncomment(entry.id), 'quiet').title = 'Delete the comment';
+    }
+    row.appendChild(marked(entry.text, quote));
+    return;
+  }
+  const input = row.appendChild(document.createElement('textarea'));
+  input.value = draftEdit.text;
+  input.addEventListener('input', () => (draftEdit.text = input.value));
+  const save = () => input.value.trim() && on.save(entry.id, input.value);
+  const cancel = () => {
+    draftEdit.id = null;
+    on.redraw();
+  };
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      save();
+    } else if (event.key === 'Escape') {
+      cancel();
+    }
+  });
+  const foot = row.appendChild(document.createElement('div'));
+  foot.className = 'foot';
+  foot.append(spring());
+  button(foot, 'Cancel', cancel, 'quiet');
+  button(foot, 'Save', save, 'main');
+  if (draftEdit.isOpening) {
+    draftEdit.isOpening = false;
+    requestAnimationFrame(() => input.focus());
   }
 }
 

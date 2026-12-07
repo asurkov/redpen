@@ -1432,6 +1432,24 @@ class Review:
             left = [c for c in self.comments() if c.get('id') != comment_id]
             write_atomic(self.folder / 'comments.json', json.dumps(left, indent=1).encode())
 
+    def edit_comment(self, comment_id, text):
+        """Rewords a comment that is still a draft: one its kind keeps (a PR review's draft for GitHub,
+        the source's edit_comment()), or one waiting to be sent. One the agent has already is answered in
+        its thread."""
+        if not isinstance(text, str) or not text.strip():
+            raise Refusal(400, 'The comment is empty.')
+        text = text.strip()[:4000]
+        edit = getattr(self.source, 'edit_comment', None)
+        if edit and edit(comment_id, text):
+            return
+        with shared('channel').locked(self.sent):
+            comments = self.comments()
+            found = next((c for c in comments if c.get('id') == comment_id), None)
+            if not found:
+                raise Refusal(409, 'The comment was sent already: reply in its thread.')
+            found['text'] = text
+            write_atomic(self.folder / 'comments.json', json.dumps(comments, indent=1).encode())
+
     def send_now(self):
         """Sends the waiting comments to the command Claude keeps waiting for them (review.py --wait);
         with none waiting, they stay for the session's next message."""
@@ -3852,7 +3870,7 @@ def page_commit(h, session, body):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -3866,7 +3884,7 @@ def post(h, path, body):
             'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'unscope'):
         raise Refusal(400, 'A closed round is to read: its changes are committed.')
     # On a closed round's page, what is said in a thread of the session's review goes to that review.
-    if review.source.kind == 'round' and found.group(2) in ('comment', 'resolve', 'uncomment'):
+    if review.source.kind == 'round' and found.group(2) in ('comment', 'resolve', 'uncomment', 'edit-comment'):
         review = review.source.forwarded(found.group(2), body) or review
     if found.group(2) == 'apply':
         return send_json(h, review.apply(body.get('key'), body.get('action'), body.get('change'), body.get('expected')))
@@ -3897,6 +3915,9 @@ def post(h, path, body):
         return send_json(h, review.send_now())
     if found.group(2) == 'resolve':
         review.resolve(body.get('id'))
+        return send_json(h, {})
+    if found.group(2) == 'edit-comment':
+        review.edit_comment(body.get('id'), body.get('text'))
         return send_json(h, {})
     review.uncomment(body.get('id'))
     send_json(h, {})

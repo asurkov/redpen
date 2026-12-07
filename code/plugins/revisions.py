@@ -326,6 +326,17 @@ class Source:
         self.keep_drafts(drafts)
         return True
 
+    def edit_comment(self, comment_id, text):
+        """Rewords a draft for GitHub; True where the comment is one of the drafts. One your pending review
+        has already is a draft again, as it reads otherwise here than there: the next push updates it."""
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found:
+            return False
+        found['text'] = text
+        self.keep_drafts(drafts)
+        return True
+
     # The text of the user's review of a PR, which GitHub shows over the review's line comments: Claude
     # writes it when the page asks (review.py --outline, {"body"}), the user edits it there. Kept with the
     # drafts (text, {body, time, by, seen}): by, who left it as it reads ('claude' or 'user'); seen, the
