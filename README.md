@@ -232,8 +232,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the bar while it lasts), where Accept takes only that newer edit, and the line over the doc says, as in Diff, how many source
   changes wait that the doc does not show; **Whole change**, **Diff** or `d`
   goes back, and so does the doc once nothing has changed since, or another file. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
-  accepted"). The current change, where it is a block, has a light bar of the accent in the margin and a faint wash of it (its own bar, an added or removed block's, takes the accent); where it is words in a block they are
-  washed in the accent over a line of it, so that a sentence in pieces (code, a link among its words)
+  accepted"). The current change, where it is a block, has a thin grey bar in the margin and a wash in the grey of its buttons' chip (an added or removed block keeps its own green or red bar), so the accent is the Accept button's alone; where it is words in a block they are
+  washed in that grey over a line of it, so that a sentence in pieces (code, a link among its words)
   reads as one. A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
   places, and stand in the doc under the block it is in, at the foot of the view while that place is
   further down (a tall block's, with text selected near its top; a selection drawn across blocks makes
