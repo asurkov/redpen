@@ -17,7 +17,7 @@ PR was rebased), what was accepted is put into the new base's text where it fits
 carried over (rebased_text() in plugins/git.py).
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import datetime, difflib, json, os, pathlib, re, threading, time
+import datetime, difflib, functools, json, os, pathlib, re, threading, time
 
 KIND = 'revisions'
 ORDER = 20
@@ -616,13 +616,23 @@ class Source:
         """Where a draft's lines are among the PR's files on GitHub, as the review's head has them: the
         head's lines, or the base's for one on the text before; a whole file's, the file there; None for one
         on an item of the overview or on a folder. One whose push goes into the review's text, its lines in
-        no hunk of the diff, has its link as well: GitHub opens the file's diff for it, not the line."""
+        no hunk of the diff, has its link as well: GitHub opens the file's diff for it, not the line. The
+        base's lines that read the same in the head are linked by the head's, as GitHub finds an unchanged
+        line by those alone (on_head())."""
         if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
             return None
+        relative = os.path.relpath(comment['path'], self.of['repo'])
         start, end = comment.get('start'), comment.get('end')
         has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
-        lines = ('L' if comment.get('side') == 'orig' else 'R', start, end) if has_lines else ()
-        return redpen.shared('github').line_url(*self.pr(), self.of['head'], os.path.relpath(comment['path'], self.of['repo']), *lines)
+        lines = ('R', start, end) if has_lines else ()
+        if has_lines and comment.get('side') == 'orig':
+            there = on_head(self.hunks(relative), start, end)
+            lines = ('R', *there) if there else ('L', start, end)
+        return redpen.shared('github').line_url(*self.pr(), self.of['head'], relative, *lines)
+
+    def hunks(self, relative):
+        """The hunks of a file's diff from the base to the head, less their context (hunks_between())."""
+        return hunks_between(self.of['repo'], self.of['base'], self.of['head'], relative)
 
     def drafts_text(self):
         """The drafts your pending review does not have as they read, as Markdown to post on the PR by hand
@@ -724,6 +734,28 @@ class Source:
 
     def on_poll(self, lock):
         pass
+
+
+@functools.lru_cache(maxsize=4096)
+def hunks_between(repo, base, head, relative):
+    """The hunks of a file's diff between two commits as git tells them with no context, GitHub's own less
+    theirs: ((first, count, first, count), ...), the base's lines taken away, then the head's lines in
+    their place; with a count of 0, first is the line they go after. What two commits hold never changes,
+    so it is kept."""
+    diff = redpen.git(repo, 'diff', '--no-ext-diff', '--no-renames', '-U0', base, head, '--', relative)
+    return tuple(tuple(int(n) if n else 1 for n in found.groups())
+                 for found in re.finditer(rb'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff or b'', re.M))
+
+
+def on_head(hunks, start, end):
+    """Where the base's lines start..end stand in the head, (start, end), when the diff's hunks
+    (hunks_between()) take none of them away: they read the same there, moved by what the hunks before
+    them added and took away. None when a hunk takes one of them away. The page does the same for its own
+    links (githubUrl() in page/page.js)."""
+    if any(count and first <= end and start <= first + count - 1 for first, count, _, _ in hunks):
+        return None
+    moved = sum(added - count for first, count, _, added in hunks if (first + count - 1 if count else first) < start)
+    return start + moved, end + moved
 
 
 def copy_of(lines, quote, start, end):

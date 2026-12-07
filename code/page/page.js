@@ -2980,17 +2980,27 @@ function prWords() {
 // prFilesUrl, then the file's prAnchor), at the lines of a place in it where it names some (target: {side,
 // start, end}, as a comment is on them): the head's lines R, the base's L, as line_url() in
 // ../../base/github.py makes them; lines taken away from a text that is neither's, by the head's line they
-// stood at (anchor, with anchorSide the head's). The file alone with no such lines; none in a review of
-// no PR.
+// stood at (anchor, with anchorSide the head's). The base's lines that read the same in the head are
+// linked by the head's, as GitHub finds an unchanged line by those alone: the lines no hunk of the file's
+// diff takes away (the file's prHunks, each [first, count, first, count], the base's lines then the
+// head's), moved by what the hunks before them added and took away, as on_head() in
+// ../plugins/revisions.py does it. The file alone with no such lines; none in a review of no PR.
 function githubUrl(target) {
-  const anchor = state.files.find(file => file.key === state.key)?.prAnchor;
-  if (!state.pr?.filesUrl || !anchor) {
+  const file = state.files.find(candidate => candidate.key === state.key);
+  if (!state.pr?.filesUrl || !file?.prAnchor) {
     return null;
   }
-  const side = { orig: 'L', disk: 'R' }[target?.side];
-  const lines = side && target.start ? `${side}${target.start}${target.end > target.start ? `-${side}${target.end}` : ''}`
+  let { side, start, end } = target || {};
+  const hunks = file.prHunks || [];
+  if (side === 'orig' && start && !hunks.some(([first, count]) => count && first <= end && start <= first + count - 1)) {
+    const moved = hunks.filter(([first, count]) => (count ? first + count - 1 : first) < start)
+      .reduce((sum, [, count, , added]) => sum + added - count, 0);
+    [side, start, end] = ['disk', start + moved, end + moved];
+  }
+  const letter = { orig: 'L', disk: 'R' }[side];
+  const lines = letter && start ? `${letter}${start}${end > start ? `-${letter}${end}` : ''}`
     : target?.anchorSide === 'disk' && target.anchor ? `R${target.anchor}` : '';
-  return `${state.pr.filesUrl}#${anchor}${lines}`;
+  return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
 }
 
 // Opens an address elsewhere apart from the page, which stays.

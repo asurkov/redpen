@@ -1674,6 +1674,22 @@ class Revisions(unittest.TestCase):
         self.assertEqual([url(), url('R', 3, 3), url('R', 3, 5), url('L', 2, 4)], [at, f'{at}R3', f'{at}R3-R5', f'{at}L2-L4'])
         self.assertEqual(github.line_url('me/docs', 7, None, 'docs/a.md'), at.replace('/files/abc', '/files'))
 
+    def test_the_bases_lines_that_read_the_same_in_the_head_are_linked_by_the_heads(self):
+        on_head = review.KINDS['revisions'].on_head
+        # Line 2 taken away, and two lines put in after line 5: the base's lines, then the head's.
+        hunks = ((2, 1, 1, 0), (5, 0, 5, 2))
+        self.assertEqual([on_head(hunks, *lines) for lines in ((1, 1), (2, 2), (1, 3), (3, 5), (6, 7))],
+                         [(1, 1), None, None, (2, 4), (7, 8)])
+        # a.md's first line was changed, its second reads the same; long.md has no change.
+        self.assertEqual((self.rv.source.hunks('a.md'), self.rv.source.hunks('long.md')), (((1, 1, 1, 1),), ()))
+        files = listed(self.rv)
+        self.assertEqual(files['a.md']['prHunks'], ((1, 1, 1, 1),))
+        draft = lambda line, quote: self.rv.comment({'key': files['a.md']['key'], 'side': 'orig', 'start': line, 'end': line, 'quote': quote,
+                                                      'anchor': line, 'anchorSide': 'disk', 'text': 'On the text before.'})['id']
+        changed, same = draft(1, 'a1'), draft(2, 'shared')
+        links = {thread['id']: thread['lineUrl'].rpartition('#diff-')[2][64:] for thread in self.rv.listing()['threads']}
+        self.assertEqual((links[changed], links[same]), ('L1', 'R2'))
+
     def test_a_comment_on_a_pr_is_a_draft_for_github_that_reaches_no_session(self):
         key = listed(self.rv)['a.md']['key']
         comment = self.rv.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'text': 'Lower case, please.'})
