@@ -483,15 +483,16 @@ class Source:
         """The drafts for GitHub, each a thread of one comment: 'draft' until a push sent it as it reads,
         then 'pushed', with where to submit it; gone from here once its review is submitted, when it is
         GitHub's own thread. Each with where its lines are among the PR's files on GitHub (lineUrl), if it
-        is on a file; and one on lines no hunk of the diff has says so (inText): a push puts it in the
-        review's text, by its place, as GitHub takes no comment on such a line."""
+        is on a file; and one a push puts in the review's text, by its place, says why GitHub takes it on no
+        line (inText): 'lines', it is on lines no hunk of the diff has; 'place', on none, a whole file, a
+        folder or an item of the overview."""
         out = []
         for c, is_pushed in self.drafted():
             where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
                                                      'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
-                        **({'inText': True} if has_lines and not self.pushed_form(c)['path'] else {}),
+                        **({'inText': 'lines' if has_lines else 'place'} if not self.pushed_form(c)['path'] else {}),
                         **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
                                      'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {}),
@@ -664,7 +665,7 @@ class Source:
     def is_in_hunk(self, relative, side, start, end):
         """Whether the lines are in one hunk of the file's diff from the base to the head, on its side,
         with git's three lines of context, as GitHub's. The page tells the same of a comment being written
-        (isOutsideDiff() in page/page.js)."""
+        (inTextWhy() in page/page.js)."""
         at = 0 if side == 'L' else 2
         return any(hunk[at] <= start and end <= hunk[at] + hunk[at + 1] - 1 for hunk in self.shown_hunks(relative))
 

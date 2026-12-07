@@ -1973,6 +1973,8 @@ function drawList() {
       const box = fold.appendChild(threadBox(thread, writing, {
         placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
           : `What to change in this folder, or what to ask ${state.agent}`,
+        // A PR's goes into the review's text, a folder having no line.
+        inText: state.delivery === 'github' ? 'place' : null,
         send: text => commentFolder(folder.path, text, thread?.id),
         cancel: () => {
           state.folderReply = null;
@@ -2765,6 +2767,8 @@ function itemThread(item, index) {
   return [threadBox(thread, writing, {
     placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
       : `What to change in this item, or what to ask ${state.agent}`,
+    // A PR's goes into the review's text, an item having no line.
+    inText: state.delivery === 'github' ? 'place' : null,
     send: text => commentItem(index, item, text, thread?.id),
     cancel: () => {
       state.itemReply = null;
@@ -2777,8 +2781,8 @@ function itemThread(item, index) {
 // A thread that stands apart from a file's lines, an overview item's or a folder's, as a line's thread
 // shows it, and the box to comment or reply in while writing, the box's draft, is there. on: the box's
 // placeholder, send(text), cancel() and reply(); suggested, where the box offers Suggest: the lines the
-// comment is on as they read, which a suggested change starts from; and isInText, where a PR's comment
-// would go into the review's text (isOutsideDiff()), which the box then says.
+// comment is on as they read, which a suggested change starts from; and inText, why a PR's comment would
+// go into the review's text (inTextWhy()), which the box then says.
 function threadBox(thread, writing, on) {
   const box = document.createElement('div');
   box.className = `thread${thread?.entries.at(-1).by === 'claude' ? ' answered' : ''}${thread?.id === state.thread ? ' current' : ''}`;
@@ -2821,7 +2825,7 @@ function threadBox(thread, writing, on) {
         cancel();
       }
     });
-    foot.append(goesWords(state.agent, state.delivery, on.isInText), span('spring', ''));
+    foot.append(goesWords(state.agent, state.delivery, on.inText), span('spring', ''));
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
@@ -3011,18 +3015,23 @@ function githubUrl(target) {
   return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
 }
 
-// Whether a PR's comment on a place in the open file (target: {side, start, end}) would go into the
-// review's text, for want of a line GitHub takes a comment on: its lines are in no one hunk of the file's
-// diff as GitHub shows it (the file's prShownHunks, each [first, count, first, count] with its context,
-// the base's lines then the head's), as is_in_hunk() in ../plugins/revisions.py tells a draft's. Not one
-// on the whole file, nor in a review of no PR.
-function isOutsideDiff(target) {
+// Why a PR's comment on a place in the open file (target: {side, start, end, isFile}) would go into the
+// review's text, for want of a line GitHub takes a comment on, as goesWords() says it: 'place', it is on
+// the whole file; 'lines', its lines are in no one hunk of the file's diff as GitHub shows it (the file's
+// prShownHunks, each [first, count, first, count] with its context, the base's lines then the head's),
+// as is_in_hunk() in ../plugins/revisions.py tells a draft's. Null for one that goes on its lines, and in
+// a review of no PR.
+function inTextWhy(target) {
   const hunks = state.files.find(file => file.key === state.key)?.prShownHunks;
-  if (state.delivery !== 'github' || !hunks || !target?.start || target.isFile) {
-    return false;
+  if (state.delivery !== 'github' || !target) {
+    return null;
+  }
+  if (target.isFile) {
+    return 'place';
   }
   const at = target.side === 'orig' ? 0 : 2;
-  return !hunks.some(hunk => hunk[at] <= target.start && target.end <= hunk[at] + hunk[at + 1] - 1);
+  const isInHunk = !hunks || !target.start || hunks.some(hunk => hunk[at] <= target.start && target.end <= hunk[at] + hunk[at + 1] - 1);
+  return isInHunk ? null : 'lines';
 }
 
 // Opens an address elsewhere apart from the page, which stays.
@@ -3472,12 +3481,12 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp, githubUrl, isOutsideDiff });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, resolve, settle, open, gaveUp, githubUrl, inTextWhy });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOutsideDiff,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => {
       viewCounts = nodes;
