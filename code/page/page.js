@@ -2985,8 +2985,8 @@ function prWords() {
 // linked by the head's, as GitHub finds an unchanged line by those alone: the lines no hunk of the file's
 // diff takes away (the file's prHunks, each [first, count, first, count], the base's lines then the
 // head's), moved by what the hunks before them added and took away, as on_head() in
-// ../plugins/revisions.py does it. The base's lines a hunk takes away in part are linked from the first
-// one taken away to the last, as GitHub finds a range of them by such lines alone (taken_away() there).
+// ../plugins/revisions.py does it. Of the base's lines the diff takes away in part, the first run taken
+// away is linked, one hunk's, as GitHub finds a range of them by such lines alone (taken_away() there).
 // The file alone with no such lines; none in a review of no PR.
 function githubUrl(target) {
   const file = state.files.find(candidate => candidate.key === state.key);
@@ -2996,9 +2996,9 @@ function githubUrl(target) {
   let { side, start, end } = target || {};
   if (side === 'orig' && start) {
     const hunks = file.prHunks || [];
-    const gone = hunks.filter(([first, count]) => count && first <= end && start <= first + count - 1);
-    if (gone.length) {
-      [start, end] = [Math.max(start, gone[0][0]), Math.min(end, gone.at(-1)[0] + gone.at(-1)[1] - 1)];
+    const gone = hunks.find(([first, count]) => count && first <= end && start <= first + count - 1);
+    if (gone) {
+      [start, end] = [Math.max(start, gone[0]), Math.min(end, gone[0] + gone[1] - 1)];
     } else {
       const moved = hunks.filter(([first, count]) => (count ? first + count - 1 : first) < start)
         .reduce((sum, [, count, , added]) => sum + added - count, 0);

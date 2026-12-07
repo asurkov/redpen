@@ -565,8 +565,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   as the review's head has them (`…/pull/N/files/<head>#diff-<sha256 of the path>R<first>-R<last>`, the
   head's lines; `L`, the base's, for lines taken away), which stay those lines once the PR has more
   commits. GitHub goes to the lines where a hunk of its diff has them, a line taken away by `L` and any
-  other by `R`, so the base's lines that read the same in the head are linked by the head's, and those
-  taken away in part from the first to the last taken away; for lines outside every hunk (a block shown
+  other by `R`, so the base's lines that read the same in the head are linked by the head's, and of
+  those taken away in part the first run taken away; for lines outside every hunk (a block shown
   unchanged may be) it opens the file's diff at its top, though signed out its older page shows such a
   line too. A PR that has commits the review
   has not is marked **behind** after its link, once GitHub, asked since the review was made, names

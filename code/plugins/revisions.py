@@ -621,7 +621,7 @@ class Source:
         on an item of the overview or on a folder. One whose push goes into the review's text, its lines in
         no hunk of the diff, has its link as well: GitHub opens the file's diff for it, not the line. The
         base's lines that read the same in the head are linked by the head's, as GitHub finds an unchanged
-        line by those alone (on_head()); those the diff takes away in part, from the first to the last it
+        line by those alone (on_head()); of those the diff takes away in part, the first run of lines it
         takes away (taken_away())."""
         if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
             return None
@@ -766,11 +766,13 @@ def on_head(hunks, start, end):
 
 def taken_away(hunks, start, end):
     """Of the base's lines start..end, some of which the diff's hunks take away (on_head() has none for
-    them): from the first one taken away to the last, (start, end). GitHub finds a range of the base's
+    them): the first run of them taken away, one hunk's, (start, end). GitHub finds a range of the base's
     lines by its first line, which it knows only if the diff takes it away, and selects up to its last
-    only if it takes that one away too. The page does the same (githubUrl() in page/page.js)."""
-    gone = [(first, first + count - 1) for first, count, _, _ in hunks if count and first <= end and start <= first + count - 1]
-    return max(start, gone[0][0]), min(end, gone[-1][1])
+    only if it takes that one away too; a range that went on to a later hunk's lines would select all
+    between the two, the head's lines put in there too. The page does the same (githubUrl() in
+    page/page.js)."""
+    first, count = next((first, count) for first, count, _, _ in hunks if count and first <= end and start <= first + count - 1)
+    return max(start, first), min(end, first + count - 1)
 
 
 def copy_of(lines, quote, start, end):
