@@ -243,10 +243,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   just under where it ends (over where it starts, drawn upwards), as they do in the source, and leave
   the block they stood under till the selection goes (a click elsewhere, Esc); one drawn with the keys
   brings them too. With text selected in part of what waits (some paragraphs of a section added, say),
-  the button says how many blocks it takes, **Accept 2 blocks**, as it takes whole blocks however little
+  **Accept** there takes the selected blocks alone (its tooltip says how many), whole blocks however little
   of them is selected: the lines of the selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
   accepted text; the rest of the change stays to review, "Accepted in part", and Revise
-  takes the selected blocks' own lines too. On an accepted change **Unaccept 2 blocks** takes the
+  takes the selected blocks' own lines too. On an accepted change **Unaccept** at a selection takes the
   selected blocks back alone, with one of the blank lines beside them, so the blocks that stay keep a
   blank line between them (the server says each block's lines in the accepted text, `accepted_lines()`). Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
@@ -264,7 +264,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows under the doc while its change
   is the current one, and in the source at its lines; a thread's words are underlined in the doc, in a commented line's colour, with a comment's icon
-  after them, a click on either showing the thread: the words selected when the comment was made (kept with it, `shown`), else all of its
+  after them, a click on either showing the thread under the doc, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current: the words selected when the comment was made (kept with it, `shown`), else all of its
   block's or its change's (a browser without highlights of its own outlines the block in dashes). A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, marked so too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown

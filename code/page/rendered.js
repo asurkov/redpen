@@ -430,6 +430,7 @@ export class RenderedView {
       const icon = doc.createElement('span');
       icon.className = `talk${mark.isAnswered ? ' answered' : ''}`;
       icon.title = 'A comment: a click shows it under the doc';
+      icon.dataset.thread = mark.id;
       // After the words; after the last of the text, where they are a whole block's.
       const end = spans.at(-1).cloneRange();
       const last = found ? null : lastText(mark.elements.at(-1));
@@ -492,6 +493,11 @@ export class RenderedView {
   follow(event) {
     if (this.chip?.contains(event.target)) {
       return;
+    }
+    // A comment's icon: its thread is the one to show (handlers.talked(id)), where its block is picked.
+    const talk = event.target.closest?.('.talk');
+    if (talk) {
+      this.handlers.talked?.(talk.dataset.thread);
     }
     this.pickAt(this.selectionEnd() || event.target);
     const link = event.target.closest('a[href]');

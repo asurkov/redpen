@@ -45,6 +45,9 @@ let leftChange = null;
 // A spec's other files the doc's changes are of, each as its own render places them (its /rendered) and with
 // its texts (its /file): {path: {key, path, signature, opened, lines}}; homesOf() reads them. What is done to
 // such a change is done in its file, from the doc it shows in, whichever of the spec's files that is by.
+// What was current when the panel of threads under the doc was closed (currentAt()): closed till something
+// else is current, a thread is stepped to, or a comment's icon is clicked; null while it is open.
+let shutAt = null;
 let homes = {};
 let homesLoading = null;
 
@@ -134,7 +137,19 @@ export const renderedFileView = {
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
-  renderedView = new RenderedView(byId('renderedDoc'), { takeKey: shell.takeKey, picked: drawRenderedBar, selected: drawRenderedBar, reviewOf });
+  renderedView = new RenderedView(byId('renderedDoc'), {
+    takeKey: shell.takeKey,
+    picked: drawRenderedBar,
+    selected: drawRenderedBar,
+    reviewOf,
+    // A comment's icon clicked in the doc: its thread is the one stepped to, washed in the doc, and the
+    // panel under the doc opens again if it was closed.
+    talked: id => {
+      shutAt = null;
+      state.thread = id;
+      drawRenderedBar();
+    },
+  });
   return renderedFileView;
 }
 
@@ -492,10 +507,11 @@ function fillChip(chip) {
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  // What Accept takes of a selection is whole blocks: the button says how many.
+  // At a selection the button is Accept as anywhere, as in the source: it stands at what it takes, and its
+  // tooltip says how much that is, whole blocks however little of them is selected.
   const count = takenBlocks(action, selected);
-  const [made, goingOn] = actionPair(chip, !selected ? label : count ? `${label} ${count} block${count === 1 ? '' : 's'}` : `${label} selection`, 'a', actRendered, {
-    title: selected ? `${label} the lines of the source the selected blocks come from, whole blocks however little of them is selected, the rest of the change left to review (a)`
+  const [made, goingOn] = actionPair(chip, label, 'a', actRendered, {
+    title: selected ? `${label} the ${count > 1 ? `${count} blocks` : 'block'} the selection is in, whole, by the lines of the source they come from; the rest of the change is left to review (a)`
       : `${label} the lines of the source this change comes from (a)`,
     named: label,
     kind: isAccepted ? '' : 'main',
@@ -873,6 +889,7 @@ function threadedParts() {
 // Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are
 // in; one on the whole file shows with none current.
 function focusThread(thread) {
+  shutAt = null;
   if (thread.isFile) {
     return renderedView.pick(-1);
   }
@@ -997,6 +1014,13 @@ function restoreReading(places) {
   }
 }
 
+// What is current in the doc, by a name: the block shown unchanged, by its place among those, or the change,
+// by its key; one name for none.
+function currentAt() {
+  return renderedView.block ? `block ${renderedView.stills().findIndex(still => still.block === renderedView.block)}`
+    : `change ${renderedChange()?.key ?? ''}`;
+}
+
 // Opens the box under the rendered doc to revise what renderedTarget() names, or target (the whole file).
 function openRenderedBox(target = renderedTarget()) {
   if (!target) {
@@ -1010,9 +1034,13 @@ function openRenderedBox(target = renderedTarget()) {
 // being written there. A poll that found nothing new leaves them alone, and what is typed with them.
 function drawRenderedThreads(isForced = false) {
   const change = renderedChange();
-  const threads = renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
   const writing = state.renderedReply;
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id]);
+  if (shutAt !== currentAt()) {
+    shutAt = null;
+  }
+  const isShut = shutAt !== null && !writing;
+  const threads = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }
@@ -1038,6 +1066,17 @@ function drawRenderedThreads(isForced = false) {
     const other = thread.isFile && state.files.find(file => file.path === otherPath(thread));
     if (other) {
       box.prepend(Object.assign(document.createElement('div'), { className: 'head', textContent: `On ${shortened(other, workRoot())}, the whole file` }));
+    } else if (!thread.isFile) {
+      // What it is on, the words underlined in the doc, and the way to put the panel away.
+      const [first, last] = thread.key === state.key ? threadLines(thread) : [thread.start, thread.end];
+      const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
+      const head = Object.assign(document.createElement('div'), { className: 'head' });
+      head.append(words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`, span('spring', ''));
+      button(head, 'Close', () => {
+        shutAt = currentAt();
+        drawRenderedThreads(true);
+      }, 'quiet').title = 'Put the comments away; a comment stays, and its icon in the doc shows it again';
+      box.prepend(head);
     }
     return box;
   });
