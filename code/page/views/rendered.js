@@ -8,7 +8,7 @@
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change}).
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { button, draftEdit } from '../editor.js';
+import { button, commentWords, draftEdit } from '../editor.js';
 import { copyOf } from '../places.js';
 import { byId, copied, span } from '../ui.js';
 
@@ -414,9 +414,9 @@ function renderedNotes() {
 // GitHub, Revise is Comment.
 function fillChip(chip) {
   const change = renderedChange();
-  const isForGitHub = state.delivery === 'github';
+  const words = commentWords(state.agent, state.delivery);
   const revise = (title, isOff) => {
-    const made = button(chip, isForGitHub ? 'Comment' : 'Revise', () => openRenderedBox());
+    const made = button(chip, words.verb, () => openRenderedBox());
     made.dataset.key = 'r';
     made.title = title;
     made.disabled = isOff;
@@ -443,8 +443,7 @@ function fillChip(chip) {
     if (!renderedView.selectedItems().length) {
       return false;
     }
-    revise(isForGitHub ? 'Comment on the text selected, in the PR: a draft until you push it (r)'
-      : `Revise the text selected with ${state.agent}: what to change in it, or what to ask (r)`, !renderedTarget());
+    revise(`${words.title('selection')} (r)`, !renderedTarget());
     copy();
     github();
     return true;
@@ -491,8 +490,7 @@ function fillChip(chip) {
   goingOn.dataset.key = 'Space';
   goingOn.title = `${label}, then on to the next change (Space)`;
   made.disabled = goingOn.disabled = !spans.length;
-  revise(isForGitHub ? 'Comment on this change in the PR: a draft until you push it (r)'
-    : `Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`, !change.placed);
+  revise(`${words.title('change')} (r)`, !change.placed);
   copy();
   if (earlier) {
     button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
@@ -877,9 +875,7 @@ function drawRenderedThreads(isForced = false) {
   if (writing?.target) {
     boxes.push(threadBox(null, writing, {
       // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.
-      placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
-        : writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
-        : renderedChange() ? 'What to change, or what to ask before you accept' : `What to change in this text, or what to ask ${state.agent}`,
+      placeholder: commentWords(state.agent, state.delivery).placeholder(writing.target.isFile ? 'file' : renderedChange() ? 'change' : 'text'),
       send: text => commentRendered({ ...writing.target, text }),
       cancel,
       // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text:

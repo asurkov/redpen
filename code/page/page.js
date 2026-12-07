@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, addSuggestion, awaitedWords, button, draftEdit, elsewhereFoot, entrySaid, goesWords, leftWhy, loaded, marked, suggestTitle, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, loaded, marked, threadBox, whoSaid } from './editor.js';
 import { addDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
@@ -499,7 +499,7 @@ async function refresh() {
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
   // The doc page's ⋯ says what it holds: a PR review's whole doc takes a comment for GitHub.
-  byId('moreButton').title = `More: the source, the whole doc's ${listing.delivery === 'github' ? 'Comment' : 'Revise'} and actions, the overview, History`;
+  byId('moreButton').title = `More: the source, the whole doc's ${commentWords(listing.agent, listing.delivery).verb} and actions, the overview, History`;
   state.agent = listing.agent || 'Claude';
   // Commit, with changes of the work: a session's own, or a git review's, whoever made them.
   state.isGit = Boolean(listing.isGit);
@@ -901,10 +901,7 @@ async function show(key, place) {
   }
   if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
-    // A PR review's is a comment for GitHub.
-    const isForGitHub = state.delivery === 'github';
-    button(byId('fileActions'), isForGitHub ? 'Comment' : 'Revise', revise).title = isForGitHub ? 'Comment on the whole file in the PR: a draft until you push it'
-      : `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`;
+    button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
   }
   for (const [action, label, kind] of state.isDocPage ? [] : fileActionsOf(view)) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
@@ -1019,8 +1016,7 @@ function docMenu() {
   if (file && state.isText) {
     items.push({
       label: state.delivery === 'github' ? 'Comment on the whole doc' : 'Revise the whole doc',
-      title: state.delivery === 'github' ? 'Comment on the whole file in the PR: a draft until you push it'
-        : `Revise the whole file with ${state.agent}: what to change, or what to ask before you accept`,
+      title: pageWords().title('file'),
       act: () => state.shown.reviseFile(diffView.fileTarget()),
     });
   }
@@ -1949,14 +1945,11 @@ function drawList() {
       const labels = { accept: 'Accept', unaccept: 'Unaccept' };
       const tools = head.appendChild(span('folderActions', ''));
       if (!thread && !writing) {
-        // A PR review's is a comment for GitHub.
-        const isForGitHub = state.delivery === 'github';
-        iconed(button(tools, isForGitHub ? 'Comment' : 'Revise', event => {
+        iconed(button(tools, pageWords().verb, event => {
           event.preventDefault();
           event.stopPropagation();
           openFolderBox(folder.path);
-        }, 'quiet'), 'comment').title = isForGitHub ? 'Comment on this folder in the PR: a draft until you push it'
-          : `Revise this folder with ${state.agent}`;
+        }, 'quiet'), 'comment').title = pageWords().title('folder');
       }
       if (acted.length && fileActionsOf(views[state.view]).length) {
         for (const [action] of fileActionsOf(views[state.view])) {
@@ -1978,9 +1971,8 @@ function drawList() {
       head.append(...counts(texts.length ? { added: total('added'), removed: total('removed') } : null));
     }
     if (isChanged && (thread || writing)) {
-      const box = fold.appendChild(threadBox(thread, writing, {
-        placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
-          : `What to change in this folder, or what to ask ${state.agent}`,
+      const box = fold.appendChild(pageThread(thread, writing, {
+        placeholder: pageWords().placeholder('folder'),
         // A PR's goes into the review's text, a folder having no line.
         inText: state.delivery === 'github' ? 'place' : null,
         send: text => commentFolder(folder.path, text, thread?.id),
@@ -2499,10 +2491,7 @@ function renderOverview() {
       button(head, 'Accept', () => acceptItem(index, item), 'quiet').title = 'Accept what is pending in these blocks, as one History line';
     }
     if (!state.threads.some(thread => thread.item === item.title) && state.itemReply?.title !== item.title) {
-      // A PR review's is a comment for GitHub.
-      const isForGitHub = state.delivery === 'github';
-      button(head, isForGitHub ? 'Comment' : 'Revise', () => openItemBox(item), 'quiet').title = isForGitHub
-        ? 'Comment on this item in the PR: a draft until you push it' : `Revise this item with ${state.agent}`;
+      button(head, pageWords().verb, () => openItemBox(item), 'quiet').title = pageWords().title('item');
     }
     if (item.text) {
       section.append(Object.assign(document.createElement('p'), { textContent: item.text }));
@@ -2772,9 +2761,8 @@ function itemThread(item, index) {
   if (!thread && !writing) {
     return [];
   }
-  return [threadBox(thread, writing, {
-    placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
-      : `What to change in this item, or what to ask ${state.agent}`,
+  return [pageThread(thread, writing, {
+    placeholder: pageWords().placeholder('item'),
     // A PR's goes into the review's text, an item having no line.
     inText: state.delivery === 'github' ? 'place' : null,
     send: text => commentItem(index, item, text, thread?.id),
@@ -2786,79 +2774,36 @@ function itemThread(item, index) {
   })];
 }
 
-// A thread that stands apart from a file's lines, an overview item's or a folder's, as a line's thread
-// shows it, and the box to comment or reply in while writing, the box's draft, is there. on: the box's
-// placeholder, send(text), cancel() and reply(); suggested, where the box offers Suggest: the lines the
-// comment is on as they read, which a suggested change starts from; and inText, why a PR's comment would
-// go into the review's text (inTextWhy()), which the box then says.
-function threadBox(thread, writing, on) {
-  const box = document.createElement('div');
-  box.className = `thread${thread?.entries.at(-1).by === 'claude' ? ' answered' : ''}${thread?.id === state.thread ? ' current' : ''}`;
-  for (const entry of thread?.entries || []) {
-    const row = box.appendChild(document.createElement('div'));
-    row.className = `entry ${entry.by} ${entry.state || ''}`;
-    const head = row.appendChild(document.createElement('div'));
-    head.className = 'head';
-    head.appendChild(document.createElement('b')).textContent = whoSaid(entry, state.agent);
-    head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), span('spring', ''));
-    entrySaid(row, head, entry, thread.quote, { uncomment, save: editComment, redraw: drawThreads });
-    leftWhy(row, entry);
+// A thread that stands apart from the editor, an overview item's, a folder's or one under the rendered doc,
+// as a line's thread shows it there (threadBox() in editor.js, which says what on takes), and the box to
+// comment or reply in while writing, the box's draft, is there: with the page's own agent and delivery, the
+// thread stepped to, and what the page does for a thread. The field being written in keeps the keys while
+// the box is drawn anew.
+function pageThread(thread, writing, on) {
+  const isFocused = writing && (writing.isOpening || document.activeElement === writing.input);
+  const box = threadBox(thread, writing, {
+    agent: state.agent,
+    delivery: state.delivery,
+    isCurrent: thread?.id === state.thread,
+    uncomment,
+    editComment,
+    redraw: drawThreads,
+    resolve,
+    settle,
+    open,
+    openable: state.files.map(file => file.key),
+    ...on,
+  });
+  if (isFocused) {
+    writing.isOpening = false;
+    requestAnimationFrame(() => writing.input.focus());
   }
-  const last = thread?.entries.at(-1);
-  const awaited = awaitedWords(state.agent, state.delivery, thread?.inText)[last?.state];
-  if (last?.by === 'user' && awaited) {
-    const row = box.appendChild(document.createElement('div'));
-    row.className = `entry claude awaited ${last.state}`;
-    row.appendChild(document.createElement('div')).className = 'head';
-    row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || state.agent;
-    row.appendChild(Object.assign(document.createElement('div'), { className: 'said', textContent: awaited }));
-  }
-  const foot = document.createElement('div');
-  foot.className = 'foot';
-  if (writing) {
-    const input = box.appendChild(document.createElement('textarea'));
-    input.placeholder = thread ? `Reply to ${state.agent}` : on.placeholder;
-    input.value = writing.text;
-    input.addEventListener('input', () => (writing.text = input.value));
-    const send = () => input.value.trim() && on.send(input.value);
-    const cancel = on.cancel;
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        send();
-      } else if (event.key === 'Escape') {
-        cancel();
-      }
-    });
-    foot.append(goesWords(state.agent, state.delivery, on.inText), span('spring', ''));
-    if (typeof on.suggested === 'string') {
-      button(foot, 'Suggest', () => {
-        addSuggestion(input, on.suggested);
-        writing.text = input.value;
-      }, 'quiet').title = suggestTitle;
-    }
-    button(foot, 'Cancel', cancel, 'quiet');
-    // A PR review's is a comment for GitHub, which revises nothing here.
-    button(foot, thread ? 'Add reply' : state.delivery === 'github' ? 'Comment' : 'Revise', send, 'main');
-    // Focused as it opens, and again when drawn anew while it has the keys.
-    if (writing.isOpening || document.activeElement === writing.input) {
-      writing.isOpening = false;
-      requestAnimationFrame(() => input.focus());
-    }
-    writing.input = input;
-  } else if (thread.origin || thread.goesTo) {
-    foot.append(span('spring', ''));
-    elsewhereFoot(foot, thread, settle);
-  } else {
-    foot.append(span('spring', ''));
-    if (thread.entries.some(entry => entry.state !== 'draft')) {
-      button(foot, 'Reply', on.reply, 'quiet');
-    }
-    button(foot, 'Resolve', () => resolve(thread.id), 'quiet').title = 'Take the thread off the page';
-  }
-  box.append(foot);
   return box;
 }
+
+// What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR
+// review's for GitHub, else Revise.
+const pageWords = () => commentWords(state.agent, state.delivery);
 
 // Opens the box under an overview item, to comment on it or reply in its thread.
 function openItemBox(item) {
@@ -3532,7 +3477,7 @@ async function main() {
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
+    state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox: pageThread, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => {

@@ -365,8 +365,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   once carried a box's note and a code line into the chat as the user's message.
   **Reply** adds to the thread, **Resolve** takes it off the page. A comment the agent has not yet has
   **Edit**, which opens its text to reword where it stands (Enter or **Save**; Esc leaves it as it
-  was), and **✕**, which deletes it. An answer that came with a change
-  links to that change. The header counts the open threads (a PR review's are its comments), with how
+  was), and **✕**, which deletes it; one not sent yet has no Reply or Resolve. An answer that came with a
+  change links to that change, wherever its thread stands: in the source, under a rendered doc, under an
+  overview item or a folder. The header counts the open threads (a PR review's are its comments), with how
   many Claude answered last. Pressed, the count goes to the next thread and gives the file bar's ↑ and ↓,
   and `n` and `p`, to the threads until it is pressed again or Esc: on the doc page the place between
   ↑ and ↓ is then the thread's ("2 of 3 comments"), and elsewhere the count says it. Threads are stepped

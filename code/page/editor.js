@@ -35,6 +35,35 @@ export const goesWords = (agent, delivery, inText) =>
     : delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
       : `Goes to ${agent} with your next message in the chat`;
 
+// What the page calls a comment on a part of the review, by the review's delivery: a PR review's is a
+// comment for GitHub, which revises nothing here, Comment; any other is for the agent to revise by, Revise.
+// verb, its button's word; title(of), what the button says it does, and placeholder(of), what its box asks
+// for, of: 'change', 'selection' (the text selected in a rendered doc), 'text' (text no change is in),
+// 'file', 'folder' or 'item' (of the overview); head(place), what a box at its lines says it is on.
+export function commentWords(agent, delivery) {
+  const isForGitHub = delivery === 'github';
+  const titles = {
+    change: ['on this change in the PR', `this change with ${agent}: what to change, or what to ask before you accept`],
+    selection: ['on the text selected, in the PR', `the text selected with ${agent}: what to change in it, or what to ask`],
+    file: ['on the whole file in the PR', `the whole file with ${agent}: what to change, or what to ask before you accept`],
+    folder: ['on this folder in the PR', `this folder with ${agent}`],
+    item: ['on this item in the PR', `this item with ${agent}`],
+  };
+  const asks = {
+    change: 'What to change, or what to ask before you accept',
+    text: `What to change in this text, or what to ask ${agent}`,
+    file: `What to change in the whole file, or what to ask ${agent}`,
+    folder: `What to change in this folder, or what to ask ${agent}`,
+    item: `What to change in this item, or what to ask ${agent}`,
+  };
+  return {
+    verb: isForGitHub ? 'Comment' : 'Revise',
+    title: of => (isForGitHub ? `Comment ${titles[of][0]}: a draft until you push it` : `Revise ${titles[of][1]}`),
+    placeholder: of => (isForGitHub ? 'Your comment on the PR, a draft until you push it' : asks[of]),
+    head: place => (isForGitHub ? `Comment on ${place} in the PR` : `Revise ${place} with ${agent}`),
+  };
+}
+
 // The tokens (base/tokens.css) a mark in the overview ruler takes its colour from, by its kind.
 const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', commented: '--amber', answered: '--dim' };
 
@@ -418,7 +447,7 @@ export class DiffView {
           // Under the change's bar, when both stand after one line.
           ordinal: 10002,
           heightInPx: this.threadHeights.get(thread.id) ?? 34 + 36 * thread.entries.length,
-          domNode: this.threadNode(thread, lines),
+          domNode: this.threadNode(thread),
           suppressMouseDown: true,
         };
         zone.id = accessor.addZone(zone);
@@ -494,87 +523,33 @@ export class DiffView {
     return { start: within(start), end: within(end) };
   }
 
-  // A thread's zone: what was said, the oldest first, then Reply and Resolve.
-  threadNode(thread, lines) {
+  // A thread's zone: its box (threadBox()), with the reply being written in it.
+  threadNode(thread) {
     // As a change's bar: the box is a child of the zone's node, lifted over the text layer.
     const zone = document.createElement('div');
     zone.style.zIndex = '10';
-    const box = zone.appendChild(document.createElement('div'));
-    const lastAnswer = thread.entries.findLastIndex(entry => entry.by === 'claude');
-    box.className = `thread${lastAnswer === thread.entries.length - 1 ? ' answered' : ''}${thread.id === this.currentThread ? ' current' : ''}`;
+    const box = zone.appendChild(threadBox(thread, this.reply?.thread === thread.id ? this.reply : null, {
+      agent: this.agent,
+      delivery: this.delivery,
+      isCurrent: thread.id === this.currentThread,
+      send: text => {
+        const { side, start, end, quote, anchor, anchorSide } = thread;
+        this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+        this.replyIn(null);
+      },
+      cancel: () => this.replyIn(null),
+      reply: () => this.replyIn(thread.id),
+      uncomment: this.handlers.uncomment,
+      editComment: this.handlers.editComment,
+      redraw: () => this.mark(this.threads),
+      resolve: this.handlers.resolve,
+      settle: this.handlers.settle,
+      open: this.handlers.open,
+      openable: this.openable(),
+    }));
     // The editor must not take the thread's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
       box.addEventListener(name, event => event.stopPropagation());
-    }
-    thread.entries.forEach((entry, index) => {
-      const row = box.appendChild(document.createElement('div'));
-      row.className = `entry ${entry.by} ${entry.state || ''}`;
-      const head = row.appendChild(document.createElement('div'));
-      head.className = 'head';
-      const who = head.appendChild(document.createElement('b'));
-      who.textContent = whoSaid(entry, this.agent);
-      head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
-      entrySaid(row, head, entry, thread.quote, { uncomment: this.handlers.uncomment, save: this.handlers.editComment,
-        redraw: () => this.mark(this.threads) });
-      leftWhy(row, entry);
-      // The change Claude made in answer: a way to it, while the page lists its file.
-      if (entry.change) {
-        const { key, path, line } = entry.change;
-        const name = `${path.slice(path.lastIndexOf('/') + 1)}${line ? `:${line}` : ''}`;
-        const way = row.appendChild(document.createElement('div'));
-        way.className = 'change';
-        if (this.openable().includes(key)) {
-          button(way, `Changed ${name} →`, () => this.handlers.open(entry.change), 'quiet').title = path;
-        } else {
-          way.textContent = `Changed ${name}`;
-        }
-      }
-    });
-    const last = thread.entries.at(-1);
-    const awaited = awaitedWords(this.agent, this.delivery, thread.inText)[last.state];
-    if (last.by === 'user' && awaited) {
-      const row = box.appendChild(document.createElement('div'));
-      row.className = `entry claude awaited ${last.state}`;
-      row.appendChild(document.createElement('div')).className = 'head';
-      row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || this.agent;
-      row.appendChild(document.createElement('div')).textContent = awaited;
-      row.lastChild.className = 'said';
-    }
-    const foot = document.createElement('div');
-    foot.className = 'foot';
-    if (this.reply?.thread === thread.id) {
-      const input = box.appendChild(document.createElement('textarea'));
-      input.placeholder = `Reply to ${this.agent}`;
-      input.value = this.reply.text;
-      input.addEventListener('input', () => {
-        this.reply.text = input.value;
-      });
-      const send = () => {
-        if (input.value.trim()) {
-          const { side, start, end, quote, anchor, anchorSide } = thread;
-          this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text: input.value, thread: thread.id });
-          this.replyIn(null);
-        }
-      };
-      input.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-          event.preventDefault();
-          send();
-        } else if (event.key === 'Escape') {
-          this.replyIn(null);
-        }
-      });
-      foot.append(goesWords(this.agent, this.delivery), spring());
-      button(foot, 'Cancel', () => this.replyIn(null), 'quiet');
-      button(foot, 'Add reply', send, 'main');
-    } else if (thread.origin || thread.goesTo) {
-      elsewhereFoot(foot, thread, this.handlers.settle);
-    } else if (thread.entries.some(entry => entry.state !== 'draft')) {
-      button(foot, 'Reply', () => this.replyIn(thread.id), 'quiet');
-      button(foot, 'Resolve', () => this.handlers.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
-    }
-    if (foot.childNodes.length) {
-      box.appendChild(foot);
     }
     return zone;
   }
@@ -641,11 +616,10 @@ export class DiffView {
     this.actionButtons(bar, spans(change), true);
     // Revise: what to change, or what to ask before accepting, for the agent; with Accept, what a change's
     // review comes to. In a PR's review, whose comments are drafts for GitHub, it is Comment.
-    const isForGitHub = this.delivery === 'github';
-    const revise = button(bar, isForGitHub ? 'Comment' : 'Revise', () => this.openBox(this.changeTarget(change)));
+    const words = commentWords(this.agent, this.delivery);
+    const revise = button(bar, words.verb, () => this.openBox(this.changeTarget(change)));
     revise.dataset.key = 'r';
-    revise.title = isForGitHub ? 'Comment on this change in the PR: a draft until you push it (r)'
-      : `Revise this change with ${this.agent}: what to change, or what to ask before you accept (r)`;
+    revise.title = `${words.title('change')} (r)`;
     // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
     // githubUrl()); lines taken away, by the line of the text shown they stood at.
     const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
@@ -721,44 +695,34 @@ export class DiffView {
     if (selected.length) {
       this.actionButtons(row, selected, false);
     }
-    button(row, this.delivery === 'github' ? 'Comment' : 'Revise', () => this.openBox(target));
+    button(row, commentWords(this.agent, this.delivery).verb, () => this.openBox(target));
     const { lineNumber, column } = this.shown.getSelection().getPosition();
     this.addWidget('offer', node, { lineNumber, column }, true, this.barsUnder(lineNumber, target));
   }
 
+  // Opens the box of a comment on target at its lines: threadBox()'s, under the words that say what it is on.
   openBox(target) {
     this.dropWidget('offer');
     this.dropWidget('box');
     const node = document.createElement('div');
     node.className = 'commentWidget';
-    const box = node.appendChild(document.createElement('div'));
-    box.className = 'commentBox';
-    const head = box.appendChild(document.createElement('div'));
-    head.className = 'head';
     const lines = target.start === target.end ? `line ${target.start}` : `lines ${target.start}–${target.end}`;
-    const isForGitHub = this.delivery === 'github';
-    const place = target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`;
-    head.append(isForGitHub ? `Comment on ${place} in the PR` : `Revise ${place} with ${this.agent}`, spring());
-    button(head, '✕', () => this.dropWidget('box'), 'quiet').title = 'Close';
-    const input = box.appendChild(document.createElement('textarea'));
-    input.placeholder = isForGitHub ? 'Your comment on the PR, a draft until you push it' : 'What to change, or what to ask before you accept';
-    const foot = box.appendChild(document.createElement('div'));
-    foot.className = 'foot';
+    const words = commentWords(this.agent, this.delivery);
     // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text
     // (the page's inTextWhy()): its box says so.
     const inText = this.handlers.inTextWhy?.(target);
-    foot.append(goesWords(this.agent, this.delivery, inText), spring());
     // On GitHub, a suggested change: the lines as they read, to be edited into what they should read. GitHub
     // takes one on the newer text's lines alone, in a comment on them.
-    if (isForGitHub && target.side === this.sides.right && !target.isFile && !target.isRemoved && !inText) {
-      button(foot, 'Suggest', () => {
-        const model = this.shown.getModel();
-        const read = Array.from({ length: target.end - target.start + 1 }, (_, at) => model.getLineContent(target.start + at));
-        addSuggestion(input, read.join('\n'));
-      }, 'quiet').title = suggestTitle;
-    }
-    const send = () => {
-      if (input.value.trim()) {
+    const shown = this.shown.getModel();
+    const canSuggest = this.delivery === 'github' && target.side === this.sides.right && !target.isFile && !target.isRemoved && !inText;
+    const box = node.appendChild(threadBox(null, { text: '' }, {
+      agent: this.agent,
+      delivery: this.delivery,
+      head: words.head(target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`),
+      placeholder: words.placeholder(target.isFile ? 'file' : 'change'),
+      inText,
+      suggested: canSuggest ? Array.from({ length: target.end - target.start + 1 }, (_, at) => shown.getLineContent(target.start + at)).join('\n') : undefined,
+      send: text => {
         // Removed lines are counted in the text they were removed from.
         const model = target.isRemoved ? this.editor.getOriginalEditor().getModel() : this.shown.getModel();
         this.handlers.comment({
@@ -767,32 +731,24 @@ export class DiffView {
           end: target.end,
           quote: target.quote,
           ...copyOf(target.quote, target.start, target.end, line => model.getLineContent(line), model.getLineCount()),
-          text: input.value,
+          text,
           // Removed lines are not in the text shown: the comment stands at the line they followed.
           ...(target.isRemoved ? { anchor: target.anchor, anchorSide: this.sides.right } : {}),
           ...(target.isFile ? { isFile: true } : {}),
         });
         this.dropWidget('box');
-      }
-    };
-    button(foot, isForGitHub ? 'Comment' : 'Revise', send, 'main');
+      },
+      cancel: () => this.dropWidget('box'),
+    }));
     // The editor must not take the box's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'wheel']) {
       box.addEventListener(name, event => event.stopPropagation());
     }
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        send();
-      } else if (event.key === 'Escape') {
-        this.dropWidget('box');
-      }
-    });
     // A comment on the whole file stands at its top, maybe far from where the view is.
     this.shown.revealLineInCenterIfOutsideViewport(target.anchor);
     const shownLines = target.side === this.sides.right && !target.isFile ? target : null;
     this.addWidget('box', node, { lineNumber: target.anchor, column: 1 }, false, this.barsUnder(target.anchor, shownLines));
-    focusLaidOut(input);
+    focusLaidOut(box.querySelector('textarea'));
   }
 
   // yields: the change bars the widget stands over, by their changes' places, hidden while it is open.
@@ -860,6 +816,100 @@ function focusLaidOut(input, focused, triesLeft = 30) {
   } else if (triesLeft > 0) {
     requestAnimationFrame(() => focusLaidOut(input, focused, triesLeft - 1));
   }
+}
+
+// A thread as its box: what was said, the oldest first (entrySaid(): a draft with its Edit and ✕), an answer
+// with the way to the change the agent made in it, and what the user's last word waits for; then the reply being written, or
+// Reply and Resolve, or for a thread from elsewhere its way there. With no thread, the box of a comment being
+// written. writing: {text}, kept as typed while the box is drawn again; its field is left in writing.input,
+// for the caller to focus. on: agent and delivery; isCurrent, the thread stepped to; send(text), cancel() and
+// reply(); uncomment(id), editComment(id, text) and redraw(), which draws the thread anew, for entrySaid();
+// resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
+// files the page can open. For a comment being written: its placeholder; inText, why a PR's would go into
+// the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
+// Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
+// which its ✕ closes, with no Cancel.
+export function threadBox(thread, writing, on) {
+  const box = document.createElement('div');
+  box.className = on.head ? 'commentBox'
+    : `thread${thread?.entries.at(-1).by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
+  if (on.head) {
+    const head = box.appendChild(document.createElement('div'));
+    head.className = 'head';
+    head.append(on.head, spring());
+    button(head, '✕', on.cancel, 'quiet').title = 'Close';
+  }
+  for (const entry of thread?.entries || []) {
+    const row = box.appendChild(document.createElement('div'));
+    row.className = `entry ${entry.by} ${entry.state || ''}`;
+    const head = row.appendChild(document.createElement('div'));
+    head.className = 'head';
+    head.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
+    head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
+    entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });
+    leftWhy(row, entry);
+    // The change the agent made in answer: a way to it, while the page lists its file.
+    if (entry.change) {
+      const { key, path, line } = entry.change;
+      const name = `${path.slice(path.lastIndexOf('/') + 1)}${line ? `:${line}` : ''}`;
+      const way = row.appendChild(document.createElement('div'));
+      way.className = 'change';
+      if (on.openable?.includes(key)) {
+        button(way, `Changed ${name} →`, () => on.open(entry.change), 'quiet').title = path;
+      } else {
+        way.textContent = `Changed ${name}`;
+      }
+    }
+  }
+  const last = thread?.entries.at(-1);
+  const awaited = awaitedWords(on.agent, on.delivery, thread?.inText)[last?.state];
+  if (last?.by === 'user' && awaited) {
+    const row = box.appendChild(document.createElement('div'));
+    row.className = `entry claude awaited ${last.state}`;
+    row.appendChild(document.createElement('div')).className = 'head';
+    row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || on.agent;
+    row.appendChild(Object.assign(document.createElement('div'), { className: 'said', textContent: awaited }));
+  }
+  const foot = document.createElement('div');
+  foot.className = 'foot';
+  if (writing) {
+    const input = box.appendChild(document.createElement('textarea'));
+    input.placeholder = thread ? `Reply to ${on.agent}` : on.placeholder;
+    input.value = writing.text;
+    input.addEventListener('input', () => {
+      writing.text = input.value;
+    });
+    const send = () => input.value.trim() && on.send(input.value);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        send();
+      } else if (event.key === 'Escape') {
+        on.cancel();
+      }
+    });
+    foot.append(goesWords(on.agent, on.delivery, on.inText), spring());
+    if (typeof on.suggested === 'string') {
+      button(foot, 'Suggest', () => {
+        addSuggestion(input, on.suggested);
+        writing.text = input.value;
+      }, 'quiet').title = suggestTitle;
+    }
+    if (!on.head) {
+      button(foot, 'Cancel', on.cancel, 'quiet');
+    }
+    button(foot, thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
+    writing.input = input;
+  } else if (thread.origin || thread.goesTo) {
+    elsewhereFoot(foot, thread, on.settle);
+  } else if (thread.entries.some(entry => entry.state !== 'draft')) {
+    button(foot, 'Reply', on.reply, 'quiet');
+    button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
+  }
+  if (foot.childNodes.length) {
+    box.appendChild(foot);
+  }
+  return box;
 }
 
 // Who said an entry of a thread: the agent, a GitHub user by their login, a Google Docs user by their name,
