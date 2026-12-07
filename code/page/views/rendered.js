@@ -142,12 +142,18 @@ export function createRenderedView(given) {
     picked: drawRenderedBar,
     selected: drawRenderedBar,
     reviewOf,
-    // A comment's icon clicked in the doc: its thread is the one stepped to, washed in the doc, and the
-    // panel under the doc opens again if it was closed.
+    // A comment's icon clicked in the doc, a toggle: its thread is the one shown, washed in the doc, the
+    // panel under the doc open; clicked again while it shows, the panel is put away and the wash with it, and
+    // a block that was current for its thread alone is so no more.
     talked: id => {
-      shutAt = null;
-      state.thread = id;
-      drawRenderedBar();
+      const isShown = state.thread === id && shutAt === null && !byId('renderedThreads').hidden;
+      state.thread = isShown ? null : id;
+      shutAt = isShown ? currentAt() : null;
+      if (isShown && renderedView.block) {
+        renderedView.pick(-1);
+      } else {
+        drawRenderedBar();
+      }
     },
   });
   return renderedFileView;

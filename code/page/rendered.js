@@ -436,7 +436,7 @@ export class RenderedView {
       }
       const icon = doc.createElement('span');
       icon.className = `talk${mark.isAnswered ? ' answered' : ''}`;
-      icon.title = 'A comment: a click shows it under the doc';
+      icon.title = 'A comment: a click shows it under the doc, another puts it away';
       icon.dataset.thread = mark.id;
       // After the words; after the last of the text, where they are a whole block's.
       const end = spans.at(-1).cloneRange();
