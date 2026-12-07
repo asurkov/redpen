@@ -2002,7 +2002,8 @@ body.docPage #changeSteps {
 
 #prLink[hidden],
 body:not(.docPage) #prLink,
-#prLink .short {
+#prLink .short,
+#title .short {
   display: none;
 }
 
@@ -2012,6 +2013,35 @@ body:not(.docPage) #prLink,
   }
 
   #prLink .short {
+    display: inline;
+  }
+}
+
+/* In the header the link and the PR's state keep their room, "behind" with them, and the PR's title gives
+   way first; where the title has little room, the link is by the PR's number alone, as in the bar. */
+#title.ofPr {
+  display: flex;
+  align-items: baseline;
+  container: title / inline-size;
+}
+
+#title.ofPr > a,
+#title.ofPr > .state {
+  flex: none;
+}
+
+#title .prTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container title (max-width: 320px) {
+  #title .repo {
+    display: none;
+  }
+
+  #title .short {
     display: inline;
   }
 }

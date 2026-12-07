@@ -2899,6 +2899,7 @@ function drawPr(listing) {
   prDrawn = drawing;
   const pr = state.pr;
   byId('prLink').hidden = !pr;
+  byId('title').classList.toggle('ofPr', Boolean(pr));
   if (!pr) {
     byId('title').textContent = title;
     return;
@@ -2921,8 +2922,10 @@ function drawPr(listing) {
     }
     return words;
   };
-  byId('title').replaceChildren(linked(`${pr.name} ↗`), ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
-  byId('prLink').replaceChildren(linked(span('repo', repo), span('short', 'PR '), `#${number} ↗`), ...stateWord());
+  // The link names the PR's repository where it has the room, else the PR by its number alone.
+  const link = () => linked(span('repo', repo), span('short', 'PR '), `#${number} ↗`);
+  byId('title').replaceChildren(link(), ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
+  byId('prLink').replaceChildren(link(), ...stateWord());
 }
 
 // Brings a PR's review up to the PR as GitHub has it now, its "behind" pressed: the server fetches the PR's

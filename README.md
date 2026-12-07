@@ -564,7 +564,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   change still in the head stays reviewed; with a new base (a rebase), what was accepted is put into
   the new base's text where it fits. Without `--pr` the review is of those two revisions.
 - With `--pr`, the page names the PR and links it on GitHub: the header's title is the link
-  (**owner/repo#N ↗**), with the PR's own title after it; the doc page, which has no header, has it in
+  (**owner/repo#N ↗**, **PR #N ↗** where the header is short), with the PR's own title after it, which
+  gives way first; the doc page, which has no header, has it in
   its bar after the doc's name (**PR #N ↗** where the bar is short), and in **⋯** as **Open the PR on
   GitHub ↗** and **This doc in the PR ↗**. The PR's title, its author and its state (said when it is a
   draft, merged or closed) are GitHub's, asked with its comments; offline, the link stands without
