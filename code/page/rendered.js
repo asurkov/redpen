@@ -2,8 +2,8 @@
 // rendered and diffed block by block (the server's /rendered, base/rendered_diff.py; a spec rendered by
 // renderedSpecs() first), in a frame that runs none of the doc's own scripts or handlers,
 // its changes stepped through as the editor's are. What is done to a change is done to the lines of
-// the source it comes from: its buttons stand in the doc, under the block it is in (the chip), or, while text
-// is selected in the doc, at the selection, for what is selected. A change accepted reads as the doc does
+// the source it comes from: what is current has a card round it (placeFrame()), its buttons a toolbar on the
+// card's lower edge (the chip), or, while text is selected in the doc, at the selection, for what is selected. A change accepted reads as the doc does
 // now, a bar in the margin where it is, till it is the current one.
 export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
@@ -29,6 +29,10 @@ export class RenderedView {
     this.chip = null;
     // While a button of the pointer is down in the doc: a selection being drawn has no buttons at it yet.
     this.isPointerDown = false;
+    // The card round what is current, over the doc.
+    this.card = null;
+    // The doc laid out anew (its width, a picture loaded, a fold opened) has the card where it is then.
+    this.sizes = new ResizeObserver(() => this.placeFrame());
   }
 
   // Shows the server's diff, a page's HTML: at the first change, at the last one ('last'), or where it
@@ -61,9 +65,13 @@ export class RenderedView {
     this.threadedBlocks = [];
     this.block = null;
     this.stillBlocks = null;
-    // Buttons at a selection stand outside the doc, which went with the one shown before.
+    // Buttons at a selection, and the card, stand outside the doc, which went with the one shown before.
     this.chip?.remove();
     this.chip = null;
+    this.card?.remove();
+    this.card = null;
+    this.sizes.disconnect();
+    this.sizes.observe(this.main);
     if (was) {
       this.frame.contentWindow.scrollTo(0, was.top);
       const kept = this.changes.findIndex(change => change.key === was.key);
@@ -112,6 +120,7 @@ export class RenderedView {
         this.placeFloating();
       }, 200);
     });
+    this.frame.contentWindow.addEventListener('resize', () => this.placeFrame());
     doc.addEventListener('mousedown', event => {
       if (!this.chip?.contains(event.target)) {
         this.isPointerDown = true;
@@ -209,6 +218,7 @@ export class RenderedView {
     this.chip?.remove();
     this.chip = null;
     if (!doc || !anchor) {
+      this.placeFrame();
       return;
     }
     const chip = doc.createElement('div');
@@ -226,6 +236,49 @@ export class RenderedView {
       }
     }
     this.frame.contentWindow.scrollBy(0, anchor.getBoundingClientRect().top - top);
+    this.placeFrame();
+  }
+
+  // Draws the card round what is current: all the blocks the current change is in, as one, or the current
+  // block; as wide as the doc's column, whatever the blocks' own widths, and down to the middle of the
+  // toolbar that stands under them, which so sits on its edge. It stands clear of the text over and under
+  // it: closer to its own where a neighbour is close, a list's item above, say. None with nothing current.
+  placeFrame() {
+    const doc = this.frame.contentDocument;
+    const win = this.frame.contentWindow;
+    const marks = this.changes[this.current]?.marks;
+    const items = this.items();
+    const blocks = marks ? [...new Set(marks.map(mark => items.find(item => item.contains(mark)) || mark))] : this.block ? [this.block] : [];
+    const rects = blocks.map(block => block.getBoundingClientRect()).filter(rect => rect.width || rect.height);
+    if (!doc?.body || !this.main?.isConnected || !rects.length) {
+      this.card?.remove();
+      this.card = null;
+      return;
+    }
+    if (!this.card?.isConnected) {
+      this.card = doc.createElement('div');
+      this.card.className = 'card';
+      doc.body.append(this.card);
+    }
+    const column = this.main.getBoundingClientRect();
+    const padding = win.getComputedStyle(this.main);
+    const left = Math.max(4, column.left + parseFloat(padding.paddingLeft) - 18);
+    const right = Math.min(doc.documentElement.clientWidth - 4, column.right - parseFloat(padding.paddingRight) + 18);
+    const [first, last] = [Math.min(...rects.map(rect => rect.top)), Math.max(...rects.map(rect => rect.bottom))];
+    // The room to the nearest of the doc's other blocks over and under it.
+    const others = items.filter(item => !blocks.includes(item)).map(item => item.getBoundingClientRect()).filter(rect => rect.height);
+    const over = Math.min(...others.filter(rect => rect.bottom <= first + 1).map(rect => first - rect.bottom), 100);
+    const below = Math.min(...others.filter(rect => rect.top >= last - 1).map(rect => rect.top - last), 100);
+    const top = first - Math.max(3, Math.min(10, 3 + over));
+    const isUnder = this.chip && !this.chip.classList.contains('floating');
+    const under = isUnder ? parseFloat(win.getComputedStyle(this.chip).marginTop) + this.chip.offsetHeight / 2 : Math.max(3, Math.min(10, 3 + below));
+    const bottom = last + under;
+    Object.assign(this.card.style, {
+      left: `${left + win.scrollX}px`,
+      top: `${top + win.scrollY}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+    });
   }
 
   // Stands the buttons for the text selected by the selection, at the end the reader let go of and clear of

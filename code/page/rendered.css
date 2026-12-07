@@ -221,83 +221,111 @@ th.reviewed {
   cursor: pointer;
 }
 
-/* The current change's buttons, or the current block's, under the block it is in (placeChip() in
-   rendered.js): the page's own words, not the doc's. */
+/* The current change's buttons, or the current block's (placeChip() in rendered.js): a small toolbar on the
+   lower edge of the card round what is current, the page's own words, not the doc's. */
 .chip {
-  /* In sight while its place is further down: a tall block's buttons, a selection near its top, stand at
-     the foot of the view till the view reaches them. */
+  /* In sight while its place is further down: a tall block's buttons stand at the foot of the view till the
+     view reaches them. */
   position: sticky;
-  bottom: 6px;
+  bottom: 8px;
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   width: fit-content;
-  margin: 8px 0 12px;
-  padding: 3px 6px;
-  border-radius: 5px;
-  /* Its ground, in the tone of what is chosen, as the current change's bar in the source: its buttons stand
-     out on it, and it covers the text it stands on at the foot of the view. Clear of the edge of the block
-     over it. */
-  background: var(--chosen);
+  /* Half over the card's edge, a little in from its side. */
+  margin: 6px 0 18px -6px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  border-radius: 9px;
+  background: var(--ground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 3px 10px rgb(0 0 0 / 0.08);
   list-style: none;
   font: 12px/1.4 system-ui, -apple-system, sans-serif;
   user-select: none;
 }
 
-/* What the page's sheet gives its buttons, which the doc's frame is without; their size, the ↓ and the
-   key's cap are actions.css's, linked after this sheet, as a change's bar in the source has them. */
-/* The buttons for the text selected, at the selection (RenderedView.placeFloating()): over the doc, above
+@media (prefers-color-scheme: dark) {
+  .chip {
+    background: var(--panel);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.45);
+  }
+}
+
+/* The buttons for the text selected, at the selection (RenderedView.placeFloating()): over the doc, by
    where the selection ends. */
 .chip.floating {
   position: absolute;
   bottom: auto;
   z-index: 10;
   margin: 0;
-  border: 1px solid var(--line);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.2);
 }
 
-.chip button {
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--ground);
+/* What the page's sheet gives its buttons, which the doc's frame is without; the ↓ and the key's cap are
+   actions.css's, linked after this sheet, as a change's bar in the source has them. Quiet, but for the one
+   that leads: words on the toolbar's ground, a wash under the pointer. */
+div.chip button {
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 12px;
+  line-height: 22px;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.chip button:hover:not(:disabled) {
+div.chip button:hover:not(:disabled) {
   background: var(--hover);
 }
 
-.chip button:disabled {
+div.chip button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-/* The one that leads (fillChip() in views/rendered.js), as the page's main button. */
-.chip button.main {
-  border-color: var(--accent);
+/* The one that leads (fillChip() in views/rendered.js), as the page's main button; with the ↓ beside it,
+   one button in two parts. */
+div.chip button.main,
+div.chip button.main + .goOn {
   background: var(--accent);
   color: var(--ground);
 }
 
-.chip button.main:hover:not(:disabled) {
+div.chip button.main:hover:not(:disabled),
+div.chip button.main + .goOn:hover:not(:disabled) {
   background: var(--accent);
-  filter: brightness(1.08);
+  filter: brightness(1.1);
 }
 
-/* On the filled button, in its own ink. */
-.chip button.main[data-key]::after {
-  border-color: color-mix(in srgb, var(--ground) 55%, transparent);
+div.chip button.main:has(+ .goOn) {
+  border-radius: 6px 0 0 6px;
+}
+
+div.chip button.main + .goOn {
+  margin-left: -1px;
+  padding: 0 7px;
+  border-radius: 0 6px 6px 0;
+}
+
+/* A key's cap here: the letter alone, faint; on the filled button, in its own ink. */
+div.chip button[data-key]::after {
+  padding: 0;
+  border: 0;
+  opacity: 0.75;
+}
+
+div.chip button.main[data-key]::after,
+div.chip button.main + .goOn[data-key]::after {
   color: var(--ground);
 }
 
 /* Not .note, a ReSpec spec's own, boxed. */
 .chip .said {
+  padding: 0 7px;
   color: var(--dim);
   font-size: 11px;
 }
@@ -332,33 +360,39 @@ th.outlined {
   box-shadow: inset 3px 0 var(--changed);
 }
 
-/* The change n and p stepped to, or a click picked, and a block shown unchanged made current: in grey, so
-   the red and green of what changed read on it and the accent is the Accept button's alone. A thin bar in
-   the margin, where an accepted change's bar stands (in its place while it is current), and a wash in the
-   chip's own grey, which ties the block to the buttons under it; words added or removed in a block, in
-   that grey over a line of it, so that a sentence in pieces (code, a link among its words) reads as one,
-   not each piece in a box. */
-.current {
-  background: color-mix(in srgb, var(--chosen) 60%, transparent);
-  box-shadow: -10px 0 0 var(--ground), -11px 0 0 var(--dim);
+/* What is current, the change n and p stepped to or a click picked, or a block shown unchanged: one card
+   round all of it (RenderedView.placeFrame()), a hairline and a soft shadow on the page's own ground, so
+   its text reads as text does anywhere and the accent is the Accept button's alone. It lies over the doc,
+   takes no click, and glides from one change to the next. */
+.card {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 22px rgb(0 0 0 / 0.09);
+  pointer-events: none;
+  transition: top 0.14s ease, left 0.14s ease, width 0.14s ease, height 0.14s ease;
 }
 
-li.current,
-td.current,
-th.current {
-  box-shadow: inset 1px 0 var(--dim);
+@media (prefers-color-scheme: dark) {
+  .card {
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 26px rgb(0 0 0 / 0.5);
+  }
 }
 
-/* A block added, removed or rewritten keeps its own bar in the margin, green or red: the wash says it is
-   current. */
-.blk.current {
-  box-shadow: none;
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }
 
-ins.current,
+/* The current change's own words, where its block has other changes' too: a deeper wash of their colour. */
+ins.current {
+  background: color-mix(in srgb, var(--added) 28%, transparent);
+}
+
 del.current {
-  outline: none;
-  border-radius: 0;
-  background: var(--chosen);
-  box-shadow: inset 0 -1px var(--dim);
+  background: color-mix(in srgb, var(--removed) 24%, transparent);
 }

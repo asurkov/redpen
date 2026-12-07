@@ -232,10 +232,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the bar while it lasts), where Accept takes only that newer edit, and the line over the doc says, as in Diff, how many source
   changes wait that the doc does not show; **Whole change**, **Diff** or `d`
   goes back, and so does the doc once nothing has changed since, or another file. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
-  accepted"). The current change, where it is a block, has a thin grey bar in the margin and a wash in the grey of its buttons' chip (an added or removed block keeps its own green or red bar), so the accent is the Accept button's alone; where it is words in a block they are
-  washed in that grey over a line of it, so that a sentence in pieces (code, a link among its words)
+  accepted"). What is current has one card round it, a hairline and a soft shadow on the page's own ground, round all the blocks the change is in, so its text reads as text does anywhere and the accent is the Accept button's alone; the card glides from one change to the next; where it is words in a block they are
+  in a deeper wash of their own colour, so that a sentence in pieces (code, a link among its words)
   reads as one. A change's actions take the lines of the source it comes from, which pandoc's `sourcepos`
-  places, and stand in the doc under the block it is in, at the foot of the view while that place is
+  places, and stand in the doc as a small toolbar on the card's lower edge (Accept and its ↓ one button in two parts, the rest quiet), at the foot of the view while that place is
   further down (a tall block's, with text selected near its top; a selection drawn across blocks makes
   current what it ends in): **Accept** (**Unaccept** on an accepted one),
   its **↓**, **Revise** and **Copy source**, with `a`, Space and `r` as in the source; `n` and `p` step
