@@ -1364,7 +1364,9 @@ function redoLast() {
 }
 
 // Steps to the next or previous change; past the open file's last or first one, into the file
-// after or before it in the list, round the list's ends.
+// after or before it in the list, round the list's ends, at its first change or its last. A spec's files
+// shown rendered are one doc, the whole spec, whose changes are all stepped through in it: past its last
+// or first one is the file after or before those; with none, the doc's own first change, or its last.
 function step(direction) {
   return queued(() => stepNow(direction));
 }
@@ -1383,8 +1385,12 @@ async function stepNow(direction) {
     return;
   }
   const index = files.findIndex(file => file.key === state.key);
-  const neighbour = files[(index + (direction === 'next' ? 1 : files.length - 1)) % files.length];
-  await show(neighbour.key, direction === 'next' ? undefined : 'last');
+  const turn = direction === 'next' ? 1 : files.length - 1;
+  // The files that way from the open one, round the list, the open one last.
+  const round = files.map((file, steps) => files[(index + (steps + 1) * turn) % files.length]);
+  const spec = state.shown === renderedView && files[index]?.spec;
+  const neighbour = round.find(file => !spec || file.spec !== spec) || files[index];
+  await show(neighbour.key, direction === 'next' ? 'first' : 'last');
 }
 
 // The view that shows a line of the file's text on disk: the one open if it does, else Pending, or

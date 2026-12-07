@@ -237,6 +237,8 @@ async function drawRendered(key, place) {
     drawRenderedBar();
   } else if (place?.change || place === undefined && state.files.find(file => file.key === key)?.isSpec) {
     // A spec's change named, else the file's own first one n stops at: its other files' come before it, say.
+    // A place said in a word ('first', 'last': n and p come into the doc from another file, or go round it)
+    // is the doc's own.
     const lines = state.rendered.lines;
     const found = renderedView.changes.findIndex((change, index) => (place?.change ? change.key === place.change
       : lines?.[change.key] && !lines[change.key].elsewhere && renderedView.isStepped(index)));

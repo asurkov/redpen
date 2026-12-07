@@ -2635,6 +2635,8 @@ class RenderedSpec(unittest.TestCase):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n', 'site/page.html': '<p>Changed.</p>\n'})
         rv = reviewed(self.top)
         self.assertEqual((listed(rv)['spec/section/a.html']['isSpec'], listed(rv)['site/page.html']['isSpec']), (True, False))
+        # Which spec, for the page to step through its files as the one doc they show as: its index.html.
+        self.assertEqual((listed(rv)['spec/section/a.html']['spec'], listed(rv)['site/page.html']['spec']), (str(self.top / 'spec/index.html'), None))
         status, answer = self.asked(f'/api/{rv.session}/rendered/{listed(rv)["site/page.html"]["key"]}?left=base&right=disk')
         self.assertEqual((status, answer['error']), (400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.'))
 

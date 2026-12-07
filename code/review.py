@@ -849,8 +849,10 @@ class Review:
         for listed in files:
             listed['readingOrder'] = order[listed['key']]
             listed['isGenerated'] = listed['path'] in marked
-            # A file of a ReSpec spec, which shows rendered as the whole spec.
+            # A file of a ReSpec spec, which shows rendered as the whole spec (spec: its index.html, the same
+            # for all its files).
             listed['isSpec'] = bool(specs[listed['key']])
+            listed['spec'] = specs[listed['key']]
             # A PR's file: its place on the page of the PR's files, which the PR's address there goes before
             # (prFilesUrl) and a line may follow; and its diff's hunks, by which the page tells the base's
             # lines that read the same in the head, linked by the head's (the source's hunks()), and, with
