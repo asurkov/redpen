@@ -400,8 +400,11 @@ export class RenderedView {
 
   // Marks the doc's threads (marks, each {id, elements, shown, isCurrent, isAnswered}): the commented words
   // underlined, a comment's icon after them. The words are those selected when the comment was made
-  // (shown), where one of its elements still reads them; else all of its elements' text. A click on either
-  // is a click in the block, which shows the thread. A poll that found nothing new leaves them alone.
+  // (shown), where one of its elements still reads them. A thread with none, an older one or one whose
+  // words were since rewritten, has its icon alone, after its elements' text, which no line is drawn under:
+  // a paragraph underlined whole is hard to read. The thread stepped to is washed, its words or all of its
+  // elements' text. A click on either is a click in the block, which shows the thread. A poll that found
+  // nothing new leaves them alone.
   markThreads(marks) {
     const doc = this.frame.contentDocument;
     const win = this.frame.contentWindow;
@@ -418,7 +421,7 @@ export class RenderedView {
     // Without the browser's own highlights the blocks keep their dashes.
     const highlights = win.CSS?.highlights;
     doc.documentElement.classList.toggle('plainThreads', !highlights);
-    const ranges = { commented: [], commentedCurrent: [] };
+    const ranges = { commented: [], commentedCurrent: [], commentedWhole: [] };
     for (const mark of marks) {
       const found = mark.shown ? wordsRange(mark.elements, mark.shown) : null;
       const spans = found ? [found] : mark.elements.map(element => {
@@ -426,7 +429,11 @@ export class RenderedView {
         range.selectNodeContents(element);
         return range;
       });
-      ranges[mark.isCurrent ? 'commentedCurrent' : 'commented'].push(...spans);
+      if (found) {
+        ranges[mark.isCurrent ? 'commentedCurrent' : 'commented'].push(found);
+      } else if (mark.isCurrent) {
+        ranges.commentedWhole.push(...spans);
+      }
       const icon = doc.createElement('span');
       icon.className = `talk${mark.isAnswered ? ' answered' : ''}`;
       icon.title = 'A comment: a click shows it under the doc';
@@ -494,12 +501,13 @@ export class RenderedView {
     if (this.chip?.contains(event.target)) {
       return;
     }
-    // A comment's icon: its thread is the one to show (handlers.talked(id)), where its block is picked.
-    const talk = event.target.closest?.('.talk');
-    if (talk) {
-      this.handlers.talked?.(talk.dataset.thread);
-    }
+    // A comment's icon: its block is picked, then its thread is the one to show (handlers.talked(id)), which
+    // draws the icons anew: the one clicked is gone from the doc by then.
+    const talked = event.target.closest?.('.talk')?.dataset.thread;
     this.pickAt(this.selectionEnd() || event.target);
+    if (talked) {
+      this.handlers.talked?.(talked);
+    }
     const link = event.target.closest('a[href]');
     if (!link) {
       return;

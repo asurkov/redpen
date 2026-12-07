@@ -272,8 +272,9 @@ th.reviewed {
 }
 
 /* A thread in the doc (RenderedView.markThreads()), in the colour a commented line has in the source: its
-   words underlined, those selected when it was made or else its block's, and a comment's icon after them;
-   the thread stepped to, washed too. Its thread shows under the doc while its block is the current one. */
+   words underlined, those selected when it was made, and a comment's icon after them; one with no such
+   words, its icon alone after its block's text. The thread stepped to is washed too, its words or all of
+   its block. Its thread shows under the doc while its block is the current one. */
 ::highlight(commented) {
   text-decoration: underline 2px var(--amber);
 }
@@ -281,6 +282,10 @@ th.reviewed {
 ::highlight(commentedCurrent) {
   background-color: color-mix(in srgb, var(--amber) 18%, transparent);
   text-decoration: underline 2px var(--amber);
+}
+
+::highlight(commentedWhole) {
+  background-color: color-mix(in srgb, var(--amber) 14%, transparent);
 }
 
 .talk {
