@@ -415,8 +415,10 @@ function renderedNotes() {
 function fillChip(chip) {
   const change = renderedChange();
   const words = commentWords(state.agent, state.delivery);
-  const revise = (title, isOff) => {
-    const made = button(chip, words.verb, () => openRenderedBox());
+  // One button leads, filled: what the chip is there for. Accept, on a change to review; with nothing to
+  // accept, what is said of the text (isLead), or the way to where the change is accepted.
+  const revise = (title, isOff, isLead = false) => {
+    const made = button(chip, words.verb, () => openRenderedBox(), isLead ? 'main' : '');
     made.dataset.key = 'r';
     made.title = title;
     made.disabled = isOff;
@@ -443,7 +445,7 @@ function fillChip(chip) {
     if (!renderedView.selectedItems().length) {
       return false;
     }
-    revise(`${words.title('selection')} (r)`, !renderedTarget());
+    revise(`${words.title('selection')} (r)`, !renderedTarget(), true);
     copy();
     github();
     return true;
@@ -460,7 +462,7 @@ function fillChip(chip) {
     const name = shortened(other || { path: change.placed.elsewhere }, workRoot());
     if (other) {
       chip.append(span('said', `In ${name}`));
-      button(chip, 'Open', () => queued(() => show(other.key, { change: change.key }))).title = `Show ${name} rendered at this change, to accept or revise it there`;
+      button(chip, 'Open', () => queued(() => show(other.key, { change: change.key })), 'main').title = `Show ${name} rendered at this change, to accept or revise it there`;
     } else {
       chip.append(span('said', `In ${name}, which the review has unchanged: an edit of another file renders there`));
     }
@@ -468,7 +470,7 @@ function fillChip(chip) {
   }
   // A closed round's change is to read: commented on, copied, not accepted.
   if (state.isReadOnly) {
-    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed);
+    revise(`Ask ${state.agent} about this change, or say what to change (r)`, !change.placed, true);
     copy();
     return true;
   }
@@ -482,7 +484,7 @@ function fillChip(chip) {
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  const made = button(chip, selected ? `${label} selection` : label, () => actRendered());
+  const made = button(chip, selected ? `${label} selection` : label, () => actRendered(), isAccepted ? '' : 'main');
   made.dataset.key = 'a';
   made.title = selected ? `${label} the lines of the source the selected blocks come from, the rest of the change left to review (a)`
     : `${label} the lines of the source this change comes from (a)`;
