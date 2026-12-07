@@ -2,7 +2,7 @@
    there (.offerRow) and in a rendered doc (.chip, in the doc's own frame, which links this sheet and
    rendered.css, not page.css): actionPair(), commentButton() and githubButton() in editor.js make them.
    One look and one size in all three. Quiet, words on their ground with a wash under the pointer, but for
-   the one that leads, which is light too: tinted, not filled. */
+   the one that leads, which is light too: a grey ground under its words, no colour. */
 .changeBar button,
 .offerRow button,
 .chip button {
@@ -49,19 +49,19 @@
 }
 
 /* The one that leads (Accept on a change to review, Revise on text selected in a doc), the default: its
-   words in the accent on a tint of it, a shade heavier, not the page's filled main button, which a row of
-   them down a file would make loud. On the current change's bar, at a selection and in the doc's toolbar.
-   With the ↓ beside it, one button in two parts. */
+   words a shade heavier on a grey ground, not the page's filled main button nor a tint of the accent, which
+   beside the red of what a change removed read as one more mark of it. On the current change's bar, at a
+   selection and in the doc's toolbar. With the ↓ beside it, one button in two parts. */
 :is(.changeBar.current, .offerRow, .chip) button.main,
 :is(.changeBar.current, .offerRow, .chip) button.main + .goOn {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
   font-weight: 500;
 }
 
 :is(.changeBar.current, .offerRow, .chip) button.main:hover:not(:disabled),
 :is(.changeBar.current, .offerRow, .chip) button.main + .goOn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 
 :is(.changeBar.current, .offerRow, .chip) button.main:has(+ .goOn) {
