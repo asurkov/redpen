@@ -237,7 +237,7 @@ th.reviewed {
   /* Half over the card's edge, a little in from its side. */
   margin: 6px 0 18px -6px;
   padding: 3px;
-  border: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  border: 1px solid var(--edge);
   border-radius: 9px;
   background: var(--ground);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 3px 10px rgb(0 0 0 / 0.08);
@@ -262,66 +262,7 @@ th.reviewed {
   margin: 0;
 }
 
-/* What the page's sheet gives its buttons, which the doc's frame is without; the ↓ and the key's cap are
-   actions.css's, linked after this sheet, as a change's bar in the source has them. Quiet, but for the one
-   that leads: words on the toolbar's ground, a wash under the pointer. */
-div.chip button {
-  padding: 0 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  line-height: 22px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-div.chip button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-div.chip button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* The one that leads (fillChip() in views/rendered.js), as the page's main button; with the ↓ beside it,
-   one button in two parts. */
-div.chip button.main,
-div.chip button.main + .goOn {
-  background: var(--accent);
-  color: var(--ground);
-}
-
-div.chip button.main:hover:not(:disabled),
-div.chip button.main + .goOn:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.1);
-}
-
-div.chip button.main:has(+ .goOn) {
-  border-radius: 6px 0 0 6px;
-}
-
-div.chip button.main + .goOn {
-  margin-left: -1px;
-  padding: 0 7px;
-  border-radius: 0 6px 6px 0;
-}
-
-/* A key's cap here: the letter alone, faint; on the filled button, in its own ink. */
-div.chip button[data-key]::after {
-  padding: 0;
-  border: 0;
-  opacity: 0.75;
-}
-
-div.chip button.main[data-key]::after,
-div.chip button.main + .goOn[data-key]::after {
-  color: var(--ground);
-}
+/* Its buttons are actions.css's, linked after this sheet, as a change's bar in the source has them. */
 
 /* Not .note, a ReSpec spec's own, boxed. */
 .chip .said {
@@ -364,11 +305,24 @@ th.outlined {
    round all of it (RenderedView.placeFrame()), a hairline and a soft shadow on the page's own ground, so
    its text reads as text does anywhere and the accent is the Accept button's alone. It lies over the doc,
    takes no click, and glides from one change to the next. */
+.card,
+.chip {
+  /* A hint of an edge: the shadow lifts them. In the dark, where a shadow hardly shows, a little more. */
+  --edge: color-mix(in srgb, var(--dim) 16%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .card,
+  .chip {
+    --edge: color-mix(in srgb, var(--dim) 32%, transparent);
+  }
+}
+
 .card {
   position: absolute;
   z-index: 1;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--dim) 30%, transparent);
+  border: 1px solid var(--edge);
   border-radius: 10px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 22px rgb(0 0 0 / 0.09);
   pointer-events: none;

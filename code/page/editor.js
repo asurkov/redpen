@@ -633,7 +633,8 @@ export class DiffView {
     for (const [action, label, key] of this.changeActions) {
       const act = isGoingOn => this.handlers.act(action, spansActed, isGoingOn);
       if (key) {
-        actionPair(parent, label, key, act, { isKeyShown });
+        // Accept leads, as it does in a rendered doc: filled on the current change's bar and at a selection.
+        actionPair(parent, label, key, act, { isKeyShown, kind: action === 'accept' ? 'main' : '' });
       } else {
         button(parent, label, () => act(false));
       }

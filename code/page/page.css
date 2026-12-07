@@ -735,7 +735,7 @@ body.listHidden #splitter {
 .changeBar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   z-index: 10;
   font: 12px/1.4 system-ui, -apple-system, sans-serif;
   user-select: none;
@@ -752,11 +752,11 @@ body.listHidden #splitter {
   font-size: 11px;
 }
 
-/* The current change, the one the keys act on: its bar, in the tone of what is chosen elsewhere (the
-   open file's row, the view's tab), the keys after the buttons' words, and an edge along its lines in
-   the accent. */
+/* The current change, the one the keys act on: its bar, in a faint tone of what is chosen elsewhere (the
+   open file's row, the view's tab), its Accept filled, the keys after the buttons' words, and an edge
+   along its lines in the accent. */
 .changeBar.current {
-  background: var(--chosen);
+  background: color-mix(in srgb, var(--chosen) 45%, transparent);
 }
 
 /* With the focus outside the page, in the chat say, the keys do nothing: the bar says so instead. */
@@ -977,32 +977,19 @@ body.unfocused .changeBar.current::after {
   font: 1rem/1.5 system-ui, -apple-system, sans-serif;
 }
 
-/* What the selection offers: one strip of choices with lines between them. */
+/* What the selection offers: a small toolbar, as a rendered doc has at its selection; its buttons are
+   actions.css's. */
 .offerRow {
   display: flex;
+  align-items: center;
+  gap: 2px;
   width: max-content;
+  padding: 3px;
   user-select: none;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--dim) 16%, transparent);
+  border-radius: 9px;
   background: var(--ground);
-  box-shadow: 0 1px 6px #0003;
-}
-
-.offerRow button {
-  border: 0;
-  border-radius: 0;
-  background: none;
-  padding: 1px 10px;
-  font-size: 12px;
-}
-
-.offerRow button + button {
-  border-left: 1px solid var(--line);
-}
-
-.offerRow button.goOn {
-  padding: 1px 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 3px 10px rgb(0 0 0 / 0.12);
 }
 
 .commentBox {

@@ -271,7 +271,8 @@ export class RenderedView {
     const below = Math.min(...others.filter(rect => rect.top >= last - 1).map(rect => rect.top - last), 100);
     const top = first - Math.max(3, Math.min(10, 3 + over));
     const isUnder = this.chip && !this.chip.classList.contains('floating');
-    const under = isUnder ? parseFloat(win.getComputedStyle(this.chip).marginTop) + this.chip.offsetHeight / 2 : Math.max(3, Math.min(10, 3 + below));
+    // Through the middle of the toolbar's first row, where it has wrapped to more.
+    const under = isUnder ? parseFloat(win.getComputedStyle(this.chip).marginTop) + Math.min(this.chip.offsetHeight, 30) / 2 : Math.max(3, Math.min(10, 3 + below));
     const bottom = last + under;
     Object.assign(this.card.style, {
       left: `${left + win.scrollX}px`,
