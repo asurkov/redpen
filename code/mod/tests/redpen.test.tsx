@@ -839,6 +839,26 @@ test('the row says what is new, closes with ×, and comes back when the session 
   expect(await row()).toBe('2 files changed')
 })
 
+test("the row's buttons stand at the band's trailing end whatever the title's length", async ($, on) => {
+  session(on, [{ path: file, numstat: '2\t1' }])
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const band = await $.ui.mount({ ...bandSite, surface })
+    // The row is as wide as the band, and what it says takes the room the buttons leave: cut at its end
+    // where it is long, never pushing them out or leaving them behind it where it is short.
+    const row = await band.find({ type: 'Box' })
+    expect(row?.props).toMatchObject({ flexDirection: 'row', width: '100%' })
+    expect((await band.find({ key: 'what' }))?.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
+    expect((await band.find({ key: 'title' }))?.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
+    expect(((await band.find({ key: 'title' }))?.children[0] as { props: { wrap?: string } }).props.wrap).toBe('truncate-end')
+    // The buttons are the row's own children, after what it says; Review leads.
+    const kids = (row?.children as { props: { key?: string } }[]).map(child => child.props.key)
+    expect(kids).toEqual(['what', 'redpen', 'acceptAll', 'close'])
+    expect((await band.find({ key: 'redpen' }))?.props.variant).toBe('primary')
+    await band.unmount()
+  }
+})
+
 test('Accept all in the row has review.py accept everything pending', async ($, on) => {
   const { ran } = session(on, [{ path: file, numstat: '2\t1' }])
   await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })

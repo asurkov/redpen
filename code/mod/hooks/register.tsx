@@ -708,8 +708,11 @@ export const register: Register = on => {
 
   // One row above the prompt while the session's work has changes, always one line: redpen, what is new
   // since you last looked (or the count of the files changed), the way to the review, which leaves the side
-  // of the window to the page, and ×. Only the title gives way, cut at its end; Review and × stay put.
-  // Closed, it stays away until the session edits a file of the work again. A phone has no page to open.
+  // of the window to the page, and ×. What it says takes the room the band has left (the row is as wide as
+  // the band), so the buttons stand at the band's trailing end whatever the title's length: a short title
+  // leaves them there, a long one is cut at its end before them. Review leads, as the surface marks its
+  // main button. Closed, it stays away until the session edits a file of the work again. A phone has no
+  // page to open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'mobile' || e.props.hasSurvey) return next(e)
     const { changed } = sortedFiles(await read($, files), (await places($)).home)
@@ -721,12 +724,14 @@ export const register: Register = on => {
       const opened = (surface: string) => showRedpen($, surface, undefined, [], { ...shown, isOwn: false })
         .catch(error => trace($, `the page did not open: ${error}`))
       return (
-        <Box flexDirection="row" gap={1} alignItems="center">
-          <Text dimColor>redpen ·</Text>
-          <Box key="title" flexShrink={1} minWidth={0}>
-            <Text wrap="truncate-end">{shown.title || 'git review'}</Text>
+        <Box flexDirection="row" gap={1} alignItems="center" width="100%">
+          <Box key="what" flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text dimColor>redpen ·</Text>
+            <Box key="title" flexShrink={1} minWidth={0}>
+              <Text wrap="truncate-end">{shown.title || 'git review'}</Text>
+            </Box>
           </Box>
-          <Button key="redpen" label="Review" onPress={press => void opened(press.surface)} />
+          <Button key="redpen" label="Review" variant="primary" onPress={press => void opened(press.surface)} />
           <Button key="close" label="×" plain role="dismiss" onPress={() => void update($, isMadeClosed, () => true)} />
         </Box>
       )
@@ -738,13 +743,15 @@ export const register: Register = on => {
     const { title, rest } = newest(fresh, changed, now, await read($, overview))
     const { Box, Text, Button } = $.ui.resolve(e)
     return (
-      <Box flexDirection="row" gap={1} alignItems="center">
-        <Text dimColor>redpen ·</Text>
-        <Box key="title" flexShrink={1} minWidth={0}>
-          <Text wrap="truncate-end">{title}</Text>
+      <Box flexDirection="row" gap={1} alignItems="center" width="100%">
+        <Box key="what" flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
+          <Text dimColor>redpen ·</Text>
+          <Box key="title" flexShrink={1} minWidth={0}>
+            <Text wrap="truncate-end">{title}</Text>
+          </Box>
+          {rest > 0 && <Box key="more"><Text dimColor>{`+${rest}`}</Text></Box>}
         </Box>
-        {rest > 0 && <Box key="more"><Text dimColor>{`+${rest}`}</Text></Box>}
-        <Button key="redpen" label="Review" onPress={press => void look($, false).then(() => openRedpen($, press.surface))} />
+        <Button key="redpen" label="Review" variant="primary" onPress={press => void look($, false).then(() => openRedpen($, press.surface))} />
         {/* Accept all accepts in the session's own review: not offered while Review leads to a git review it made. */}
         {!(await read($, made)) && <Button key="acceptAll" label="Accept all" dimColor onPress={() => void acceptAll($)} />}
         <Button key="close" label="×" plain role="dismiss" onPress={() => void look($, true)} />
