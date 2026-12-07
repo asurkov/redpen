@@ -12,6 +12,8 @@ export class RenderedView {
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
+    // The element of the frame's page that holds the doc, once the page is loaded.
+    this.main = null;
     // Each change: its key and its marks (the elements of one data-g, as base/rendered_diff.py groups them), in the
     // doc's order.
     this.changes = [];
@@ -33,6 +35,44 @@ export class RenderedView {
     const was = place === 'kept'
       ? { top: this.frame.contentWindow?.scrollY || 0, key: this.changes[this.current]?.key, index: this.current }
       : null;
+    // The frame loads its page once, with the first doc: a later one takes that doc's place in it, which
+    // stays in view till then. A frame loaded anew for each would stand blank between the two.
+    if (this.main && this.frame.contentDocument?.contains(this.main)) {
+      const next = this.main.cloneNode(false);
+      next.innerHTML = html;
+      // Its pictures are waited for, as a page loading waits: the blocks under one stand where they will.
+      await Promise.all([...next.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
+      this.main.replaceWith(next);
+      this.main = next;
+      this.frame.contentWindow.scrollTo(0, 0);
+    } else {
+      await this.load(html);
+    }
+    const doc = this.frame.contentDocument;
+    const groups = new Map();
+    for (const mark of doc.querySelectorAll('[data-g]')) {
+      groups.set(mark.dataset.g, [...(groups.get(mark.dataset.g) || []), mark]);
+    }
+    this.changes = [...groups.values()].map(marks => ({ key: marks[0].dataset.k, marks }));
+    this.current = -1;
+    this.threadedBlocks = [];
+    this.block = null;
+    this.stillBlocks = null;
+    this.chip = null;
+    if (was) {
+      this.frame.contentWindow.scrollTo(0, was.top);
+      const kept = this.changes.findIndex(change => change.key === was.key);
+      this.pick(kept >= 0 ? kept : was.index < this.changes.length ? was.index : -1);
+    } else {
+      // At the first change n stops at, or the last: one accepted is passed while others wait.
+      const stepped = this.changes.map((change, index) => index).filter(index => this.isStepped(index));
+      this.goTo((place === 'last' ? stepped.at(-1) : stepped[0]) ?? -1);
+    }
+  }
+
+  // Loads the frame's page, a doc's HTML in it, and has the page hear the doc's keys, clicks and
+  // selection.
+  async load(html) {
     // Its links resolve against the page's address, as page.html's do.
     await new Promise(resolve => {
       this.frame.addEventListener('load', resolve, { once: true });
@@ -41,6 +81,7 @@ export class RenderedView {
         + `</head><body><main>${html}</main></body></html>`;
     });
     const doc = this.frame.contentDocument;
+    this.main = doc.querySelector('main');
     doc.addEventListener('keydown', this.handlers.takeKey, true);
     doc.addEventListener('click', event => this.follow(event));
     // What the buttons take follows the text selected: said once the selection rests. A block shown
@@ -61,25 +102,6 @@ export class RenderedView {
         this.pickAt(this.selectionEnd());
       }
     });
-    const groups = new Map();
-    for (const mark of doc.querySelectorAll('[data-g]')) {
-      groups.set(mark.dataset.g, [...(groups.get(mark.dataset.g) || []), mark]);
-    }
-    this.changes = [...groups.values()].map(marks => ({ key: marks[0].dataset.k, marks }));
-    this.current = -1;
-    this.threadedBlocks = [];
-    this.block = null;
-    this.stillBlocks = null;
-    this.chip = null;
-    if (was) {
-      this.frame.contentWindow.scrollTo(0, was.top);
-      const kept = this.changes.findIndex(change => change.key === was.key);
-      this.pick(kept >= 0 ? kept : was.index < this.changes.length ? was.index : -1);
-    } else {
-      // At the first change n stops at, or the last: one accepted is passed while others wait.
-      const stepped = this.changes.map((change, index) => index).filter(index => this.isStepped(index));
-      this.goTo((place === 'last' ? stepped.at(-1) : stepped[0]) ?? -1);
-    }
   }
 
   isStepped(index) {
