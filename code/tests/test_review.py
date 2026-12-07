@@ -2271,6 +2271,19 @@ class Rendered(unittest.TestCase):
         rv.apply(key, 'accept', after['unrendered'], scratch.expected(rv, key, 'accept'))
         self.assertIsNone(listed(rv)['docs/a.md']['pending'])
 
+    def test_a_sentence_edited_alike_in_two_places_is_two_changes_each_on_its_own_lines(self):
+        # A change's key is its words' with those around them: the same edit of the same sentence elsewhere
+        # in the doc reads the same, and is another change all the same.
+        old = '# One\n\nPerform a fetch with the request and the body given.\n\nBetween the two.\n\n# Two\n\nPerform a fetch with the request and the body given.\n'
+        new = old.replace('the body', 'the response body')
+        diff = review.rendered(str(self.top / 'docs/a.md'), old, new)
+        self.assertEqual((diff['changes'], len(set(re.findall(r'data-k="(\w+)"', diff['html'])))), (2, 2))
+        self.assertEqual(sorted((placed['left'], placed['right'], len(placed['spans'])) for placed in diff['lines'].values()),
+                         [([3, 3], [3, 3], 1), ([9, 9], [9, 9], 1)])
+        # So are a block added alike in two places, each under a key of its own.
+        added = review.rendered(str(self.top / 'docs/a.md'), '# One\n\nA.\n\n# Two\n\nB.\n', '# One\n\nA.\n\nSame words.\n\n# Two\n\nB.\n\nSame words.\n')
+        self.assertEqual(sorted(placed['right'] for placed in added['lines'].values()), [[5, 5], [11, 11]])
+
     def test_a_paragraph_split_or_two_joined_is_accepted_from_each_of_its_rendered_changes(self):
         # A blank line put between two lines of a paragraph splits it; one taken away joins two. Its rendered
         # changes, words gone from one paragraph and a paragraph added (or the other way round), stand on

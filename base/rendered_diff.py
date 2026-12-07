@@ -355,6 +355,18 @@ def block_diff(old, new, gid):
     para = lambda h, body: body if re.match(r'<(?!(?:%s)\b)\w' % '|'.join(INLINE), h) else f'<p>{body}</p>'
     items, pieces, n = [], [], 0
     run, sides = [], []
+    # A change's key is made of its words and those around it, so the same edit of the same sentence in
+    # another block has the same: each after the first is told apart by its place among them (own()), for a
+    # change is accepted, and commented on, on its own lines.
+    seen = {}
+
+    def own(keys):
+        """The keys of one block's changes, each as it is known in this doc: {key: its own}."""
+        owned = {}
+        for key in dict.fromkeys(keys):
+            seen[key] = seen.get(key, 0) + 1
+            owned[key] = key if seen[key] == 1 else f'{key}_{seen[key]}'
+        return owned
 
     def flush():
         nonlocal n
@@ -368,8 +380,9 @@ def block_diff(old, new, gid):
                 sides[:] = ([(s[0], '', s[2], '') for r, s in both if r[2]] +
                             [('', s[1], '', s[3]) for r, s in both if r[3]])
             out, key = whole_blocks(run, f'{gid}-b{len(items)}')
-            items.extend(out)
-            pieces.extend((lo, lw, [(key, o, w)]) for lo, lw, o, w in sides)
+            mine = own([key])[key]
+            items.extend((lst, h.replace(f'data-k="{key}"', f'data-k="{mine}"', 1)) for lst, h in out)
+            pieces.extend((lo, lw, [(mine, o, w)]) for lo, lw, o, w in sides)
             n += 1
             run.clear()
             sides.clear()
@@ -386,8 +399,10 @@ def block_diff(old, new, gid):
             if o and w and similarity(o[1], w[1]) >= REWRITE:
                 flush()
                 body, k, parts = diff(o[1], w[1], f'{gid}-b{len(items)}')
+                owned = own(key for key, _, _ in parts if key)
+                body = re.sub(r'data-k="(\w+)"', lambda m: f'data-k="{owned.get(m.group(1), m.group(1))}"', body)
                 items.append((lst, para(w[1], body)))
-                pieces.append((o[0], w[0], parts))
+                pieces.append((o[0], w[0], [(owned.get(key), x, y) for key, x, y in parts]))
                 n += k
             else:
                 # A new section starts a new change.
