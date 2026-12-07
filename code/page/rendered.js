@@ -43,10 +43,17 @@ export class RenderedView {
     const doc = this.frame.contentDocument;
     doc.addEventListener('keydown', this.handlers.takeKey, true);
     doc.addEventListener('click', event => this.follow(event));
-    // What the buttons take follows the text selected: said once the selection rests.
+    // What the buttons take follows the text selected: said once the selection rests. A block shown
+    // unchanged that was current for the text selected in it is so no more once nothing is.
     doc.addEventListener('selectionchange', () => {
       clearTimeout(this.selectionTimer);
-      this.selectionTimer = setTimeout(() => this.handlers.selected?.(), 200);
+      this.selectionTimer = setTimeout(() => {
+        if (this.block && !this.selection() && !this.threadedBlocks.includes(this.block)) {
+          this.pick(-1);
+        } else {
+          this.handlers.selected?.();
+        }
+      }, 200);
     });
     // A selection drawn from one block into another ends in no click on either: picked where it ends.
     doc.addEventListener('mouseup', event => {
@@ -161,8 +168,9 @@ export class RenderedView {
     this.frame.contentWindow.scrollBy(0, anchor.getBoundingClientRect().top - top);
   }
 
-  // Makes a block shown unchanged the current one, for its threads and to revise it, and brings it into
-  // view unless it is in view already; one clicked (isClicked) is where the reader looks, and stays.
+  // Makes a block shown unchanged the current one, for its threads and for the text selected in it, and
+  // brings it into view unless it is in view already; one clicked (isClicked) is where the reader looks,
+  // and stays.
   pickBlock(block, isClicked = false) {
     this.pick(-1);
     this.block = block;
@@ -209,17 +217,25 @@ export class RenderedView {
     });
   }
 
+  // What is selected in the doc, where it has words or a picture: blank space alone, which a double click
+  // beside the text selects and nothing shows, is none.
+  selection() {
+    const selection = this.frame.contentWindow?.getSelection();
+    const isSome = selection && !selection.isCollapsed
+      && (selection.toString().trim() || selection.getRangeAt(0).cloneContents().querySelector('img, svg'));
+    return isSome ? selection : null;
+  }
+
   // Which of those blocks the text selected is in, by their places among them; none with nothing selected.
   selectedBlocks() {
-    const selection = this.frame.contentWindow?.getSelection();
-    return selection && !selection.isCollapsed
-      ? this.shownBlocks().flatMap((block, at) => (selection.containsNode(block, true) ? [at] : [])) : [];
+    const selection = this.selection();
+    return selection ? this.shownBlocks().flatMap((block, at) => (selection.containsNode(block, true) ? [at] : [])) : [];
   }
 
   // The doc's blocks the text selected in it is in, in order; none with nothing selected.
   selectedItems() {
-    const selection = this.frame.contentWindow?.getSelection();
-    return selection && !selection.isCollapsed ? this.items().filter(item => selection.containsNode(item, true)) : [];
+    const selection = this.selection();
+    return selection ? this.items().filter(item => selection.containsNode(item, true)) : [];
   }
 
   // Marks the blocks shown unchanged that have a thread.
@@ -248,13 +264,14 @@ export class RenderedView {
 
   // The element the text selected in the doc ends in, where the reader let go; none with nothing selected.
   selectionEnd() {
-    const selection = this.frame.contentWindow?.getSelection();
-    const node = selection && !selection.isCollapsed ? selection.focusNode : null;
+    const node = this.selection()?.focusNode;
     return node && (node.nodeType === 1 ? node : node.parentElement);
   }
 
   // Makes current what is at an element of the doc: the change it is in, or else the first one of its
-  // block; with none there, the block, shown unchanged.
+  // block; with none there, the block, shown unchanged, where text is selected or it has a thread. A
+  // block that is neither is text to read: nothing becomes current there, and the block that was is so
+  // no more, a change that was stays.
   pickAt(element) {
     const item = this.items().find(candidate => candidate.contains(element));
     const mark = element.closest('[data-g]') || item?.querySelector('[data-g]');
@@ -263,13 +280,18 @@ export class RenderedView {
       if (index !== this.current) {
         this.pick(index);
       }
-    } else if (item && item !== this.block) {
-      this.pickBlock(item, true);
+    } else if (item && (this.selectionEnd() || this.threadedBlocks.includes(item))) {
+      if (item !== this.block) {
+        this.pickBlock(item, true);
+      }
+    } else if (this.block) {
+      this.pick(-1);
     }
   }
 
   // A click on a change picks it, and so does one elsewhere in a block it changes; one on a block shown
-  // unchanged picks that; with text selected, what the selection ends in. A link in the doc to a place in it scrolls there; one to the web opens apart from
+  // unchanged picks it for its thread, if it has one; with text selected, what the selection ends in is
+  // picked. A link in the doc to a place in it scrolls there; one to the web opens apart from
   // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
     if (this.chip?.contains(event.target)) {

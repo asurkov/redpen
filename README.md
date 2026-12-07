@@ -263,11 +263,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   is the current one, and in the source at its lines; a change with a thread is outlined in dashes (words in a
   block: a dashed line under them, a sentence in pieces reading as one). A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, outlined too,
-  found in the doc by its words (the nth of the unchanged blocks that read alike). A click on a block
-  shown unchanged makes it the current one, its threads under the
-  doc, and **Revise** (`r`) under it starts a thread on the lines of the source it comes from; with text
-  selected, `r` starts one on the lines of the blocks the selection is in, a changed block's being its
-  change's new lines; **Copy source** copies those lines. A click elsewhere in a changed block picks its change. `t` and `Shift+t` step
+  found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
+  unchanged is text to read: a click on it brings no buttons, and leaves the current change as it is;
+  on one with a thread, the click makes it the current one, its threads under the doc. Text selected
+  there brings the buttons, under the block the selection ends in: **Revise** (`r`) starts a thread on
+  the lines of the source the blocks the selection is in come from, a changed block's being its
+  change's new lines, and **Copy source** copies those lines; a click elsewhere takes them away. In a
+  PR's review, whose comments are drafts for GitHub, the button and its box say **Comment**. The
+  buttons stand on a ground of their own, in the tone of the current change's bar in the source. A
+  click elsewhere in a changed block picks its change. `t` and `Shift+t` step
   through the threads there, on changes and blocks alike. What is pending in the source and no change
   of the doc takes (a paragraph wrapped anew, a list renumbered, a comment, a link's
   target; an accepted change the file no longer has) is "N source changes to accept that the doc does
@@ -280,8 +284,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   first rendered change in its lines, and while the drawer is open the doc's blocks those changes are
   in have a bar in the margin (a table's row, by its first cell); a block whose lines read the same
   rendered says so ("v shows them in the source"). The choice holds for every Markdown file, the
-  browser keeping it, until `v` again. In Before and After a
-  click on a block and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
+  browser keeping it, until `v` again. In Before and After text
+  selected and **Revise** start a thread on the lines of the text shown. Going to a line of it (a link into the page, the change an
   answer links to) goes to the change or the block shown unchanged that holds the line, or, for a blank
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
 - **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to

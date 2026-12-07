@@ -2460,7 +2460,8 @@ function threadBox(thread, writing, on) {
     });
     foot.append(goesWords(state.agent, state.delivery), span('spring', ''));
     button(foot, 'Cancel', cancel, 'quiet');
-    button(foot, thread ? 'Add reply' : 'Revise', send, 'main');
+    // A PR review's is a comment for GitHub, which revises nothing here.
+    button(foot, thread ? 'Add reply' : state.delivery === 'github' ? 'Comment' : 'Revise', send, 'main');
     // Focused as it opens, and again when drawn anew while it has the keys.
     if (writing.isOpening || document.activeElement === writing.input) {
       writing.isOpening = false;

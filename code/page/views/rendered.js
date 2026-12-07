@@ -329,7 +329,8 @@ function drawRenderedBar() {
   const { changes, current } = renderedView;
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, current, block, changes.length, state.agent, selectedLines()]);
+  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, current, block, changes.length, state.agent, state.delivery, selectedLines(),
+    renderedView.selectedItems().length > 0]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
     renderedView.settle();
@@ -406,11 +407,14 @@ function renderedNotes() {
 }
 
 // Puts the current change's buttons, or the current block's, into the chip under its block; says whether
-// there are any. In an end, and on a block shown unchanged, there is the text to revise and to copy.
+// there are any. A block shown unchanged has them for the text selected in it alone, to revise and to copy:
+// a click on such a block is a reader's, and brings none. In a PR's review, whose comments are drafts for
+// GitHub, Revise is Comment.
 function fillChip(chip) {
   const change = renderedChange();
+  const isForGitHub = state.delivery === 'github';
   const revise = (title, isOff) => {
-    const made = button(chip, 'Revise', () => openRenderedBox());
+    const made = button(chip, isForGitHub ? 'Comment' : 'Revise', () => openRenderedBox());
     made.dataset.key = 'r';
     made.title = title;
     made.disabled = isOff;
@@ -419,7 +423,11 @@ function fillChip(chip) {
     button(chip, 'Copy source', copySource).title = 'Copy the lines of the source this comes from, or of the text selected';
   };
   if (renderedView.block) {
-    revise(`Revise this text with ${state.agent}: what to change in it, or what to ask (r)`, !blockLines(renderedView.block));
+    if (!renderedView.selectedItems().length) {
+      return false;
+    }
+    revise(isForGitHub ? 'Comment on the text selected, in the PR: a draft until you push it (r)'
+      : `Revise the text selected with ${state.agent}: what to change in it, or what to ask (r)`, !renderedTarget());
     copy();
     return true;
   }
@@ -465,7 +473,8 @@ function fillChip(chip) {
   goingOn.dataset.key = 'Space';
   goingOn.title = `${label}, then on to the next change (Space)`;
   made.disabled = goingOn.disabled = !spans.length;
-  revise(`Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`, !change.placed);
+  revise(isForGitHub ? 'Comment on this change in the PR: a draft until you push it (r)'
+    : `Revise this change with ${state.agent}: what to change, or what to ask before you accept (r)`, !change.placed);
   copy();
   if (earlier) {
     button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
@@ -595,7 +604,7 @@ function actRendered(isGoingOn = false) {
 async function copySource() {
   const target = renderedTarget();
   if (!target) {
-    return toast('Click a block or a change, or select text, to copy its source.');
+    return toast('Select text, or click a change, to copy its source.');
   }
   const count = target.end - target.start + 1;
   toast(await copied(target.quote) ? `Copied ${count} line${count === 1 ? '' : 's'} of the source` : 'Copying failed: the page could not reach the clipboard');
@@ -789,7 +798,7 @@ function restoreReading(places) {
 // Opens the box under the rendered doc to revise what renderedTarget() names, or target (the whole file).
 function openRenderedBox(target = renderedTarget()) {
   if (!target) {
-    return toast('Click a block or a change, or select text, then press r; or press v to revise the source.');
+    return toast('Select text, or click a change, then press r; or press v for the source.');
   }
   state.renderedReply = { target, text: '', isOpening: true };
   drawRenderedThreads(true);
@@ -824,7 +833,8 @@ function drawRenderedThreads(isForced = false) {
   if (writing?.target) {
     boxes.push(threadBox(null, writing, {
       // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.
-      placeholder: writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
+      placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
+        : writing.target.isFile ? `What to change in the whole file, or what to ask ${state.agent}`
         : renderedChange() ? 'What to change, or what to ask before you accept' : `What to change in this text, or what to ask ${state.agent}`,
       send: text => commentRendered({ ...writing.target, text }),
       cancel,

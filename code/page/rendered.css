@@ -233,10 +233,14 @@ th.reviewed {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 12px;
-  /* Its ground, and a rim of it, over the text it stands on there. */
-  background: var(--ground);
-  box-shadow: 0 0 0 6px var(--ground);
+  width: fit-content;
+  margin: 8px 0 12px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  /* Its ground, in the tone of what is chosen, as the current change's bar in the source: its buttons stand
+     out on it, and it covers the text it stands on at the foot of the view. Clear of the edge of the block
+     over it. */
+  background: var(--chosen);
   list-style: none;
   font: 12px/1.4 system-ui, -apple-system, sans-serif;
   user-select: none;
