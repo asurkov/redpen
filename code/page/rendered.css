@@ -332,13 +332,26 @@ th.outlined {
   box-shadow: inset 3px 0 var(--changed);
 }
 
-/* The change n and p stepped to, or a click picked: a block edged whole; words added or removed in a block,
+/* The change n and p stepped to, or a click picked, and a block shown unchanged made current: a light bar
+   in the margin, where an accepted change's bar stands (in its place while it is current), and a faint
+   wash of the accent over the block, which the buttons under it share; words added or removed in a block,
    in the accent's wash over a line of it, so that a sentence in pieces (code, a link among its words)
    reads as one, not each piece in a box. */
 .current {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  box-shadow: -10px 0 0 var(--ground), -12px 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+li.current,
+td.current,
+th.current {
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* A block added, removed or rewritten has its own bar in the margin: the accent's while it is current. */
+.blk.current {
+  box-shadow: none;
+  border-left-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 ins.current,
