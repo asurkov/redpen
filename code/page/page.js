@@ -1937,11 +1937,14 @@ function drawList() {
       const labels = { accept: 'Accept', unaccept: 'Unaccept' };
       const tools = head.appendChild(span('folderActions', ''));
       if (!thread && !writing) {
-        iconed(button(tools, 'Revise', event => {
+        // A PR review's is a comment for GitHub.
+        const isForGitHub = state.delivery === 'github';
+        iconed(button(tools, isForGitHub ? 'Comment' : 'Revise', event => {
           event.preventDefault();
           event.stopPropagation();
           openFolderBox(folder.path);
-        }, 'quiet'), 'comment').title = `Revise this folder with ${state.agent}`;
+        }, 'quiet'), 'comment').title = isForGitHub ? 'Comment on this folder in the PR: a draft until you push it'
+          : `Revise this folder with ${state.agent}`;
       }
       if (acted.length && fileActionsOf(views[state.view]).length) {
         for (const [action] of fileActionsOf(views[state.view])) {
@@ -1964,7 +1967,8 @@ function drawList() {
     }
     if (isChanged && (thread || writing)) {
       const box = fold.appendChild(threadBox(thread, writing, {
-        placeholder: `What to change in this folder, or what to ask ${state.agent}`,
+        placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
+          : `What to change in this folder, or what to ask ${state.agent}`,
         send: text => commentFolder(folder.path, text, thread?.id),
         cancel: () => {
           state.folderReply = null;
@@ -2481,7 +2485,10 @@ function renderOverview() {
       button(head, 'Accept', () => acceptItem(index, item), 'quiet').title = 'Accept what is pending in these blocks, as one History line';
     }
     if (!state.threads.some(thread => thread.item === item.title) && state.itemReply?.title !== item.title) {
-      button(head, 'Revise', () => openItemBox(item), 'quiet').title = `Revise this item with ${state.agent}`;
+      // A PR review's is a comment for GitHub.
+      const isForGitHub = state.delivery === 'github';
+      button(head, isForGitHub ? 'Comment' : 'Revise', () => openItemBox(item), 'quiet').title = isForGitHub
+        ? 'Comment on this item in the PR: a draft until you push it' : `Revise this item with ${state.agent}`;
     }
     if (item.text) {
       section.append(Object.assign(document.createElement('p'), { textContent: item.text }));
@@ -2769,7 +2776,8 @@ function itemThread(item, index) {
     return [];
   }
   return [threadBox(thread, writing, {
-    placeholder: `What to change in this item, or what to ask ${state.agent}`,
+    placeholder: state.delivery === 'github' ? 'Your comment on the PR, a draft until you push it'
+      : `What to change in this item, or what to ask ${state.agent}`,
     send: text => commentItem(index, item, text, thread?.id),
     cancel: () => {
       state.itemReply = null;
