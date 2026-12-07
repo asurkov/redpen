@@ -9,7 +9,7 @@
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change}).
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton } from '../editor.js';
-import { copyOf } from '../places.js';
+import { linesTarget } from '../places.js';
 import { byId, copied, span } from '../ui.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
@@ -739,14 +739,14 @@ function focusThread(thread) {
 // unchanged, else the current change (the lines it comes from in the file as it is now, or for removed
 // blocks alone, in the file before, at the line they followed).
 function renderedTarget() {
-  const quote = (name, [start, end]) => (state.opened.texts[name].text || '').split('\n').slice(start - 1, end).join('\n');
-  // Which copy of its quote it is on (copyOf() in editor.js), as a comment made in the source says.
-  const copy = (name, lines) => {
+  // Lines of one of the file's texts, quoted whole, as a comment made in the source says them
+  // (linesTarget() in places.js).
+  const on = (name, [start, end]) => {
     const text = (state.opened.texts[name].text || '').split('\n');
-    return copyOf(quote(name, lines), lines[0], lines[1], line => text[line - 1] ?? '', text.length);
+    return linesTarget(name, start, end, text.slice(start - 1, end).join('\n'), line => text[line - 1] ?? '', text.length);
   };
   const shown = shownSide();
-  const onShown = lines => lines && { side: shown, start: lines[0], end: lines[1], quote: quote(shown, lines), ...copy(shown, lines) };
+  const onShown = lines => lines && on(shown, lines);
   // The selected blocks' own lines, where the server placed each; else those of the changes and blocks
   // they are in.
   const lines = selectedLines();
@@ -768,8 +768,7 @@ function renderedTarget() {
     return null;
   }
   const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
-  return { side: 'orig', start: placed.left[0], end: placed.left[1], quote: quote('orig', placed.left),
-    ...copy('orig', placed.left), anchor, anchorSide: 'disk' };
+  return { ...on('orig', placed.left), anchor, anchorSide: 'disk' };
 }
 
 // A block of the doc's lines in the text shown: of one shown unchanged, as the server placed it

@@ -1,6 +1,6 @@
 // The diff editor: one file's two texts inline, a bar of buttons under each change, the comment
 // button and box, and under a commented line its thread: the comments and Claude's answers.
-import { copyOf, placed } from './places.js';
+import { linesTarget, placed } from './places.js';
 
 const languageByEnding = {
   cc: 'cpp',
@@ -720,11 +720,7 @@ export class DiffView {
         // Removed lines are counted in the text they were removed from.
         const model = target.isRemoved ? this.editor.getOriginalEditor().getModel() : this.shown.getModel();
         this.handlers.comment({
-          side: target.side,
-          start: target.start,
-          end: target.end,
-          quote: target.quote,
-          ...copyOf(target.quote, target.start, target.end, line => model.getLineContent(line), model.getLineCount()),
+          ...linesTarget(target.side, target.start, target.end, target.quote, line => model.getLineContent(line), model.getLineCount()),
           text,
           // Removed lines are not in the text shown: the comment stands at the line they followed.
           ...(target.isRemoved ? { anchor: target.anchor, anchorSide: this.sides.right } : {}),

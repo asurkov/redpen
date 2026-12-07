@@ -9,7 +9,7 @@ const firstQuoted = quote => (quote || '').split('\n').find(line => line.trim())
 // text's nearest lines that are not blank above start and below end, trimmed (before, after), which tell
 // that copy from one added since. lineAt(n) is the text's line n, from 1, of count; {} for a quote with no
 // such line.
-export function copyOf(quote, start, end, lineAt, count) {
+function copyOf(quote, start, end, lineAt, count) {
   const quoted = firstQuoted(quote);
   if (!quoted) {
     return {};
@@ -19,6 +19,14 @@ export function copyOf(quote, start, end, lineAt, count) {
     nth += lineAt(line).includes(quoted);
   }
   return { nth, before: nearestRead(start - 1, -1, lineAt, count), after: nearestRead(end + 1, 1, lineAt, count) };
+}
+
+// What a comment is on, as it is sent: lines start to end of a text (side, which of the file's texts), what
+// it quotes of them, and which copy of the quote that is (copyOf(), by the text's lineAt(n) and count). The
+// same from the source, where the quote is the text selected or the lines whole, and from a rendered doc,
+// by the lines its blocks come from.
+export function linesTarget(side, start, end, quote, lineAt, count) {
+  return { side, start, end, quote, ...copyOf(quote, start, end, lineAt, count) };
 }
 
 // The first line not blank from line on, going by step (-1 up, 1 down), trimmed; '' past the text's ends.
