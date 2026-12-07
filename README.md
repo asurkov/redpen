@@ -364,8 +364,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   buttons, cannot be selected, and the page's text is not dragged anywhere but in a field: a stray drag
   once carried a box's note and a code line into the chat as the user's message.
   **Reply** adds to the thread, **Resolve** takes it off the page. An answer that came with a change
-  links to that change. The header counts the open threads, with how many Claude answered last, and
-  steps to the next one on a click; the strip at the bottom lists the threads of every file. While Claude's
+  links to that change. The header counts the open threads (a PR review's are its comments), with how
+  many Claude answered last. Pressed, the count goes to the next thread and gives the file bar's ↑ and ↓,
+  and `n` and `p`, to the threads until it is pressed again or Esc: on the doc page the place between
+  ↑ and ↓ is then the thread's ("2 of 3 comments"), and elsewhere the count says it. Threads are stepped
+  through in the order a reader meets them: the files in the tree's order, a spec's in the order the
+  spec includes them (each file's `readingOrder`), a file's by their lines. In a rendered change of
+  several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
+  The strip at the bottom lists the threads of every file in that order, a row a way to its thread, the
+  one last stepped to marked. While Claude's
   waiting command runs (SKILL.md, "Waiting for comments"), a comment goes to Claude as it is made, and its thread says so
   until the answer comes. Otherwise it goes to Claude when the command next starts, or with the user's
   next message in that session, through the `UserPromptSubmit` hook
@@ -416,7 +423,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   buttons at the selection, beside Revise, take only the selected lines of the
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
-  `t` and `Shift+t` step to the next and the previous thread, through every file's.
+  `t` and `Shift+t` step to the next and the previous thread, through every file's, whatever ↑ and ↓
+  step through; the count of threads then says the thread's place among them.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and a title of 180px (then on
   two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept
@@ -574,6 +582,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub; its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
+- A draft's row in the strip's list links its lines among the PR's files on GitHub (**↗**, at the
+  review's head: `R` the head's lines, `L` the base's, a line no hunk has too) and has its own **Copy**.
+  **Copy drafts (N)**, over the rows, copies the drafts your pending review has not as they read, to
+  post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
+  the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
+  page's GET `/drafts`). Where the server has no `GITHUB_TOKEN` (the listing's `canPush`), the bar
+  offers **Copy N drafts** in Push's place.
 - With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which

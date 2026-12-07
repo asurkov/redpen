@@ -343,7 +343,7 @@ function drawRenderedBar() {
   }
   const threaded = changes.filter(other => renderedThreads({ ...other, placed: state.rendered.lines?.[other.key] }).length);
   renderedView.markThreaded(new Set(threaded.map(other => other.key)));
-  renderedView.markThreadedBlocks([...threadSpots().keys()]);
+  renderedView.markThreadedBlocks([...threadSpots().keys(), ...threadedParts()]);
   const isOutlinedHere = state.outlined?.key === state.key && !byId('overview').hidden;
   renderedView.markOutlined(isOutlinedHere ? renderedIn(state.outlined) : []);
   drawRenderedThreads();
@@ -689,6 +689,27 @@ function focusLine(line) {
   return spot ? spot.go() : toast(`Line ${line} is not found in the rendered doc: v shows it in the source.`);
 }
 
+// The block of the text shown that a thread's lines start in, among the blocks the server placed
+// (state.rendered.blocks, in the order of shownBlocks()): where the thread is in a change of several
+// blocks. None for a thread on the whole file or on the other text, or where the doc's blocks are not the
+// server's.
+function threadBlock(thread) {
+  const blocks = state.rendered?.blocks;
+  const shown = blocks ? renderedView.shownBlocks() : [];
+  if (!blocks || blocks.length !== shown.length || thread.isFile || thread.side !== shownSide()) {
+    return null;
+  }
+  const [start, end] = threadLines(thread);
+  return shown[blocks.findIndex(block => block && block[0] <= end && start <= block[1])] || null;
+}
+
+// The blocks inside the changes that threads are on, each marked as a block shown unchanged with a thread
+// is: a change of several blocks shows which of them was commented.
+function threadedParts() {
+  return renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })
+    .map(threadBlock).filter(block => block && !change.marks.includes(block)));
+}
+
 // Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are
 // in; one on the whole file shows with none current.
 function focusThread(thread) {
@@ -698,7 +719,11 @@ function focusThread(thread) {
   const index = renderedView.changes.findIndex(change => renderedThreads({ ...change, placed: state.rendered?.lines?.[change.key] })
     .some(other => other.id === thread.id));
   if (index >= 0) {
-    return renderedView.goTo(index);
+    renderedView.goTo(index);
+    // In a change of several blocks, the one the thread is on: a step from a thread to the next one of
+    // the same change moves to its block, and its box under the doc comes into sight.
+    renderedView.reveal(threadBlock(thread));
+    return byId('renderedThreads').querySelector('.thread.current')?.scrollIntoView({ block: 'nearest' });
   }
   const block = [...threadSpots()].find(([, threads]) => threads.some(other => other.id === thread.id))?.[0];
   return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');

@@ -108,7 +108,8 @@ shown_bytes = 16 << 20
 # The files the page also shows rendered, their changes marked block by block: Markdown, and the
 # .html files of a ReSpec spec (spec_index()), which the page renders in a frame (rendered_spec()).
 rendered_endings = ('.md',)
-# Whether an index.html holds a respecConfig, by the file and its signature: every listing asks.
+# The files an index.html that holds a respecConfig includes, in its order (included_files()), or None
+# for one that holds none, by the file and its signature: every listing asks.
 spec_indexes = {}
 # The renders of specs a review keeps (see keep_renders()): the newest so many, a few views' and actions'.
 kept_renders = 16
@@ -840,10 +841,14 @@ class Review:
         # Generated files, which the page folds away; Claude's own and temporary ones are folded already.
         marked = generated_paths([listed['path'] for listed in files if not listed['isOther']])
         extra = self.source.listing_extra()
+        specs = {listed['key']: spec_index(listed['path'], top, self.spec_commits()) for listed in files}
+        # Where a reader meets each file (readingOrder): the threads are stepped through and listed by it.
+        order = reading_order(files, specs, self.spec_commits())
         for listed in files:
+            listed['readingOrder'] = order[listed['key']]
             listed['isGenerated'] = listed['path'] in marked
             # A file of a ReSpec spec, which shows rendered as the whole spec.
-            listed['isSpec'] = bool(spec_index(listed['path'], top, self.spec_commits()))
+            listed['isSpec'] = bool(specs[listed['key']])
             # A PR's file: its place on the page of the PR's files, which the PR's address there goes before
             # (prFilesUrl) and a line may follow.
             if extra.get('pr') and top:
@@ -3012,12 +3017,38 @@ def spec_index(path, top, commits=None):
                 data = next((each for each in found if each is not None), None)
             else:
                 data = read_bytes(pathlib.Path(index)) if mark != '-' else None
-            spec_indexes[(index, mark)] = b'respecConfig' in (data or b'')
-        if spec_indexes[(index, mark)]:
+            spec_indexes[(index, mark)] = included_files(data, folder) if b'respecConfig' in (data or b'') else None
+        if spec_indexes[(index, mark)] is not None:
             return index
         if not top or f'{folder}/' == top or not f'{folder}/'.startswith(top) or folder == os.path.dirname(folder):
             return None
         folder = os.path.dirname(folder)
+
+
+def included_files(data, folder):
+    """The files a spec's entry file (data, its bytes, in folder) includes, in its order, by their paths."""
+    addresses = (address for _, _, address in shared('respec').INCLUDE.findall(data.decode('utf-8', 'replace')))
+    return [os.path.normpath(os.path.join(folder, urllib.parse.unquote(re.split('[?#]', address)[0]))) for address in addresses if address]
+
+
+def reading_order(files, indexes, commits=None):
+    """Where a reader meets each of the listed files, {key: place}, for what goes through a review's
+    threads in the docs' order: the order of the page's tree of files (the work's files before the
+    others, a folder before the files beside it, by name; treeOrder() in page.js), but a spec's files
+    stand together, where the first of them is, in the order the spec includes them (indexes: each
+    file's spec by its key, as spec_index() finds it, read as it does with commits); its entry file
+    before them, and a file it does not include itself after them."""
+    def in_tree(listed):
+        *folders, name = listed['path'].split('/')
+        return bool(listed.get('isOther')), [(0, folder.casefold(), folder) for folder in folders] + [(1, name.casefold(), name)]
+    firsts, places = {}, {}
+    for at, listed in enumerate(sorted(files, key=in_tree)):
+        index, among = indexes.get(listed['key']), 0
+        if index:
+            included = spec_indexes.get((index, commits or signature(pathlib.Path(index)))) or []
+            among = 0 if listed['path'] == index else included.index(listed['path']) + 1 if listed['path'] in included else len(included) + 1
+        places[listed['key']] = (firsts.setdefault(index, at) if index else at, among, at)
+    return {key: place for place, key in enumerate(sorted(places, key=places.get))}
 
 
 def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, None), between=None):
@@ -3712,7 +3743,7 @@ def get(h, path):
     found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk)/(.+)', path)
     if found:
         return send_source(h, *found.groups())
-    found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|file/([0-9a-f]{16}))', path)
+    found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|drafts|file/([0-9a-f]{16}))', path)
     if not found:
         raise Refusal(404, 'Not found.')
     if found.group(2) == 'files' and 'away=1' in urllib.parse.urlsplit(h.path).query.split('&'):
@@ -3740,6 +3771,11 @@ def get(h, path):
             return send_json(h, review.outline_shown())
         if found.group(2) == 'commit':
             return send_json(h, review.commit_plan())
+        if found.group(2) == 'drafts':
+            # A PR review's drafts for GitHub, as text to post there by hand (Copy drafts).
+            if review.delivery() != 'github':
+                raise Refusal(400, 'Not a PR review: it has no drafts for GitHub.')
+            return send_json(h, review.source.drafts_text())
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
         return send_json(h, review.opened(found.group(3), query.get('texts') == ['none']))
 

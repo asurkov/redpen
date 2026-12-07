@@ -111,11 +111,16 @@ export class RenderedView {
   // Makes the change at index the current one and brings it into view, unless it is in view already.
   goTo(index) {
     const change = this.changes[index];
-    const box = change?.marks[0].getBoundingClientRect();
-    if (box && (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight)) {
-      change.marks[0].scrollIntoView({ block: 'center' });
-    }
+    this.reveal(change?.marks[0]);
     this.pick(change ? index : -1);
+  }
+
+  // Brings an element of the doc into view, unless it is in view already.
+  reveal(element) {
+    const box = element?.getBoundingClientRect();
+    if (box && (box.top < 0 || box.bottom > this.frame.contentWindow.innerHeight)) {
+      element.scrollIntoView({ block: 'center' });
+    }
   }
 
   pick(index) {

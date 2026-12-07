@@ -213,7 +213,11 @@ page **PR #N ↗** in its bar and in **⋯**), and each change its lines among t
 ↗**); the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
 drafts for GitHub, which reach no session: **Push N to GitHub** sends them as the user's pending review,
-never submitted, which they submit on GitHub. Without `--pr`, its comments reach the session that ran
+never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the server's environment the
+page offers **Copy N drafts** instead: the drafts as Markdown, in the docs' order, each with a link to
+its lines in the PR, to post there by hand. **N comments** in the bar steps through them: pressed, it
+goes to the next one and gives ↑ ↓ and `n` `p` to the comments until pressed again or Esc (`t` and
+`Shift+t` step through them at any time); the strip at the bottom lists them. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown

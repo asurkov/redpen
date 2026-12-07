@@ -157,6 +157,7 @@ button.iconOnly .label {
 #flatButton.chosen,
 #fileActions button.chosen,
 #roundButton.chosen,
+#threadsButton.chosen,
 #top button[aria-expanded='true'] {
   background: var(--chosen);
   color: var(--ink);
@@ -1620,11 +1621,38 @@ button.commitFile.out:hover:not(:disabled) {
   overflow: auto;
 }
 
+/* The strip unfolds into its list. */
+#waitingButton::after {
+  content: ' ▴';
+}
+
+#waitingButton[aria-expanded='true']::after {
+  content: ' ▾';
+}
+
+/* A row goes to its thread wherever it is clicked; the thread last stepped to is marked. */
 #waitingList li {
   display: flex;
   align-items: baseline;
   gap: 6px;
   padding: 3px 6px;
+  cursor: pointer;
+}
+
+#waitingList li.current {
+  background: var(--chosen);
+}
+
+/* Over the rows: what is done to all of a PR review's drafts (Copy drafts). */
+#waitingList li.head {
+  justify-content: flex-end;
+  cursor: default;
+}
+
+#waitingList .there {
+  flex: none;
+  color: var(--link);
+  text-decoration: none;
 }
 
 #waitingList .where,

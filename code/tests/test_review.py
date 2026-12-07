@@ -1798,6 +1798,44 @@ class Revisions(unittest.TestCase):
                                                      'checked': time.time()})})
         self.assertEqual(rv.listing()['threads'], [])
 
+    def test_the_drafts_copy_as_markdown_in_reading_order_each_linked_to_its_lines_in_the_pr(self):
+        files = listed(self.rv)
+        on_b = self.rv.comment({'key': files['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why upper case?'})
+        self.rv.comment({'key': files['a.md']['key'], 'side': 'disk', 'start': 1, 'end': 2, 'quote': 'A1\nshared',
+                         'text': 'Both?\n\n```suggestion\na1\nshared\n```'})
+        self.rv.comment({'key': files['a.md']['key'], 'side': 'orig', 'start': 1, 'end': 1, 'quote': 'a1', 'anchor': 1, 'anchorSide': 'disk',
+                         'text': 'It read better.'})
+        whole = self.rv.comment({'key': files['new.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'n\n', 'isFile': True,
+                                 'text': 'Why this file?'})
+        # Each at its lines among the PR's files as the review's head has them: R the head's, L the base's.
+        at = lambda name, lines='': (f'https://github.com/me/docs/pull/7/files/{self.head}'
+                                     f'#diff-{hashlib.sha256(name.encode()).hexdigest()}{lines}')
+        got = self.rv.source.drafts_text()
+        self.assertEqual((got['count'], got['left']), (4, 0))
+        # The files in the list's order, a file's by their lines; a suggestion whole; the quote on one line.
+        self.assertEqual(got['text'].split('\n\n---\n\n'), [
+            f'**[a.md:1-2]({at("a.md", "R1-R2")})**\n\n> A1 shared\n\nBoth?\n\n```suggestion\na1\nshared\n```',
+            f'**[a.md:1 (base)]({at("a.md", "L1")})**\n\n> a1\n\nIt read better.',
+            f'**[b.md:1]({at("b.md", "R1")})**\n\n> B1\n\nWhy upper case?',
+            f'**[new.md]({at("new.md")})**\n\n> n\n\nWhy this file?'])
+        links = {thread['id']: thread['lineUrl'] for thread in self.rv.listing()['threads']}
+        self.assertEqual((links[on_b['id']], links[whole['id']]), (at('b.md', 'R1'), at('new.md')))
+        # One your pending review has as it reads is left out: pasted again, it would be posted twice.
+        drafts = self.rv.source.drafts()
+        next(c for c in drafts['comments'] if c['id'] == on_b['id'])['pushed'] = {'review': 50, 'id': 501, 'body': 'Why upper case?'}
+        self.rv.source.keep_drafts(drafts)
+        answer = io.BytesIO()
+        review.respond(mock.Mock(path=f'/api/{self.rv.session}/drafts', command='GET', wfile=answer, server=mock.Mock(locks={})), 'GET')
+        got = json.loads(answer.getvalue())
+        self.assertEqual((got['count'], got['left'], 'Why upper case?' in got['text']), (3, 1, False))
+
+    def test_the_listing_says_whether_a_push_can_reach_github(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop('GITHUB_TOKEN', None)
+            self.assertIs(self.rv.listing()['canPush'], False)
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'}):
+            self.assertIs(self.rv.listing()['canPush'], True)
+
     def test_a_thread_on_github_resolves_and_reopens_from_here(self):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
                                                           'threads': [{'id': 'T11', 'root': 11, 'resolved': False}]})})
@@ -2460,6 +2498,20 @@ class RenderedSpec(unittest.TestCase):
         self.assertEqual([item['src'] for item in pending], ['src/orig/spec/index.html?render=1', 'src/disk/spec/index.html?render=1'])
         rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('orig', 'disk'))])
         self.assertEqual(self.rendered(rv, 'left=orig&right=disk')['changes'], 1)
+
+    def test_a_spec_s_files_are_met_in_the_order_it_includes_them_not_of_their_paths(self):
+        index = ('<script class="remove">var respecConfig = {};</script>\n'
+                 '<div data-include="section/storage.html"></div>\n<div data-include="section/algorithms.html?v=2"></div>\n')
+        sections = ('algorithms', 'loose', 'storage')
+        top = repo({'spec/index.html': index, **{f'spec/section/{name}.html': '<p>Old.</p>\n' for name in sections}, 'notes.md': 'n\n', 'zeta.md': 'z\n'})
+        write(top, {'spec/index.html': index + '<p>More.</p>\n', **{f'spec/section/{name}.html': '<p>New.</p>\n' for name in sections},
+                    'notes.md': 'n2\n', 'zeta.md': 'z2\n'})
+        files = listed(reviewed(top))
+        # The spec's files stand together where the tree of files has them, a folder before the files beside
+        # it: its entry file, its includes in its order, then the file it does not include itself; the other
+        # docs keep the tree's order.
+        self.assertEqual(sorted(files, key=lambda name: files[name]['readingOrder']),
+                         ['spec/index.html', 'spec/section/storage.html', 'spec/section/algorithms.html', 'spec/section/loose.html', 'notes.md', 'zeta.md'])
 
     def test_its_sources_are_served_as_each_text_has_them_and_on_localhost_alone_these(self):
         write(self.top, {'spec/section/a.html': '<p>Alpha.</p>\n'})

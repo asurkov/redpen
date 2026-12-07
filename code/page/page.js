@@ -79,6 +79,12 @@ const state = {
   agent: 'Claude',
   // The thread last stepped to, by its id.
   thread: null,
+  // Whether the file bar's ↑ and ↓, and n and p, step through the threads, not the changes: while the
+  // count of threads is pressed (armThreads()).
+  areThreadsStepped: false,
+  // A PR review's drafts for GitHub that a push would send, and whether the server can push (drawPush()).
+  toPush: 0,
+  canPush: true,
   // The open file: its key, what the server sent for it, its signature then, and whether the editor
   // shows its two texts.
   key: null,
@@ -502,8 +508,9 @@ async function refresh() {
   // Not while every change it could take is committed already (from a terminal, say).
   byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
-  byId('pushButton').hidden = !listing.toPush;
-  byId('pushButton').textContent = `Push ${listing.toPush} to GitHub`;
+  state.toPush = listing.toPush || 0;
+  state.canPush = listing.canPush !== false;
+  drawPush();
   drawGoogleDocs(listing.gdocs);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
@@ -1394,10 +1401,33 @@ function open({ key, line }) {
   });
 }
 
-// The threads in the list's order, a file's by their lines.
+// The threads in the order a reader meets them: the files as the server orders them for reading (a file's
+// readingOrder: the tree's order, a spec's files in the order the spec includes them), a file's by their
+// lines; those on no file of the list last.
 function orderedThreads() {
-  const rank = new Map(state.files.map((file, index) => [file.key, index]));
+  const rank = new Map(state.files.map((file, index) => [file.key, file.readingOrder ?? index]));
   return [...state.threads].sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.start - b.start);
+}
+
+// What the review's threads are called: a PR review's are comments, drafts for GitHub and GitHub's own.
+function threadWord(count) {
+  return `${state.delivery === 'github' ? 'comment' : 'thread'}${count === 1 ? '' : 's'}`;
+}
+
+// The place of the thread last stepped to among the threads, in the order they are stepped through
+// ("2 of 3"); '' once it is gone, or with none stepped to yet.
+function threadPlace() {
+  const threads = orderedThreads();
+  const index = threads.findIndex(thread => thread.id === state.thread);
+  return index < 0 ? '' : `${index + 1} of ${threads.length}`;
+}
+
+// Has the file bar's ↑ and ↓, and n and p, step through the threads (isOn), or through the changes again:
+// the count of threads stays pressed meanwhile, and on the doc page the place between ↑ and ↓ is the
+// current thread's among them.
+function armThreads(isOn) {
+  state.areThreadsStepped = isOn && state.threads.length > 0;
+  drawProgress();
 }
 
 // Shows a thread: its file at its lines, in a view that has the text it is on.
@@ -1405,6 +1435,9 @@ async function showThread(thread) {
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
   diffView.currentThread = thread.id;
+  // Its place among the threads, in the count and in the strip's list.
+  drawProgress();
+  drawWaiting();
   markComment();
   // A thread on an overview item stands under it, in the drawer.
   if (thread.item != null) {
@@ -1509,6 +1542,14 @@ function takeKey(event) {
   }
   if (key === 't' || key === 'T') {
     stepThread(key === 't' ? 'next' : 'previous');
+  } else if (state.areThreadsStepped && steps[key]) {
+    // While the count of threads is pressed, n and p are the threads'.
+    stepThread(steps[key]);
+  } else if (state.areThreadsStepped && key === 'Escape') {
+    // Esc gives n and p back to the changes, once it has nothing else to close: a menu, a drawer.
+    if (!document.querySelector('.menu, .drawer:not([hidden])')) {
+      armThreads(false);
+    }
   } else if (!isOpen) {
     return;
   } else if (steps[key]) {
@@ -1708,10 +1749,41 @@ function drawProgress() {
   byId('progress').title = `${counted}: the files with nothing pending, of those the review has`;
   byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
   const answered = state.threads.filter(thread => thread.entries.at(-1).by === 'claude').length;
-  byId('threadsButton').hidden = !state.threads.length;
+  const count = state.threads.length;
+  const stepping = byId('threadsButton');
+  stepping.hidden = !count;
+  state.areThreadsStepped = state.areThreadsStepped && count > 0;
   // A draft for GitHub waits for no answer here.
   const awaited = state.threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
-  byId('threadsButton').textContent = `${state.threads.length} thread${state.threads.length === 1 ? '' : 's'}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
+  // The count says the place of the thread last stepped to ("2 of 3 threads"), so that a step shows even
+  // where the next thread is in the same change; while ↑ and ↓ step through the threads on the doc page,
+  // that place is between them instead (drawSteps()).
+  const place = state.areThreadsStepped && state.isDocPage ? '' : threadPlace();
+  stepping.textContent = `${place || count} ${threadWord(count)}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
+  stepping.classList.toggle('chosen', state.areThreadsStepped);
+  stepping.setAttribute('aria-pressed', state.areThreadsStepped);
+  const words = threadWord(2);
+  stepping.title = state.areThreadsStepped
+    ? `↑ and ↓, n and p step through the ${words}: click, or press Esc, to have them step through the changes again`
+    : `Step through the ${words}: goes to the next one, and has ↑ and ↓, n and p step through them (Esc ends it). t and Shift+t step through them at any time`;
+  drawSteps();
+}
+
+// The file bar's ↑ and ↓, and on the doc page the place between them: the open doc's changes, in its view's
+// words (viewCounts, the rendered view's), or, while the count of threads is pressed, the threads: the
+// current one's place among them. Drawn anew only as it changes: the view's words come with their hover.
+let viewCounts = null;
+let stepsDrawn = {};
+function drawSteps() {
+  const word = state.areThreadsStepped ? threadWord(1) : 'change';
+  byId('previousChange').title = `Previous ${word} (p)`;
+  byId('nextChange').title = `Next ${word} (n)`;
+  const words = state.areThreadsStepped && state.isDocPage ? `${threadPlace() || state.threads.length} ${threadWord(state.threads.length)}` : null;
+  const nodes = words ? null : viewCounts;
+  if (stepsDrawn.words !== words || stepsDrawn.nodes !== nodes) {
+    stepsDrawn = { words, nodes };
+    byId('docCounts').replaceChildren(...(words ? [span('where', words)] : nodes || []));
+  }
 }
 
 // What the list and the waiting comments were last drawn from: a poll that found nothing new
@@ -2930,39 +3002,113 @@ function describe(what) {
 }
 
 // The strip at the bottom: how many threads there are and how many of them wait for Claude; and,
-// opened, the threads of every file, each a way to its line.
+// opened, the threads of every file in the order they are stepped through (orderedThreads()), each row a
+// way to its place, the one last stepped to marked. A PR review's draft for GitHub has the way to its
+// lines there and its own Copy, and over the rows Copy drafts copies those GitHub has not, to post by hand.
 function drawWaiting() {
-  const { comments, threads, delivery, agent } = state;
-  const drawing = JSON.stringify({ comments, threads, delivery, agent });
+  const { comments, delivery, agent, toPush } = state;
+  const threads = orderedThreads();
+  const drawing = JSON.stringify({ comments, threads, delivery, agent, toPush, current: state.thread });
   if (drawing === drawn.waiting) {
     return;
   }
   drawn.waiting = drawing;
-  const counted = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
   byId('waiting').hidden = !threads.length;
   const awaited = threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
   byId('waitingButton').hidden = !threads.length;
-  byId('waitingButton').textContent = [counted(threads.length, 'thread'), awaited ? `${awaited} waiting for ${agent}` : '',
+  byId('waitingButton').textContent = [`${threads.length} ${threadWord(threads.length)}`, awaited ? `${awaited} waiting for ${agent}` : '',
     comments.length && delivery !== 'now' ? `${agent} takes them ${delivery === 'turn' ? 'when its turn ends' : 'with your next message in the chat'}` : '']
     .filter(Boolean).join(' · ');
-  byId('waitingList').replaceChildren(...threads.map(thread => {
+  const rows = threads.map(thread => {
     const row = document.createElement('li');
+    row.className = thread.id === state.thread ? 'current' : '';
     const last = thread.entries.at(-1);
     const lines = thread.start === thread.end ? thread.start : `${thread.start}–${thread.end}`;
     const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
       : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
     // Its whole place on hover, where the row cuts it short.
     row.append(Object.assign(span('where', where), { title: where }));
+    if (thread.lineUrl) {
+      row.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
+        textContent: '↗', title: `${where} among the PR's files on GitHub` }));
+    }
     row.append(span(`state ${last.by}`, last.by === 'claude' ? agent : thread.origin ? `${whoSaid(last, agent)} on ${thread.origin}`
       : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
         : { draft: 'not sent', sent: 'sent', taken: `${agent} answers` }[last.state]));
     const text = button(row, last.text, () => queued(() => showThread(thread)));
     text.className = 'text';
+    // The whole row goes to the thread, its place and its state too; its buttons and its link do their own.
+    row.addEventListener('click', event => !event.target.closest('button, a') && text.click());
+    if (thread.goesTo && last.state === 'draft') {
+      button(row, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on GitHub`;
+    }
     if (thread.entries.length === 1 && last.state === 'draft') {
       button(row, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     return row;
-  }));
+  });
+  if (delivery === 'github' && toPush) {
+    // Asked for as the drafts change, so that the copy on its click need not wait.
+    draftsText();
+    const head = Object.assign(document.createElement('li'), { className: 'head' });
+    button(head, `Copy drafts (${toPush})`, copyDrafts, 'quiet').title = copyDraftsTitle;
+    rows.unshift(head);
+  }
+  byId('waitingList').replaceChildren(...rows);
+}
+
+// A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
+// Push sends them, or, where redpen's server has no token to push with (canPush), the button copies them
+// to post by hand, as Copy drafts over the strip's list does with a token too.
+const copyDraftsTitle = 'Copy your comments GitHub has not yet, in the order of the docs, each with its place linked to its lines in the PR, its quote and its text: to post on the PR by hand';
+function drawPush() {
+  const pushing = byId('pushButton');
+  pushing.hidden = !state.toPush;
+  pushing.textContent = state.canPush ? `Push ${state.toPush} to GitHub` : `Copy ${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
+  pushing.title = state.canPush ? 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there'
+    : `${copyDraftsTitle}. Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen's server`;
+}
+
+// The drafts GitHub has not, as text to post by hand (the server's /drafts: {text, count, left}); asked
+// again only once a draft was made, edited, deleted or pushed.
+let draftsAsked = { of: '', got: null };
+function draftsText() {
+  const of = JSON.stringify(state.threads.filter(thread => thread.goesTo).map(thread => [thread.id, thread.entries.at(-1).text, thread.entries.at(-1).state]));
+  if (draftsAsked.of !== of) {
+    draftsAsked = { of, got: asked('/drafts') };
+    draftsAsked.got.catch(() => {});
+  }
+  return draftsAsked.got;
+}
+
+// Copy drafts: the toast says how many were copied, how many your pending review has already and were
+// left out, and offers the PR's files, where they are pasted.
+async function copyDrafts() {
+  try {
+    const { text, count, left } = await draftsText();
+    if (!count) {
+      return toast('Your pending review on GitHub has every draft as it reads: nothing to copy.');
+    }
+    if (!await copied(text)) {
+      return toast('Copying failed: the page could not reach the clipboard');
+    }
+    // A suggestion replaces the lines its comment is made on, and GitHub's + makes a comment on one line.
+    const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
+    const said = [`Copied ${count} draft${count === 1 ? '' : 's'}, each with the link to its lines`,
+      left ? `left out ${left} your pending review has` : '',
+      isRanged ? 'for a suggestion on several lines, drag over their numbers on GitHub before you comment' : ''];
+    const filesUrl = state.pr?.filesUrl;
+    toast(said.filter(Boolean).join(' · '), filesUrl ? 'Open the PR ↗' : null, () => window.open(filesUrl, '_blank', 'noopener'));
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+// A draft's own Copy: its text as written, to paste at its lines on GitHub, which the toast opens.
+async function copyDraft(thread, where) {
+  const isCopied = await copied(thread.entries.at(-1).text);
+  toast(isCopied ? `Copied the comment: paste it at ${where}` : 'Copying failed: the page could not reach the clipboard',
+    isCopied && thread.lineUrl ? 'Open its lines ↗' : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
 }
 
 function comment(target) {
@@ -3140,7 +3286,10 @@ async function main() {
     state, sides: views, api, asked, queued, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
-    drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
+    drawDocCounts: nodes => {
+      viewCounts = nodes;
+      drawSteps();
+    },
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
@@ -3161,14 +3310,21 @@ async function main() {
       toggleMenu(byId('filePath'), docSwitch());
     }
   });
-  byId('threadsButton').addEventListener('click', () => stepThread('next'));
+  // The count of threads: pressed, it goes to the next thread and gives ↑ and ↓, n and p to the threads;
+  // pressed again, back to the changes.
+  byId('threadsButton').addEventListener('click', () => {
+    armThreads(!state.areThreadsStepped);
+    if (state.areThreadsStepped) {
+      stepThread('next');
+    }
+  });
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
   }
   new ResizeObserver(fitHeader).observe(byId('top'));
   byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
   byId('acceptAllButton').addEventListener('click', acceptAll);
-  byId('pushButton').addEventListener('click', push);
+  byId('pushButton').addEventListener('click', () => (state.canPush ? push() : copyDrafts()));
   byId('publishButton').addEventListener('click', () => runGoogleDocs('publish'));
   byId('refreshButton').addEventListener('click', () => runGoogleDocs('refresh'));
   try {
@@ -3189,8 +3345,8 @@ async function main() {
   for (const tab of document.querySelectorAll('#views button')) {
     tab.addEventListener('click', () => showView(tab.dataset.view));
   }
-  byId('previousChange').addEventListener('click', () => step('previous'));
-  byId('nextChange').addEventListener('click', () => step('next'));
+  byId('previousChange').addEventListener('click', () => (state.areThreadsStepped ? stepThread('previous') : step('previous')));
+  byId('nextChange').addEventListener('click', () => (state.areThreadsStepped ? stepThread('next') : step('next')));
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
@@ -3213,7 +3369,10 @@ async function main() {
   byId('describeButton').addEventListener('click', () => describe(state.outline?.review ? 'text' : undefined));
   byId('previousBlock').addEventListener('click', () => (state.outline?.review ? stepComment('previous') : stepBlock('previous')));
   byId('nextBlock').addEventListener('click', () => (state.outline?.review ? stepComment('next') : stepBlock('next')));
-  byId('waitingButton').addEventListener('click', () => (byId('waitingList').hidden = !byId('waitingList').hidden));
+  byId('waitingButton').addEventListener('click', () => {
+    byId('waitingList').hidden = !byId('waitingList').hidden;
+    byId('waitingButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
+  });
   document.addEventListener('keydown', takeKey, true);
   document.addEventListener('pointerdown', () => (isFocusTabbed = false), true);
   // Text dragged off the page lands where it is dropped, in the chat beside it say, as words of a message:

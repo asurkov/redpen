@@ -223,6 +223,8 @@ class Source:
         github, told = redpen.shared('github'), (self.github_cache().get('data') or {}).get('pr') or {}
         return {**extra,
                 'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text')),
+                # Whether a push can reach GitHub: without a token the page offers the drafts to copy instead.
+                'canPush': bool(os.environ.get('GITHUB_TOKEN')),
                 'prUrl': github.pr_url(*self.pr()), 'prFilesUrl': github.files_url(*self.pr(), self.of['head']),
                 **{name: told[fact] for name, fact in (('prTitle', 'title'), ('prState', 'state'), ('prAuthor', 'author'))
                    if isinstance(told.get(fact), str)}}
@@ -388,20 +390,23 @@ class Source:
         """The threads the review adds to its own: a PR's drafts for GitHub, then its threads there."""
         return self.drafted_threads() + self.github_threads()
 
+    def drafted(self):
+        """The drafts that are still drafts here, [(comment, whether your pending review has it as it
+        reads)]: not those of a review you submitted, which are GitHub's own threads now."""
+        states = {r.get('id'): r.get('state') for r in ((self.github_cache().get('data') or {}).get('reviews') or [])}
+        return [(c, bool(c.get('pushed')) and c['pushed'].get('body') == c.get('text')) for c in self.drafts()['comments']
+                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')]
+
     def drafted_threads(self):
         """The drafts for GitHub, each a thread of one comment: 'draft' until a push sent it as it reads,
         then 'pushed', with where to submit it; gone from here once its review is submitted, when it is
-        GitHub's own thread."""
-        states = {r.get('id'): r.get('state') for r in ((self.github_cache().get('data') or {}).get('reviews') or [])}
+        GitHub's own thread. Each with where its lines are among the PR's files on GitHub (lineUrl), if it
+        is on a file."""
         out = []
-        for c in self.drafts()['comments']:
-            pushed = c.get('pushed') or {}
-            if states.get(pushed.get('review')) not in (None, 'PENDING'):
-                continue
-            is_pushed = bool(pushed) and pushed.get('body') == c.get('text')
+        for c, is_pushed in self.drafted():
             where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
                                                      'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
-            out.append({**where, 'id': c['id'], 'goesTo': 'GitHub',
+            out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
                         **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
                                      'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {})}]})
@@ -488,6 +493,36 @@ class Source:
         return {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed'), 'side': side,
                 'path': relative if is_placed else None, 'line': start if is_placed else None,
                 'end': end if is_placed and end > start else None, 'where': where, 'quote': comment.get('quote')}
+
+    def line_url(self, comment):
+        """Where a draft's lines are among the PR's files on GitHub, as the review's head has them: the
+        head's lines, or the base's for one on the text before; a whole file's, the file there; None for one
+        on an item of the overview or on a folder. GitHub shows a line no hunk has too, so one whose push
+        goes into the review's text has its link as well."""
+        if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
+            return None
+        start, end = comment.get('start'), comment.get('end')
+        has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
+        lines = ('L' if comment.get('side') == 'orig' else 'R', start, end) if has_lines else ()
+        return redpen.shared('github').line_url(*self.pr(), self.of['head'], os.path.relpath(comment['path'], self.of['repo']), *lines)
+
+    def drafts_text(self):
+        """The drafts your pending review does not have as they read, as Markdown to post on the PR by hand
+        where Push cannot (no token): {text, count, left}. In the order a reader meets them (the listing's
+        readingOrder, then their lines; those on no file last), each its place, linked to its lines on
+        GitHub (line_url()), the text it quotes, cut short as a push's review text cuts it, and the
+        comment as written; left, how many the pending review has already, which are left out: pasted
+        again, they would be posted twice."""
+        github = redpen.shared('github')
+        order = {listed['key']: listed['readingOrder'] for listed in self.review.listing()['files']}
+        drafted = self.drafted()
+        ours = sorted((c for c, is_pushed in drafted if not is_pushed),
+                      key=lambda c: (order.get(c.get('key'), len(order)), c.get('start') if isinstance(c.get('start'), int) else 0))
+        said = []
+        for c in ours:
+            where, url, quote = self.pushed_form(c)['where'], self.line_url(c), github.short(c.get('quote'))
+            said.append(f"**{f'[{where}]({url})' if url else where}**\n\n" + (f'> {quote}\n\n' if quote else '') + (c.get('text') or ''))
+        return {'text': '\n\n---\n\n'.join(said), 'count': len(ours), 'left': len(drafted) - len(ours)}
 
     def is_in_hunk(self, relative, side, start, end):
         """Whether the lines are in one hunk of the file's diff from the base to the head, on its side,
