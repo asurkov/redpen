@@ -38,7 +38,7 @@ left out); a file of the tree with no change opens as it is.
 **A review of docs.** A review of docs alone (`--docs`, or any whose work files are all Markdown or a
 spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. **Before**, **Diff** and
 **After** show the doc as it was before the review, with its changes marked, or as it is now; in Diff a
-change to review is in colour and an accepted one reads as the doc does now, a bar in the margin, a
+change to review is in colour and an accepted one reads as the doc does now, faint corner marks in the margin, a
 click on it showing its diff again; one edited after you accepted it is to review again and says so,
 with **Show since** for what changed since, alone. Under the current change stand **Accept** and **Revise**
 (with text selected, the buttons come to the selection, and in part of a change **Accept**

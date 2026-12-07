@@ -170,8 +170,9 @@ dd.blk {
 }
 
 /* A change accepted reads as the doc does now (settled): what it removed out of sight, what it added
-   unmarked, a rewritten block's old text gone. The block it is in has a bar in the margin, neutral, where a
-   change to review has its colours: a click on the block shows the change again. */
+   unmarked, a rewritten block's old text gone. The block it is in has corner marks in the margin, a small
+   bracket at its top and one at its foot, faint, where a change to review has its colours and a bar would
+   be loud down a doc mostly accepted: a click on the block shows the change again. */
 del.settled,
 .blk.settled > .was {
   display: none;
@@ -187,18 +188,48 @@ ins.settled img {
 }
 
 .reviewed {
-  box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--dim);
+  position: relative;
 }
 
-li.reviewed,
-td.reviewed,
-th.reviewed {
-  box-shadow: inset 3px 0 var(--dim);
+.reviewed::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: -13px;
+  width: 5px;
+  background:
+    linear-gradient(var(--dim), var(--dim)) left top / 1.5px 7px no-repeat,
+    linear-gradient(var(--dim), var(--dim)) left top / 5px 1.5px no-repeat,
+    linear-gradient(var(--dim), var(--dim)) left bottom / 1.5px 7px no-repeat,
+    linear-gradient(var(--dim), var(--dim)) left bottom / 5px 1.5px no-repeat;
+  opacity: 0.6;
+  pointer-events: none;
 }
 
+/* A list's item, between its mark and its text; a table's row, inside its first cell. */
+li.reviewed::after {
+  left: -7px;
+  width: 4px;
+}
+
+td.reviewed::after,
+th.reviewed::after {
+  left: 1px;
+  width: 4px;
+}
+
+/* A block added or rewritten whole: its own bar gives way to the marks, in its place. */
 .blk.reviewed {
-  border-color: var(--dim);
-  box-shadow: none;
+  border-color: transparent;
+}
+
+.blk.reviewed::after {
+  left: -3px;
+}
+
+.blk.settled[data-kind=del]::after {
+  content: none;
 }
 
 /* Blocks removed alone, accepted: a tick in the margin where they were. */

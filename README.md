@@ -222,7 +222,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   shows the diff. In Diff a change says how far its review is (the server lays the accepted text
   between the two ends, `reviewed_parts()`): one to review shows in its colours; one accepted is
   *settled*, read as the doc does now, what it removed out of sight and what it added unmarked, with a
-  neutral bar in the margin beside its block (blocks removed alone: a tick there), till it is the
+  pair of faint corner marks in the margin beside its block, at its top and its foot (blocks removed alone: a tick there), till it is the
   current one, by a click on its block, which shows its diff again. The tab picks which changes show
   open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
   accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
