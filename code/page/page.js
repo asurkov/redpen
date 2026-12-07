@@ -3166,7 +3166,12 @@ function commentsSection() {
       button(row, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on GitHub`;
       button(row, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
-    row.append(span('note', last.text.trim().split('\n')[0]));
+    // Its first line, after whose draft it is where the agent made it for the user (review.py --draft).
+    const note = span('note', last.text.trim().split('\n')[0]);
+    if (last.draftedBy) {
+      note.prepend(span('whose', `${last.draftedBy}'s draft`), ' · ');
+    }
+    row.append(note);
     // The whole row goes to the comment, its first line too; its buttons and its link do their own.
     row.addEventListener('click', event => !event.target.closest('button, a') && going.click());
   }

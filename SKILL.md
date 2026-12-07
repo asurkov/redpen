@@ -151,7 +151,7 @@ EOF
 `"side": "orig"` as it was at the base commit; no start and end for the whole file. The command refuses
 them all if one names a file the PR does not change (GitHub takes a comment there alone) or lines its
 file does not have, and says which go in the review's text, their lines being in no hunk of the diff.
-The drafts are the user's to read, delete and post, among their own: each says in its thread that it is
+The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, and nothing reaches GitHub until they push or submit. Write the review's text from them
 (above) once they stand.
 

@@ -1539,6 +1539,11 @@ button.commitFile.out:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+/* Whose draft a comment is, before its first line: the agent's, made for the user. */
+#outline .comments .whose {
+  color: var(--ink);
+}
+
 #outline .comments .there {
   flex: none;
   color: var(--link);
