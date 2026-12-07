@@ -853,10 +853,12 @@ class Review:
             listed['isSpec'] = bool(specs[listed['key']])
             # A PR's file: its place on the page of the PR's files, which the PR's address there goes before
             # (prFilesUrl) and a line may follow; and its diff's hunks, by which the page tells the base's
-            # lines that read the same in the head, linked by the head's (the source's hunks()).
+            # lines that read the same in the head, linked by the head's (the source's hunks()), and, with
+            # their context as GitHub shows them, the lines it takes a comment on (shown_hunks()).
             if extra.get('pr') and top:
                 listed['prAnchor'] = shared('github').file_anchor(os.path.relpath(listed['path'], top))
                 listed['prHunks'] = self.source.hunks(os.path.relpath(listed['path'], top))
+                listed['prShownHunks'] = self.source.shown_hunks(os.path.relpath(listed['path'], top))
         info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.

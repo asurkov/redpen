@@ -588,7 +588,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   source's lines of the text selected or of the change. **Push N to GitHub** sends the drafts as your
   pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
-  overview item's, a folder's) in the review's text by their place; a draft edited on GitHub since, or
+  overview item's, a folder's) in the review's text by their place. A comment on lines no hunk of the
+  diff has says so before it is made and after: its box ("…in the review's text: no hunk of the PR's diff
+  has these lines"), which then has no Suggest, and its draft; a draft edited on GitHub since, or
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.

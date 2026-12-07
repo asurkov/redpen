@@ -14,10 +14,11 @@ const languageByEnding = {
 const languageByName = { DEPS: 'python' };
 const barHeight = 24;
 // What stands in a thread for the agent's answer until it comes, by what became of the user's comment;
-// agent: the one the review's comments go to, Claude or Codex; delivery, as goesWords() takes it.
-export const awaitedWords = (agent, delivery) => ({
-  draft: goesWords(agent, delivery),
-  pushed: 'In your pending review on GitHub: submit it there',
+// agent: the one the review's comments go to, Claude or Codex; delivery and isInText, as goesWords() takes
+// them.
+export const awaitedWords = (agent, delivery, isInText) => ({
+  draft: goesWords(agent, delivery, isInText),
+  pushed: `In your pending review${isInText ? '\'s text' : ''} on GitHub: submit it there`,
   sent: `Waiting for ${agent} to take it…`,
   taken: `${agent} is answering…`,
 });
@@ -25,9 +26,10 @@ export const awaitedWords = (agent, delivery) => ({
 // Where a comment being written goes, by the review's delivery (review.py's Review.delivery()): 'now',
 // to the agent at once, by its waiting command or by the Claude Code mod of its idle session; 'turn', by
 // that mod once the session's turn ends; 'github', a PR review's, to GitHub once Push sends it; else with
-// the user's next message in the chat.
-export const goesWords = (agent, delivery) =>
-  delivery === 'github' ? 'A draft until Push sends it to your pending review on GitHub'
+// the user's next message in the chat. isInText: a PR's comment on lines no hunk of its diff has, where
+// GitHub takes none: the push puts it in the review's text, by its place.
+export const goesWords = (agent, delivery, isInText) =>
+  delivery === 'github' ? `A draft until Push sends it to your pending review on GitHub${isInText ? ', in the review\'s text: no hunk of the PR\'s diff has these lines' : ''}`
     : delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
       : `Goes to ${agent} with your next message in the chat`;
 
@@ -529,7 +531,7 @@ export class DiffView {
       }
     });
     const last = thread.entries.at(-1);
-    const awaited = awaitedWords(this.agent, this.delivery)[last.state];
+    const awaited = awaitedWords(this.agent, this.delivery, thread.inText)[last.state];
     if (last.by === 'user' && awaited) {
       const row = box.appendChild(document.createElement('div'));
       row.className = `entry claude awaited ${last.state}`;
@@ -742,10 +744,13 @@ export class DiffView {
     input.placeholder = isForGitHub ? 'Your comment on the PR, a draft until you push it' : 'What to change, or what to ask before you accept';
     const foot = box.appendChild(document.createElement('div'));
     foot.className = 'foot';
-    foot.append(goesWords(this.agent, this.delivery), spring());
+    // A PR's comment on lines no hunk of its diff has goes into the review's text (the page's
+    // isOutsideDiff()): its box says so.
+    const isInText = Boolean(this.handlers.isOutsideDiff?.(target));
+    foot.append(goesWords(this.agent, this.delivery, isInText), spring());
     // On GitHub, a suggested change: the lines as they read, to be edited into what they should read. GitHub
-    // takes one on the newer text's lines alone.
-    if (isForGitHub && target.side === this.sides.right && !target.isFile && !target.isRemoved) {
+    // takes one on the newer text's lines alone, in a comment on them.
+    if (isForGitHub && target.side === this.sides.right && !target.isFile && !target.isRemoved && !isInText) {
       button(foot, 'Suggest', () => {
         const model = this.shown.getModel();
         const read = Array.from({ length: target.end - target.start + 1 }, (_, at) => model.getLineContent(target.start + at));

@@ -1801,6 +1801,11 @@ class Revisions(unittest.TestCase):
         on_a = rv.comment({'key': files['a.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'text': 'Lower case.'})
         far = rv.comment({'key': files['long.md']['key'], 'side': 'disk', 'start': 15, 'end': 15, 'quote': 'l15', 'text': 'Far off.'})
         whole = rv.comment({'key': files['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})
+        # The draft on a line out of every hunk says beforehand that it goes into the review's text; the page
+        # tells the same of a comment being written, by the file's hunks as GitHub shows them, context and all.
+        in_text = {thread['id']: thread.get('inText', False) for thread in rv.listing()['threads']}
+        self.assertEqual([in_text[comment['id']] for comment in (on_a, far, whole)], [False, True, False])
+        self.assertEqual([list(hunk) for hunk in files['long.md']['prShownHunks']], [[1, 4, 1, 4]])
         reviews = '/repos/me/docs/pulls/7/reviews'
         patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'},
                                  ('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'a.md', 'body': 'Lower case.'}]})

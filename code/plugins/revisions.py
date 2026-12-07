@@ -483,12 +483,15 @@ class Source:
         """The drafts for GitHub, each a thread of one comment: 'draft' until a push sent it as it reads,
         then 'pushed', with where to submit it; gone from here once its review is submitted, when it is
         GitHub's own thread. Each with where its lines are among the PR's files on GitHub (lineUrl), if it
-        is on a file."""
+        is on a file; and one on lines no hunk of the diff has says so (inText): a push puts it in the
+        review's text, by its place, as GitHub takes no comment on such a line."""
         out = []
         for c, is_pushed in self.drafted():
             where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
                                                      'anchor', 'anchorSide', 'isFile', 'item', 'folder')}
+            has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
+                        **({'inText': True} if has_lines and not self.pushed_form(c)['path'] else {}),
                         **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
                                      'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {}),
@@ -653,16 +656,17 @@ class Source:
             said.append(f"**{f'[{where}]({url})' if url else where}**\n\n" + (f'> {quote}\n\n' if quote else '') + (c.get('text') or ''))
         return {'text': '\n\n---\n\n'.join(said), 'count': len(ours), 'left': len(drafted) - len(ours)}
 
+    def shown_hunks(self, relative):
+        """The hunks of a file's diff from the base to the head as GitHub shows them, with git's three
+        lines of context (hunks_between()): where it takes a comment on a line."""
+        return hunks_between(self.of['repo'], self.of['base'], self.of['head'], relative, 3)
+
     def is_in_hunk(self, relative, side, start, end):
         """Whether the lines are in one hunk of the file's diff from the base to the head, on its side,
-        with git's three lines of context, as GitHub's."""
-        diff = redpen.git(self.of['repo'], 'diff', '--no-ext-diff', '--no-renames', '-U3', self.of['base'], self.of['head'], '--', relative)
-        for found in re.finditer(rb'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff or b'', re.M):
-            first, count = (found.group(1), found.group(2)) if side == 'L' else (found.group(3), found.group(4))
-            first, count = int(first), 1 if count is None else int(count)
-            if first <= start and end <= first + count - 1:
-                return True
-        return False
+        with git's three lines of context, as GitHub's. The page tells the same of a comment being written
+        (isOutsideDiff() in page/page.js)."""
+        at = 0 if side == 'L' else 2
+        return any(hunk[at] <= start and end <= hunk[at] + hunk[at + 1] - 1 for hunk in self.shown_hunks(relative))
 
     def settle(self, thread_id, resolved, lock):
         """Resolves a PR's thread on GitHub, or reopens it, as its Resolve conversation does, on the user's
@@ -738,12 +742,13 @@ class Source:
 
 
 @functools.lru_cache(maxsize=4096)
-def hunks_between(repo, base, head, relative):
+def hunks_between(repo, base, head, relative, context=0):
     """The hunks of a file's diff between two commits as git tells them with no context, GitHub's own less
     theirs: ((first, count, first, count), ...), the base's lines taken away, then the head's lines in
-    their place; with a count of 0, first is the line they go after. What two commits hold never changes,
-    so it is kept."""
-    diff = redpen.git(repo, 'diff', '--no-ext-diff', '--no-renames', '-U0', base, head, '--', relative)
+    their place; with a count of 0, first is the line they go after. With context, git's three lines say,
+    each hunk has the lines around it as GitHub shows them. What two commits hold never changes, so it is
+    kept."""
+    diff = redpen.git(repo, 'diff', '--no-ext-diff', '--no-renames', f'-U{context}', base, head, '--', relative)
     return tuple(tuple(int(n) if n else 1 for n in found.groups())
                  for found in re.finditer(rb'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', diff or b'', re.M))
 
