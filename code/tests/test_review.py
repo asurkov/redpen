@@ -1681,7 +1681,8 @@ class Revisions(unittest.TestCase):
 
     def test_a_prs_review_has_a_text_that_claude_writes_and_the_user_edits(self):
         text = lambda: self.rv.outline_shown()['review']
-        self.assertEqual(text(), {'body': '', 'time': None, 'by': None, 'changed': 0, 'drafts': 0, 'asked': None})
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'}):
+            self.assertEqual(text(), {'body': '', 'time': None, 'by': None, 'changed': 0, 'drafts': 0, 'asked': None, 'canPush': True})
         on_a = self.drafted('a.md', 'Lower case, please.')
         stamp = self.rv.listing()['outline']
         # Claude's, alone: no overview comes with it.
@@ -1835,6 +1836,75 @@ class Revisions(unittest.TestCase):
             self.assertIs(self.rv.listing()['canPush'], False)
         with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'}):
             self.assertIs(self.rv.listing()['canPush'], True)
+
+    def test_a_push_heads_the_pending_reviews_text_with_the_reviews_own(self):
+        self.drafted('a.md', 'Lower case.')
+        self.rv.comment({'key': listed(self.rv)['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})
+        self.rv.set_outline({'body': 'Two nits.'})
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        there = {('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'a.md', 'body': 'Lower case.'}]}
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'}, **there})
+        with patches[0], patches[1]:
+            got = self.rv.source.push(threading.Lock())
+        [(_, _, sent)] = [call for call in self.calls if call[0] == 'POST']
+        # The user's text, then the comment GitHub takes on no line.
+        self.assertEqual(sent['body'], 'Two nits.\n\n---\n\n**b.md**\n\n> B1\n\nWhy this file?')
+        self.assertEqual((got['pushed'], got['review'], got['textLeft'], self.rv.outline_shown()['review']['body']), (2, 50, None, 'Two nits.'))
+        # Edited here since: put there again.
+        self.rv.set_review_text('Two nits, one of them small.', 'user')
+        pending = {'id': 50, 'node_id': 'R50', 'state': 'PENDING', 'commit_id': self.head, 'body': sent['body']}
+        patches = self.stand_in({('GET', reviews): [pending], ('PUT', f'{reviews}/50'): {}, **there})
+        with patches[0], patches[1]:
+            self.rv.source.push(threading.Lock())
+        [(_, _, put)] = [call for call in self.calls if call[0] == 'PUT']
+        self.assertEqual(put['body'], 'Two nits, one of them small.\n\n---\n\n**b.md**\n\n> B1\n\nWhy this file?')
+        # Edited on GitHub since: left as it reads there, and the push says so.
+        patches = self.stand_in({('GET', reviews): [{**pending, 'body': 'Rewritten on GitHub.'}], **there})
+        with patches[0], patches[1]:
+            got = self.rv.source.push(threading.Lock())
+        self.assertEqual(({call[0] for call in self.calls}, got['textLeft']), ({'GET'}, "the review's text was edited on GitHub: left as it reads there"))
+
+    def test_submit_pushes_the_drafts_and_the_text_then_submits_the_review_as_the_event_chosen(self):
+        github, source = review.shared('github'), review.KINDS['revisions'].Source
+        self.drafted('a.md', 'Lower case.')
+        self.rv.set_outline({'body': 'One nit.'})
+        text = lambda: self.rv.outline_shown()['review']['body']
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.source.submit('MERGE', threading.Lock())
+        self.assertEqual(refused.exception.status, 400)
+        # Without a token nothing is sent.
+        with mock.patch.dict(os.environ), mock.patch.object(github, 'call') as called:
+            os.environ.pop('GITHUB_TOKEN', None)
+            got = self.rv.source.submit('COMMENT', threading.Lock())
+        self.assertEqual((got['submitted'], got['error'], called.called), (False, 'the server has no GITHUB_TOKEN, which a push needs', False))
+        # GitHub says no (your own PR takes no approval): its words, and the drafts stay in your pending review.
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        there = {('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'a.md', 'body': 'Lower case.'}]}
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'}, **there})
+        no = 'GitHub answered 422: Can not approve your own pull request'
+        with patches[0], patches[1], mock.patch.object(github, 'submit', side_effect=github.Refused(no)):
+            got = self.rv.source.submit('APPROVE', threading.Lock())
+        self.assertEqual((got['submitted'], got['error'], got['pushed'], text()), (False, no, 1, 'One nit.'))
+        self.assertEqual([thread['entries'][0]['state'] for thread in self.rv.listing()['threads']], ['pushed'])
+        # Submitted as a comment: your pending review, as the push left it, by its id; the drafts are GitHub's
+        # threads from then on, the text went with them, and GitHub is asked for the PR's comments anew.
+        pending = {'id': 50, 'node_id': 'R50', 'state': 'PENDING', 'commit_id': self.head, 'body': 'One nit.'}
+        url = 'https://github.com/me/docs/pull/7#pullrequestreview-50'
+        patches = self.stand_in({('GET', reviews): [pending], ('POST', f'{reviews}/50/events'): {'id': 50, 'state': 'COMMENTED', 'html_url': url}, **there})
+        with patches[0], patches[1], mock.patch.object(source, 'on_page_load') as asked_anew:
+            got = self.rv.source.submit('COMMENT', threading.Lock())
+        self.assertEqual((got['submitted'], got['state'], got['reviewUrl'], asked_anew.call_count), (True, 'COMMENTED', url, 1))
+        self.assertEqual([call for call in self.calls if call[0] != 'GET'], [('POST', f'{reviews}/50/events', {'event': 'COMMENT'})])
+        listing = self.rv.listing()
+        self.assertEqual((listing['threads'], listing['toPush'], text()), ([], 0, ''))
+
+    def test_submit_with_nothing_pending_is_a_review_of_the_event_alone(self):
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 60, 'state': 'APPROVED', 'html_url': 'https://github.com/me/docs/pull/7#pullrequestreview-60'}})
+        with patches[0], patches[1], mock.patch.object(review.KINDS['revisions'].Source, 'on_page_load'):
+            got = self.rv.source.submit('APPROVE', threading.Lock())
+        self.assertEqual((got['submitted'], got['state']), (True, 'APPROVED'))
+        self.assertEqual([call for call in self.calls if call[0] == 'POST'], [('POST', reviews, {'commit_id': self.head, 'event': 'APPROVE'})])
 
     def test_a_thread_on_github_resolves_and_reopens_from_here(self):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),

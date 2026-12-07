@@ -10,7 +10,8 @@ commit: neither is offered. A PR's review: its threads on GitHub show read only,
 there on a click (with GITHUB_TOKEN); a comment made on it is a draft for GitHub, review/github-drafts.json,
 which reaches no session: Push sends the drafts as your pending review, which you submit on GitHub. The
 review's text, which GitHub shows over those comments, is kept with the drafts: Claude writes it when the
-page asks, you edit it there (review_text()). Run again with another head (the PR got commits), the head's texts are read
+page asks, you edit it there (review_text()), and a push sends it with them; Submit, in the page's drawer,
+pushes and then submits the review on GitHub as a comment, an approval or a request for changes (submit()). Run again with another head (the PR got commits), the head's texts are read
 anew and what was accepted stays, so a change still in the head stays reviewed; with another base (the
 PR was rebased), what was accepted is put into the new base's text where it fits, as a git review's is
 carried over (rebased_text() in plugins/git.py).
@@ -341,14 +342,16 @@ class Source:
     def outline_extra(self):
         """What a PR review's page shows with the overview, in the same drawer (review): the review's text
         (body, time, by), how many drafts were added, edited or deleted since it was written (changed), how
-        many there are (drafts), and where an ask for the text is (asked, as Review.asked_state() says)."""
+        many there are (drafts), where an ask for the text is (asked, as Review.asked_state() says), and
+        whether the server has the token a push and Submit need (canPush)."""
         if not self.of.get('pr'):
             return {}
         text = self.review_text() or {}
         now, seen = self.seen_drafts(self.drafts()), text.get('seen') or {}
         return {'review': {'body': text.get('body') or '', 'time': text.get('time'), 'by': text.get('by'),
                            'changed': sum(now.get(c) != seen.get(c) for c in now.keys() | seen.keys()) if text else 0,
-                           'drafts': len(now), 'asked': self.review.asked_state('text')}}
+                           'drafts': len(now), 'asked': self.review.asked_state('text'),
+                           'canPush': bool(os.environ.get('GITHUB_TOKEN'))}}
 
     def outline_signature(self):
         """What changes with what outline_extra() shows: the drafts' file."""
@@ -457,7 +460,8 @@ class Source:
         with lock:
             drafts = self.drafts()
             sent = [self.pushed_form(c) for c in drafts['comments']]
-        got = github.push(*self.pr(), self.of['head'], sent, drafts.get('last'))
+        # With them the review's text, which heads the pending review's.
+        got = github.push(*self.pr(), self.of['head'], sent, drafts.get('last'), body=(self.review_text() or {}).get('body') or '')
         acts = {step['id']: step for step in got['plan']}
         with lock:
             drafts = self.drafts()
@@ -473,8 +477,41 @@ class Source:
                 drafts['last'] = got['review']
             self.keep_drafts(drafts)
         is_in = lambda c: (c.get('pushed') or {}).get('body') == c.get('text')
+        text = got.get('text') or {}
+        # review: your pending review there now, if any; textLeft: why its text is not the one here.
         return {'pushed': sum(map(is_in, drafts['comments'])), 'left': [c['left'] for c in drafts['comments'] if c.get('left')],
-                'url': got['url'], 'error': got.get('error')}
+                'url': got['url'], 'error': got.get('error'), 'review': (got.get('review') or {}).get('review'),
+                'textLeft': text.get('why') if text.get('act') == 'leave' else None}
+
+    def submit(self, event, lock):
+        """Submits the review to the PR, on the user's click alone: a push first, so that your pending
+        review has the drafts and the text as they read here, then what Submit review does on GitHub, as
+        event (COMMENT, APPROVE or REQUEST_CHANGES; base/github.py's submit()). Nothing is submitted where
+        the push failed or left a draft or the text out. Submitted, the drafts it had are GitHub's own
+        threads and the text went with them: the record's copy of GitHub says so at once, and is asked for
+        anew behind the page. Returns the push's answer with {submitted, state, reviewUrl}."""
+        github = redpen.shared('github')
+        if event not in github.EVENTS:
+            raise redpen.Refusal(400, 'A review is submitted as COMMENT, APPROVE or REQUEST_CHANGES.')
+        got = self.push(lock)
+        if got['error'] or got['left'] or got['textLeft']:
+            return {**got, 'submitted': False}
+        try:
+            done = github.submit(*self.pr(), self.of['head'], got['review'], event)
+        except github.Refused as e:
+            return {**got, 'submitted': False, 'error': str(e)}
+        with lock:
+            drafts = self.drafts()
+            drafts.pop('text', None)
+            drafts.pop('last', None)
+            self.keep_drafts(drafts)
+            cache = self.github_cache()
+            data = cache.get('data') or {}
+            data['reviews'] = ([r for r in data.get('reviews') or [] if r.get('id') != done['review']] +
+                               [{'id': done['review'], 'state': done['state']}])
+            redpen.write_atomic(self.review.folder / 'github.json', json.dumps({**cache, 'data': data, 'checked': 0}, ensure_ascii=False).encode())
+        self.on_page_load(lock)
+        return {**got, 'submitted': True, 'state': done['state'], 'reviewUrl': done['url']}
 
     def pushed_form(self, comment):
         """A draft as base/github.py's push() takes it: on its lines (side L, the base's; R, the head's)

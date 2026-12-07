@@ -1519,8 +1519,10 @@ button.commitFile.out:hover:not(:disabled) {
   resize: vertical;
 }
 
-#outline .reviewText .foot {
+#outline .reviewText .foot,
+#outline .reviewFoot .foot {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 

@@ -172,6 +172,9 @@ const state = {
   isPrReview: false,
   textEdit: null,
   isPurposeOpen: null,
+  // What the review is submitted as, by GitHub's name for it, and whether Submit waits for its second click.
+  reviewEvent: 'COMMENT',
+  isSubmitAsked: false,
   // The comment or reply being written under a folder of the list: its path and the text so far.
   folderReply: null,
   // What Cmd+Z undid, by History's ids, the last undone last: what Cmd+Shift+Z redoes, until the next
@@ -2524,6 +2527,9 @@ function reviewParts(review) {
   head.append(span('title', 'Review text'));
   const editing = state.textEdit;
   if (!editing) {
+    if (review.body) {
+      button(head, 'Copy', () => copyReviewText(review.body), 'quiet').title = 'Copy the review\'s text as written, to paste on GitHub';
+    }
     button(head, 'Edit', () => editReviewText(review.body), 'quiet').title = review.body ? 'Edit the review\'s text' : 'Write the review\'s text yourself';
   }
   if (review.asked) {
@@ -2579,10 +2585,98 @@ function reviewParts(review) {
     const last = thread.entries.at(-1);
     const where = thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
       : blockPlace(thread.isFile ? { path: thread.path } : thread);
-    button(row, where, () => queued(() => showComment(thread)), 'where').title =`${thread.path || where}\n${last.left ? `not pushed: ${last.left}` : last.state === 'pushed' ? 'in your pending review on GitHub' : 'not pushed'}`;
+    button(row, where, () => queued(() => showComment(thread)), 'where').title = `${thread.path || where}\n${last.left ? `not pushed: ${last.left}` : last.state === 'pushed' ? 'in your pending review on GitHub' : 'not pushed'}`;
     row.append(span('note', last.text.trim().split('\n')[0]));
   }
-  return [text, comments];
+  return [text, comments, reviewFoot(review, drafts.length)];
+}
+
+// What a review is submitted as: GitHub's name for it, the menu's word, and the words that say it.
+const reviewEvents = {
+  COMMENT: { label: 'Comment', as: 'as a comment', note: 'what you think, with no verdict' },
+  APPROVE: { label: 'Approve', as: 'as an approval', note: 'the PR may be merged' },
+  REQUEST_CHANGES: { label: 'Request changes', as: 'as a request for changes', note: 'to be addressed before it is merged' },
+};
+
+// Under a PR review's text and comments, how they leave for GitHub. With a token: Submit, as a comment, an
+// approval or a request for changes, which pushes them and submits the review, on a second click, as a
+// submitted review is not taken back; and Push as pending, which leaves it for you to submit there.
+// Without one, the way to post them by hand.
+function reviewFoot(review, count) {
+  const foot = document.createElement('section');
+  foot.className = 'item reviewFoot';
+  const row = foot.appendChild(document.createElement('div'));
+  row.className = 'foot';
+  if (!review.canPush) {
+    foot.prepend(Object.assign(document.createElement('p'), {
+      className: 'none',
+      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text here and its comments from the bar, and submit it on the PR.',
+    }));
+    row.append(span('spring', ''));
+    if (state.pr) {
+      button(row, 'Open the PR ↗', () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = 'The PR\'s files on GitHub, where a review is written and submitted';
+    }
+    return foot;
+  }
+  const event = reviewEvents[state.reviewEvent];
+  const with_ = [review.body ? 'its text' : '', count ? `${count} comment${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+  if (state.isSubmitAsked) {
+    foot.prepend(Object.assign(document.createElement('p'), {
+      textContent: `Submit the review on GitHub ${event.as}${with_ ? `, with ${with_}` : ', with no word'}? Everyone on the PR sees it from then on, and it is not taken back from here.`,
+    }));
+    row.append(span('spring', ''));
+    button(row, 'Cancel', () => askSubmit(false), 'quiet');
+    button(row, `Submit ${event.as}`, submitReview, 'main');
+    return foot;
+  }
+  const choosing = button(row, `${event.label} ▾`, () => toggleMenu(choosing, Object.entries(reviewEvents).map(([name, each]) => ({
+    label: each.label,
+    note: each.note,
+    isChosen: name === state.reviewEvent,
+    act: () => {
+      state.reviewEvent = name;
+      renderOverview();
+    },
+  }))), 'quiet');
+  choosing.title = 'What the review is submitted as';
+  choosing.setAttribute('aria-haspopup', 'menu');
+  button(row, 'Submit…', () => askSubmit(true), 'main').title = `Push the text and the comments to your pending review, and submit it on GitHub ${event.as}: asks once more`;
+  row.append(span('spring', ''));
+  button(row, 'Push as pending', push, 'quiet').title = 'Send the text and the comments to your pending review, which GitHub shows you alone until you submit it there';
+  return foot;
+}
+
+function askSubmit(isAsked) {
+  state.isSubmitAsked = isAsked;
+  renderOverview();
+}
+
+// Submit's second click: the server pushes the drafts and the text, then submits the review. The toast says
+// what GitHub made of it, or why nothing was submitted.
+function submitReview() {
+  return queued(async () => {
+    state.isSubmitAsked = false;
+    try {
+      const { submitted, pushed, left, error, textLeft, reviewUrl, url } = await asked('/github-submit', { event: state.reviewEvent });
+      if (submitted) {
+        toast(`Submitted on GitHub ${reviewEvents[state.reviewEvent].as}`, reviewUrl ? 'Open it ↗' : null, () => openApart(reviewUrl));
+      } else {
+        const said = [error || '', left.length ? `${left.length} comment${left.length === 1 ? '' : 's'} not pushed: ${left[0]}` : '', textLeft || ''];
+        toast(`Not submitted: ${said.filter(Boolean).join('; ')}`, pushed ? 'Your pending review ↗' : null, () => openApart(url));
+      }
+    } catch (error) {
+      toast(error.message);
+    }
+    await refresh();
+    await drawOverview();
+  });
+}
+
+// The review's text as written, to paste on GitHub where the server cannot push it, or to keep.
+async function copyReviewText(body) {
+  const isCopied = await copied(body);
+  toast(isCopied ? 'Copied the review\'s text' : 'Copying failed: the page could not reach the clipboard',
+    isCopied && state.pr ? 'Open the PR ↗' : null, () => openApart(state.pr.filesUrl || state.pr.url));
 }
 
 // A PR review's drafts for GitHub, in the order the threads are stepped through.
@@ -3182,10 +3276,13 @@ function runGoogleDocs(what) {
 function push() {
   return queued(async () => {
     try {
-      const { pushed, left, url, error } = await asked('/github-push', {});
+      // review: your pending review there, which may hold the review's text alone; textLeft: why its text
+      // is not the one here.
+      const { pushed, left, url, error, review, textLeft } = await asked('/github-push', {});
       const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} in your pending review on GitHub` : '',
-        left.length ? `${left.length} not pushed: ${left[0]}` : '', error ? `GitHub: ${error}` : ''];
-      toast(said.filter(Boolean).join('; '), pushed ? 'Submit it there ↗' : null, () => window.open(url, '_blank', 'noopener'));
+        !pushed && review && !error ? 'The review\'s text is in your pending review on GitHub' : '',
+        left.length ? `${left.length} not pushed: ${left[0]}` : '', textLeft || '', error ? `GitHub: ${error}` : ''];
+      toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? 'Submit it there ↗' : null, () => window.open(url, '_blank', 'noopener'));
     } catch (error) {
       toast(error.message);
     }

@@ -1,7 +1,7 @@
 """GitHub's API, for redpen's parts: a PR's review comments, comments and reviews read page by page with their
 ETags, the PR's own title and state, its review threads with their resolved state (GraphQL, with a token), a
 PR's addresses on GitHub (pr_url(), files_url(), line_url()), and what a part writes there: your comments as
-your pending review, never submitted (push()), a thread resolved or reopened (settle()), anything else by
+your pending review (push()), which submit() submits on your word, a thread resolved or reopened (settle()), anything else by
 ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API sends every call to a stand-in for
 GitHub's API instead, a test's."""
 import hashlib, json, os, re, time, urllib.error, urllib.request
@@ -166,7 +166,7 @@ THREAD = ('mutation($r:ID!,$p:String!,$l:Int!,$s:DiffSide!,$b:String!){addPullRe
           '{pullRequestReviewId:$r,path:$p,line:$l,side:$s,body:$b}){thread{comments(first:1){nodes{fullDatabaseId}}}}}')
 
 
-def push(slug, n, head, cs, last, dry=False):
+def push(slug, n, head, cs, last, dry=False, body=''):
     """Your comments cs as your pending review on the PR slug#n, whose head the page shows is head, never
     submitted: you submit it on GitHub. With dry, only what it would do, after reading your pending review.
     cs [{id, body, path, line, end, side, where, quote, pushed}]: where it is in the PR's files (side L or R),
@@ -174,12 +174,13 @@ def push(slug, n, head, cs, last, dry=False):
     or for one without a line where it is in the docs and its quote, and pushed what an earlier push made
     of it, {review, id, body}; last what it made the review, {review, body}.
 
-    A comment without a line goes in the review's own text. Your pending review is your review in state
+    The review's own text is body, what you wrote for it, then each comment without a line. Your pending review is your review in state
     PENDING, which GitHub shows its author alone, one per PR. Without one, a push starts it (POST .../reviews
     with no event) with every comment; with one, a comment new to it is added to it, one already in it and
     edited here since is updated, and the review's text rewritten, unless edited on GitHub since. One in a
     review you submitted is left out. Returns {plan: [{id, act, why}], pushed: {comment id: pushed}, review:
-    {review, body} once there is one, url: where to submit it, error}, act one of add, update, text (in the
+    {review, body} once there is one, text: {act, why}, what became of the review's text (text, same or
+    leave), url: where to submit it, error}, act one of add, update, text (in the
     review's text), same (there already, as it reads here) and leave (why says why)."""
     norm, side = lambda t: ' '.join((t or '').split()), {'L': 'LEFT', 'R': 'RIGHT'}
     out = {'plan': [], 'pushed': {}, 'review': None, 'url': files_url(slug, n), 'error': None}
@@ -209,14 +210,16 @@ def push(slug, n, head, cs, last, dry=False):
                                  'submit or discard it on GitHub, then push again')
         (adds if act == 'add' else edits if act == 'update' else []).append(c)
         out['plan'].append({'id': c['id'], 'act': act, 'why': why})
-    # The comments without a line, as the review's text: each its place in the docs, the quoted text and the
-    # comment. It is rewritten while it reads as the last push left it.
-    text = '\n\n---\n\n'.join(f"**{c['where']}**\n\n" + (f"> {q}\n\n" if (q := short(c.get('quote'))) else '') + c['body'] for c in texts)
+    # The review's text: what you wrote for it, then the comments without a line, each its place in the docs,
+    # the quoted text and the comment. It is rewritten while it reads as the last push left it.
+    text = '\n\n---\n\n'.join([body.strip()] * bool(body.strip()) + [
+        f"**{c['where']}**\n\n" + (f"> {q}\n\n" if (q := short(c.get('quote'))) else '') + c['body'] for c in texts])
     now = norm((pending or {}).get('body'))
     act, why = (('same', None) if pending and now == norm(text) else ('text', None) if not now or now == norm(last.get('body'))
                 else ('leave', "the review's text was edited on GitHub: left as it reads there"))
     out['plan'] += [{'id': c['id'], 'act': act, 'why': why} for c in texts]
-    writing = bool(texts) and act == 'text'
+    out['text'] = {'act': act, 'why': why}
+    writing = bool(text) and act == 'text'
     if pending:
         out['review'] = {'review': pending['id'], 'body': last.get('body')}
     if dry or not adds and not edits and not writing:
@@ -252,7 +255,22 @@ def push(slug, n, head, cs, last, dry=False):
     return out
 
 
-SETTLE = 'mutation($t:ID!){%s(input:{threadId:$t}){thread{isResolved resolvedBy{login}}}}'
+EVENTS = ('COMMENT', 'APPROVE', 'REQUEST_CHANGES')
+
+
+def submit(slug, n, head, review, event):
+    """Submits your pending review of the PR slug#n (review, its id, as push() left it) as event, one of
+    EVENTS: what Submit review does on GitHub, which shows it to everyone from then on. With no pending
+    review, a review of that event alone, on the commit head (an approval with no word). Returns {state,
+    url} as GitHub answers; Refused, in its words, when it says no (your own PR takes a comment alone)."""
+    if not os.environ.get('GITHUB_TOKEN'):
+        raise Refused('the server has no GITHUB_TOKEN, which submitting needs')
+    got = (ask('POST', f'/repos/{slug}/pulls/{n}/reviews/{review}/events', {'event': event}) if review else
+           ask('POST', f'/repos/{slug}/pulls/{n}/reviews', {'commit_id': head, 'event': event}))
+    return {'review': got.get('id'), 'state': got.get('state'), 'url': got.get('html_url')}
+
+
+SETTLE ='mutation($t:ID!){%s(input:{threadId:$t}){thread{isResolved resolvedBy{login}}}}'
 
 
 def settle(thread, resolved):

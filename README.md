@@ -579,7 +579,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   lines as they read, to edit. **Push N to GitHub** sends the drafts as your pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
   overview item's, a folder's) in the review's text by their place; a draft edited on GitHub since, or
-  under a review you submitted, is left, and the toast says why. Submit the review on GitHub; its
+  under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
 - A draft's row in the strip's list links its lines among the PR's files on GitHub (**↗**, at the
@@ -602,8 +602,20 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Edit** changes it in place (Save or Cmd+Enter; Esc leaves it as it was), and the text is then
   yours: Claude's replaces it only once **Write again** asks. Under the text the drawer says who left it
   as it reads and when, and how many comments were made, edited or deleted since. It is kept with the
-  drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`). A push does not send it
-  yet: the pending review's text is still the drafts GitHub takes on no line. On the doc page a drawer
+  drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`), and **Copy** beside Edit
+  copies it as written. A push sends it with the drafts: it heads the pending review's text, over the
+  drafts GitHub takes on no line, and is put there again once edited here, unless that text was edited
+  on GitHub since, which the toast says. Under the comments the drawer has how the review leaves for
+  GitHub (with `GITHUB_TOKEN` in the server's environment): what it is submitted as, **Comment**,
+  **Approve** or **Request changes**; **Submit…**, which asks once more, as a submitted review is not
+  taken back, then pushes the drafts and the text and submits the review (`Source.submit()`, the page's
+  POST `/github-submit`; `submit()` in `base/github.py`: your pending review's `…/events`, or with
+  nothing pending a review of the event alone); and **Push as pending**, which leaves it for you to
+  submit there. Nothing is submitted where the push failed or left a draft or the text out, and
+  GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
+  GitHub's own threads, the text is gone with them, and GitHub is asked for the PR's comments anew.
+  Without a token the drawer says so there, with **Open the PR ↗**: the text is copied from it and the
+  comments from the bar, to post by hand. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 

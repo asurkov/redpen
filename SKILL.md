@@ -133,7 +133,10 @@ EOF
 What the review comes to in a sentence or two, then its main points in the comments' order, a line or
 two each: what the comments bear out, not the comments again, and nothing they do not say. The user
 edits it on the page; a text they edited is kept, and the command refuses a new one until their **Write
-again** asks for it. `"body"` and an overview's `"items"` may go in one JSON.
+again** asks for it. `"body"` and an overview's `"items"` may go in one JSON. A push sends the text at
+the head of the pending review, and the drawer's **Submit…** (Comment, Approve or Request changes; it
+needs `GITHUB_TOKEN` in the server's environment) pushes and submits the review on the user's second
+click. Pushing and submitting are the user's clicks alone: never do either for them.
 
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
