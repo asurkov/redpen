@@ -270,7 +270,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the lines of the source the blocks the selection is in come from, a changed block's being its
   change's new lines, and **Copy source** copies those lines; a click elsewhere takes them away. In a
   PR's review, whose comments are drafts for GitHub, the button and its box say **Comment**. The
-  buttons stand on a ground of their own, in the tone of the current change's bar in the source. A
+  buttons stand on a ground of their own, in the tone of the current change's bar in the source, the
+  one that leads filled: Accept on a change to review, Revise on text selected, Open on a change of
+  another file. A
   click elsewhere in a changed block picks its change. `t` and `Shift+t` step
   through the threads there, on changes and blocks alike. What is pending in the source and no change
   of the doc takes (a paragraph wrapped anew, a list renumbered, a comment, a link's

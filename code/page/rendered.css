@@ -268,10 +268,16 @@ th.reviewed {
   cursor: default;
 }
 
+/* The one that leads (fillChip() in views/rendered.js), as the page's main button. */
 .chip button.main {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--ground);
+}
+
+.chip button.main:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.08);
 }
 
 .chip button.goOn {
@@ -290,6 +296,12 @@ th.reviewed {
   color: var(--dim);
   font: 10px/12px ui-monospace, Menlo, monospace;
   vertical-align: 1px;
+}
+
+/* On the filled button, in its own ink. */
+.chip button.main[data-key]::after {
+  border-color: color-mix(in srgb, var(--ground) 55%, transparent);
+  color: var(--ground);
 }
 
 /* Not .note, a ReSpec spec's own, boxed. */
