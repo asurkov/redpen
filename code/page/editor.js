@@ -986,8 +986,11 @@ export function entrySaid(row, head, entry, quote, on) {
   if (!canEdit || draftEdit.id !== entry.id) {
     if (canEdit) {
       button(head, 'Edit', () => {
+        // Opening for as long as the redraw takes: every drawing of the thread sees it (the source's, under
+        // a rendered doc, and the doc's own), and the one in sight takes the keys.
         Object.assign(draftEdit, { id: entry.id, text: entry.text, isOpening: true });
         on.redraw();
+        draftEdit.isOpening = false;
       }, 'quiet').title = 'Reword the comment';
     }
     if (entry.state === 'draft') {
@@ -1017,9 +1020,17 @@ export function entrySaid(row, head, entry, quote, on) {
   foot.append(spring());
   button(foot, 'Cancel', cancel, 'quiet');
   button(foot, 'Save', save, 'main');
-  if (draftEdit.isOpening) {
-    draftEdit.isOpening = false;
-    requestAnimationFrame(() => input.focus());
+  // The box takes the keys as it opens, and again when drawn anew while it had them; only where it is in
+  // sight: a thread of the file's is drawn in the source too, which a rendered doc covers.
+  const wasTyping = document.activeElement?.dataset?.draft === entry.id;
+  input.dataset.draft = entry.id;
+  if (draftEdit.isOpening || wasTyping) {
+    requestAnimationFrame(() => {
+      const box = input.getBoundingClientRect();
+      if (box.width && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === input) {
+        input.focus();
+      }
+    });
   }
 }
 

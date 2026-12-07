@@ -1807,7 +1807,9 @@ function drawList() {
     state.areUnchangedShown, state.areReviewedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
     shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
-      ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path]);
+      ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path,
+    // A folder's draft opened to reword, or closed (draftEdit).
+    draftEdit.id]);
   if (drawing === drawn.list) {
     return;
   }
