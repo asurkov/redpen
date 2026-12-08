@@ -1211,7 +1211,7 @@ function drawRenderedThreads(isForced = false) {
       const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
-      head.append(thread === lost ? `${on}, which the doc does not show: v shows the source` : on, span('spring', ''));
+      head.append(thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on, span('spring', ''));
       button(head, 'Close', () => {
         shutAt = currentAt();
         drawRenderedThreads(true);

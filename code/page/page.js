@@ -1194,13 +1194,23 @@ function chosenOver(file) {
   return fileViews.find(view => view.isChoice && state.chosen.has(view.name) && view.isFor(file)) || null;
 }
 
-// Shows the open file in the view (one the switch offers) or, chosen already, back in the source; keeps
-// the choice for the next file of its kind.
+// The thread in sight, where it is on the open file, with its line in the file's source ({thread, line}):
+// the place the file's other view opens at. No line for a thread on the text the source does not show.
+function steppedPlace() {
+  const thread = state.isThreadLeft ? null : state.threads.find(candidate => candidate.id === state.thread && candidate.key === state.key);
+  const right = views[state.sourceView]?.right;
+  return thread && { thread, line: thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined };
+}
+
+// Shows the open file in the view (one the switch offers) or, chosen already, back in the source: at the
+// thread in sight (steppedPlace()), which stays so; with none, the view at its first change, the source
+// where it was. Keeps the choice for the next file of its kind.
 function toggleView(view) {
   return queued(() => {
     const isOn = !state.chosen.has(view.name);
     keepView(view, isOn);
-    return show(state.key, isOn ? undefined : 'kept');
+    const place = steppedPlace();
+    return show(state.key, isOn ? place || undefined : place?.line ?? 'kept');
   });
 }
 
