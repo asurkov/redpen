@@ -157,6 +157,12 @@ export function createRenderedView(given) {
     // A comment's icon clicked in the doc, a toggle: its thread is the one shown, washed in the doc, the
     // panel under the doc open; clicked again while it shows, the panel is put away and the wash with it, and
     // a block that was current for its thread alone is so no more.
+    // A link followed in the doc, to a place in it: the browser's history gets the place it was clicked
+    // from and the one it led to, so Back returns the reader, and Forward takes them there again.
+    jumped: (from, to) => {
+      history.replaceState({ ...history.state, docPlace: { key: state.key, top: from } }, '');
+      history.pushState({ docPlace: { key: state.key, top: to } }, '');
+    },
     talked: id => {
       const isShown = state.thread === id && shutAt === null && areThreadsShown();
       state.thread = isShown ? null : id;
@@ -171,7 +177,23 @@ export function createRenderedView(given) {
       }
     },
   });
+  window.addEventListener('popstate', event => queued(() => returnTo(event.state?.docPlace)));
   return renderedFileView;
+}
+
+// Goes back to a place of a doc the history kept ({key, top}, see jumped above): its file is shown again
+// where another is by now, and the doc stands as far down as it did. A file the review has no more, or one
+// that shows its source by now, is left as it is.
+async function returnTo(place) {
+  if (!place || !state.files.some(file => file.key === place.key)) {
+    return;
+  }
+  if (place.key !== state.key) {
+    await show(place.key);
+  }
+  if (state.key === place.key && renderedView.frame.offsetParent) {
+    renderedView.frame.contentWindow.scrollTo(0, place.top);
+  }
 }
 
 // Whether a file can show rendered, its text being shown: Markdown, or a file of a ReSpec spec, not a link.

@@ -552,7 +552,8 @@ export class RenderedView {
 
   // A click on a change picks it, and so does one elsewhere in a block it changes; one on a block shown
   // unchanged picks it for its thread, if it has one; with text selected, what the selection ends in is
-  // picked. A link in the doc to a place in it scrolls there; one to the web opens apart from
+  // picked. A link in the doc to a place in it scrolls there, which the page hears of (handlers.jumped(from,
+  // to), how far down the doc was and is); one to the web opens apart from
   // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
   follow(event) {
     if (this.chip?.contains(event.target)) {
@@ -575,7 +576,12 @@ export class RenderedView {
     event.preventDefault();
     const href = link.getAttribute('href');
     if (href.startsWith('#')) {
-      this.frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+      const target = this.frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)));
+      if (target) {
+        const from = this.frame.contentWindow.scrollY;
+        target.scrollIntoView();
+        this.handlers.jumped?.(from, this.frame.contentWindow.scrollY);
+      }
     } else if (/^https?:/i.test(href)) {
       window.open(href, '_blank', 'noopener');
     }
