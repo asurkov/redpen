@@ -338,9 +338,19 @@ const filesUnder = folder => [...folder.files, ...folder.folders.flatMap(filesUn
 // What the page takes up again after loading itself: the view, the file and the line at the top.
 const resumed = 'redpenResumed';
 
-// Loads the page again, as its code changed, unless something typed would be lost; says whether.
+// Loads the page again, as its code changed, unless something typed or selected would be lost, in the page
+// or in a frame of it (a rendered doc's comment box is in its frame); says whether. Not loaded, it is
+// tried again at the next look.
 function loadAgain() {
-  if ([...document.querySelectorAll('textarea')].some(input => input.value.trim())) {
+  const docs = [document, ...[...document.querySelectorAll('iframe')].map(frame => {
+    try {
+      return frame.contentDocument;
+    } catch {
+      return null;
+    }
+  }).filter(Boolean)];
+  if (docs.some(doc => [...doc.querySelectorAll('textarea')].some(input => input.value.trim())
+      || !(doc.defaultView?.getSelection()?.isCollapsed ?? true))) {
     return false;
   }
   try {
