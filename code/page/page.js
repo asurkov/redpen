@@ -1159,9 +1159,14 @@ function openOutlined(outlined) {
 }
 
 // A thread's lines in its text as that text reads now, as the views find them (placed() in places.js):
-// where the text moved, the copy of its quote it was made on. Read once per file shown.
+// where the text moved, the copy of its quote it was made on. Read once per file shown. A thread on
+// another file than the open one (a spec's other file, in its doc) is at its own lines: the open text is
+// not its text.
 let threadsPlaced = { opened: null };
 function threadLines(thread) {
+  if (thread.key !== state.key) {
+    return [thread.start, thread.end];
+  }
   if (threadsPlaced.opened !== state.opened) {
     threadsPlaced = { opened: state.opened, texts: {}, lines: new Map() };
   }
