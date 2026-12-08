@@ -1543,23 +1543,28 @@ function unfold(path) {
   }
 }
 
-// How many of the threads, in the order they are stepped through, are behind the reader's place: those of
-// the files before the open one, and of the open file (shown rendered, a spec's files, one doc) those its
-// view says are above what is in sight (isThreadBehind()); none where no file of the review is open.
-function threadsBehind(threads) {
+// The thread a step from the reader's place goes to, of the threads in the order they are stepped through:
+// forwards the first at or after that place, backwards the last behind it, round the ends where there is
+// none. Behind are the threads of the files before the open one, and of the open file (shown rendered, a
+// spec's files, one doc) those its view says are above what is in sight (isThreadBehind()); one the view
+// cannot place is neither, and is reached by the steps after. With no file of the review open, the first
+// thread, or the last.
+function threadFromPlace(threads, direction) {
   const open = state.files.find(file => file.key === state.key);
-  if (!open) {
-    return 0;
-  }
   const rank = file => file.readingOrder ?? state.files.indexOf(file);
-  const spec = state.shown === renderedView && open.spec;
-  return threads.filter(thread => {
+  const spec = state.shown === renderedView && open?.spec;
+  const isBehind = thread => {
     const file = state.files.find(candidate => candidate.key === thread.key);
-    if (!file) {
+    if (!open || !file) {
       return false;
     }
-    return file === open || (spec && file.spec === spec) ? Boolean(state.shown?.isThreadBehind?.(thread)) : rank(file) < rank(open);
-  }).length;
+    if (file !== open && !(spec && file.spec === spec)) {
+      return rank(file) < rank(open);
+    }
+    return state.shown?.isThreadBehind ? state.shown.isThreadBehind(thread) : false;
+  };
+  return direction === 'next' ? threads.find(thread => isBehind(thread) === false) || threads[0]
+    : threads.findLast(thread => isBehind(thread) === true) || threads.at(-1);
 }
 
 // Steps to the next or previous thread, through every file's, round the ends: from the one last stepped
@@ -1572,9 +1577,7 @@ function stepThread(direction) {
     }
     const index = threads.findIndex(thread => thread.id === state.thread);
     const turn = direction === 'next' ? 1 : threads.length - 1;
-    // From the reader's place: as if from the last thread behind it, or, backwards, from the first not.
-    const from = index < 0 ? threadsBehind(threads) - (direction === 'next' ? 1 : 0) : index;
-    await showThread(threads[(from + turn + threads.length) % threads.length]);
+    await showThread(index < 0 ? threadFromPlace(threads, direction) : threads[(index + turn) % threads.length]);
   });
 }
 

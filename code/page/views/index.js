@@ -7,7 +7,8 @@
 // goTo(index) for n and p and after an action (afterAct); takeKey(key, event) for a, Space, r and d;
 // reviseFile() for the file bar's Revise; focusThread(thread), in place, where it can; redraw(), as a
 // poll finds new threads; topLine(), where the page loaded again goes back to; isThreadBehind(thread),
-// whether a thread of the file is above what is in sight, for a step from there; modes(ctx, place), its
+// whether a thread of the file is above what is in sight (undefined where it cannot place the thread),
+// for a step from there; modes(ctx, place), its
 // own toggles in the file bar (the rendered view's Diff, Old, New; the code view's Diff in All);
 // showMode(name), to one of them; shownSide(sides), the text it shows, where not the newer one alone
 // (the rendered view's Old). A
