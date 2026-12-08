@@ -277,10 +277,13 @@ export class RenderedView {
     return true;
   }
 
-  // The threads' place: after the buttons, where they stand under the block, else after the block. A field
-  // moved loses the keys: it stays where it stands already, and one moved has them back, its caret kept.
+  // The threads' place: after the buttons, where they stand under the block, else after the block; in a
+  // change of several blocks, after the one the thread stepped to is on (threadsAt), which may be far above
+  // its last. A field moved loses the keys: it stays where it stands already, and one moved has them back,
+  // its caret kept.
   seatThreads(anchor) {
-    const over = this.chip?.isConnected && !this.chip.classList.contains('floating') ? this.chip : anchor;
+    const at = this.threadsAt?.isConnected && !this.threadsAt.contains(anchor) ? this.threadsAt : null;
+    const over = at || (this.chip?.isConnected && !this.chip.classList.contains('floating') ? this.chip : anchor);
     if (!this.threadsBox || over.nextSibling === this.threadsBox) {
       return;
     }
@@ -412,7 +415,7 @@ export class RenderedView {
       const now = item.querySelector(':scope > .now');
       // A list's item added or rewritten is its box itself.
       return !now ? [] : item.tagName === 'DIV' ? [...now.children].flatMap(split) : [item];
-    });
+    }).filter(block => block !== this.chip && block !== this.threadsBox);
   }
 
   // What is selected in the doc, where it has words or a picture: blank space alone, which a double click

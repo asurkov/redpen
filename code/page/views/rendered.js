@@ -1130,6 +1130,9 @@ function drawRenderedThreads(isForced = false) {
   }
   // In the doc, under what is current, as a thread in the source stands under its lines; under the doc
   // with nothing current there (the whole file's threads), and for a comment on the whole file.
+  // Under the block of the thread stepped to, where it is one of a change's: its icon clicked shows it there.
+  const stepped = !renderedView.block && threads.find(thread => thread.id === state.thread);
+  renderedView.threadsAt = stepped ? threadBlock(stepped) : null;
   const isInDoc = renderedView.placeThreads(writing?.target?.isFile ? [] : boxes) && !writing?.target?.isFile;
   byId('renderedThreads').replaceChildren(...(isInDoc ? [] : boxes));
   byId('renderedThreads').hidden = isInDoc || !boxes.length;
