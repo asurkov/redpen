@@ -48,6 +48,10 @@ let leftChange = null;
 // What was current when the panel of threads under the doc was closed (currentAt()): closed till something
 // else is current, a thread is stepped to, or a comment's icon is clicked; null while it is open.
 let shutAt = null;
+// The accepted change, by its key, that reads plain though it is the current one: the one just accepted
+// from the doc, or one whose diff its toolbar's Hide diff put away. Null where the current one shows its diff,
+// as one picked by a click does; another change made current is so no more.
+let plainKey = null;
 let homes = {};
 let homesLoading = null;
 
@@ -302,7 +306,7 @@ function renderedSpec(pending) {
 function reviewOf(key) {
   const isAccepted = placedOf({ key, placed: state.rendered?.lines?.[key] })?.state === 'accepted';
   const stepped = state.isDocPage ? (areAcceptedOpen ? 'all' : 'pending') : state.view;
-  return { isAccepted, isOpen: stepped !== 'pending', isStepped: stepped === 'all' || !state.rendered?.lines || (stepped === 'accepted') === isAccepted };
+  return { isAccepted, isPlain: key === plainKey, isOpen: stepped !== 'pending', isStepped: stepped === 'all' || !state.rendered?.lines || (stepped === 'accepted') === isAccepted };
 }
 
 // How many of the doc's changes wait for their review, and how many are accepted.
@@ -359,11 +363,14 @@ function drawRenderedBar() {
   if (Object.values(homes).some(home => state.files.find(file => file.key === home.key)?.signature !== home.signature)) {
     reloadHomes();
   }
+  if (plainKey !== null && renderedChange()?.key !== plainKey) {
+    plainKey = null;
+  }
   const bar = byId('renderedBar');
   const { changes, current } = renderedView;
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, state.rendered, homesStamp(), current, block, changes.length, state.agent, state.delivery, selectedLines(),
+  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, plainKey, state.rendered, homesStamp(), current, block, changes.length, state.agent, state.delivery, selectedLines(),
     renderedView.selectedItems().length > 0]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
@@ -524,6 +531,15 @@ function fillChip(chip) {
   });
   made.disabled = goingOn.disabled = !spans.length;
   revise(`${words.title('change')} (r)`, !placed);
+  // An accepted change reads plain once accepted, and shows its diff when picked by a click: the way from
+  // one to the other, while the accepted ones are settled at all.
+  if (isAccepted && !reviewOf(change.key).isOpen) {
+    const isPlain = plainKey === change.key;
+    button(chip, isPlain ? 'Show diff' : 'Hide diff', () => {
+      plainKey = isPlain ? null : change.key;
+      drawRenderedBar();
+    }).title = isPlain ? 'Show what this accepted change changed, marked on the text' : 'Read the text as it is now, the change unmarked';
+  }
   // What changed since the accepted text is shown of the open file alone.
   if (earlier && !home) {
     button(chip, 'Show since', () => showSince(change)).title = 'Show what changed since the text you accepted, marked on the doc, to accept that alone';
@@ -664,6 +680,8 @@ function actRendered(isGoingOn = false) {
   if (selected) {
     return act(action, selected, isGoingOn);
   }
+  // Accepted, it reads plain at once, though it stays the current one: its diff is what was reviewed.
+  plainKey = action === 'accept' ? change.key : null;
   const spans = actedSpans(placed, action);
   if (!spans.length) {
     return toast('This change could not be placed in the source: v shows the source.');

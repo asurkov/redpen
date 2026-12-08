@@ -425,6 +425,11 @@ ins.current {
   background: color-mix(in srgb, var(--added) 28%, transparent);
 }
 
+/* An accepted one read plain though it is current (its toolbar's Hide diff, or just accepted). */
+ins.settled.current {
+  background: none;
+}
+
 del.current {
   background: color-mix(in srgb, var(--removed) 24%, transparent);
 }

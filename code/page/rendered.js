@@ -9,7 +9,7 @@ export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
   // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
   // the current one; reviewOf(key), how a change's review is: {isAccepted, isOpen: shown with its diff
-  // though accepted, isStepped: one n and p stop at}.
+  // though accepted, isPlain: read plain though it is the current one, isStepped: one n and p stop at}.
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
@@ -205,10 +205,10 @@ export class RenderedView {
     const doc = this.frame.contentDocument;
     doc?.querySelectorAll('.reviewed').forEach(block => block.classList.remove('reviewed'));
     for (const [index, change] of this.changes.entries()) {
-      const { isAccepted, isOpen } = this.handlers.reviewOf(change.key);
+      const { isAccepted, isOpen, isPlain } = this.handlers.reviewOf(change.key);
       for (const mark of change.marks) {
         mark.classList.toggle('accepted', isAccepted);
-        mark.classList.toggle('settled', isAccepted && !isOpen && index !== this.current);
+        mark.classList.toggle('settled', isAccepted && !isOpen && (index !== this.current || isPlain));
         if (isAccepted) {
           blockOf(mark).classList.add('reviewed');
         }
