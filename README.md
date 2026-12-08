@@ -351,7 +351,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   is current, and says which file it is on. A thread stepped to that the doc cannot place, on lines in
   none of its changes and in no block it shows unchanged, is under the doc too, over those, and says so;
   the doc stays where it is. `v` keeps the thread in sight, where it is on the open file: the
-  source opens at its line, and the doc shown again at the thread; with none, the source where it was.
+  source opens at its line, and the doc shown again at the thread, or, for one it cannot place, where
+  it stood, the thread under it; with none, the source where it was.
   A definition list's terms and definitions are blocks of their
   own, as a list's items are, so an edit of one term is accepted apart from an edit of the next.
   Source changes that do not render are counted, with **Show source**, not **Accept them**: whether

@@ -52,6 +52,9 @@ let shutAt = null;
 // from the doc, or one whose diff its toolbar's Hide diff put away. Null where the current one shows its diff,
 // as one picked by a click does; another change made current is so no more.
 let plainKey = null;
+// Where the doc stood as it gave way to the source ({key, top}: its file, and how far down it was), till a
+// doc is drawn again: a doc shown again at a thread it cannot place stands there.
+let leftAt = null;
 let homes = {};
 let homesLoading = null;
 
@@ -337,6 +340,8 @@ async function drawRendered(key, place) {
     const still = diff.blocks.filter(block => block?.[3] && block[4]);
     pairs = { key, byDisk: new Map(still.map(block => [block[0], block[4]])), byOrig: new Map(still.map(block => [block[4], block[0]])) };
   }
+  const left = leftAt;
+  leftAt = null;
   showRendered(true);
   const isLine = typeof place === 'number';
   const isPlaceKept = place === 'kept' || Boolean(place?.reading);
@@ -353,6 +358,10 @@ async function drawRendered(key, place) {
     focusLine(place);
   } else if (place?.thread) {
     focusThread(place.thread);
+    // One the doc cannot place has the doc where the reader left it for the source: v, and v again.
+    if (left?.key === key && lostThread()?.id === place.thread.id) {
+      renderedView.frame.contentWindow.scrollTo(0, left.top);
+    }
   } else if (place?.outlined) {
     const found = renderedIn(place.outlined);
     if (found.length) {
@@ -430,6 +439,9 @@ function renderedIn(outlined) {
 }
 
 function showRendered(isOn) {
+  if (state.isRenderedShown && !isOn && state.rendered) {
+    leftAt = { key: state.rendered.key, top: renderedView.frame.contentWindow?.scrollY || 0 };
+  }
   state.isRenderedShown = isOn;
   byId('rendered').hidden = !isOn;
   byId('work').classList.toggle('rendered', isOn);
