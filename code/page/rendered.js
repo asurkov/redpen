@@ -554,7 +554,7 @@ export class RenderedView {
   // unchanged picks it for its thread, if it has one; with text selected, what the selection ends in is
   // picked. A link in the doc to a place in it scrolls there, which the page hears of (handlers.jumped(from,
   // to), how far down the doc was and is); one to the web opens apart from
-  // the page; any other (a file beside it, say) goes nowhere, as the frame shows no other doc.
+  // the page; any other (a file beside it, say) is the page's to follow (handlers.linked(href)).
   follow(event) {
     if (this.chip?.contains(event.target)) {
       return;
@@ -584,6 +584,8 @@ export class RenderedView {
       }
     } else if (/^https?:/i.test(href)) {
       window.open(href, '_blank', 'noopener');
+    } else {
+      this.handlers.linked?.(href);
     }
   }
 }

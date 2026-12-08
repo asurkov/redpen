@@ -3532,6 +3532,8 @@ async function main() {
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
     drawProgress,
+    open,
+    openPlain,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);

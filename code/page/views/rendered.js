@@ -145,7 +145,7 @@ export const renderedFileView = {
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
 // threadBox, threadLines, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
-// drawProgress}.
+// drawProgress, open, openPlain}.
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
@@ -163,6 +163,7 @@ export function createRenderedView(given) {
       history.replaceState({ ...history.state, docPlace: { key: state.key, top: from } }, '');
       history.pushState({ docPlace: { key: state.key, top: to } }, '');
     },
+    linked: followFile,
     talked: id => {
       const isShown = state.thread === id && shutAt === null && areThreadsShown();
       state.thread = isShown ? null : id;
@@ -177,19 +178,79 @@ export function createRenderedView(given) {
       }
     },
   });
-  window.addEventListener('popstate', event => queued(() => returnTo(event.state?.docPlace)));
+  window.addEventListener('popstate', event => returnTo(event.state?.docPlace));
   return renderedFileView;
 }
 
-// Goes back to a place of a doc the history kept ({key, top}, see jumped above): its file is shown again
-// where another is by now, and the doc stands as far down as it did. A file the review has no more, or one
-// that shows its source by now, is left as it is.
+// Where a link of the open doc to a file leads: {path, id}, the file's path and the id of the place in it
+// the link names, if any. A path from the top (/docs/x.md) is from the review's top, as GitHub reads it; any
+// other is from the doc's folder. Null for a link that is no file's (mailto:, say).
+function linkedPlace(href) {
+  const from = href.startsWith('/') ? state.top : state.files.find(file => file.key === state.key)?.path;
+  if (!from || /^[a-z][a-z0-9+.-]*:/i.test(href)) {
+    return null;
+  }
+  try {
+    const url = new URL(href.replace(/^\/+/, ''), `file://${from.split('/').map(encodeURIComponent).join('/')}`);
+    return { path: decodeURIComponent(url.pathname), id: decodeURIComponent(url.hash.slice(1)) };
+  } catch {
+    return null;
+  }
+}
+
+// Follows a link of the open doc to a file: one of the review opens, rendered where it shows so, at the
+// place the link names or at its top; one of the tree the review has no change in opens as it is, in its
+// source. The history gets the place the link was clicked from and the one it led to, as for a link within
+// the doc (jumped above); its entry is made in the click, as a browser going back passes over one made
+// later, and says where the link led once that shows.
+async function followFile(href) {
+  const place = linkedPlace(href);
+  if (!place) {
+    return;
+  }
+  const frame = renderedView.frame;
+  const file = state.files.find(candidate => candidate.path === place.path);
+  if (!file && !(state.top && place.path.startsWith(state.top))) {
+    return toast(`The review has no file ${href.replace(/#.*$/, '')}.`);
+  }
+  const from = { key: state.key, top: frame.contentWindow.scrollY };
+  history.replaceState({ ...history.state, docPlace: from }, '');
+  history.pushState({ docPlace: from }, '');
+  if (!file) {
+    await queued(() => shell.openPlain(place.path));
+    // A file that did not open (the tree has none such, the page says) leaves no entry.
+    return state.plain === place.path ? history.replaceState({ docPlace: { plain: place.path } }, '') : history.back();
+  }
+  if (file.key !== state.key) {
+    await shell.open({ key: file.key });
+  }
+  if (state.key !== file.key) {
+    return history.back();
+  }
+  if (frame.offsetParent) {
+    const target = place.id && frame.contentDocument.getElementById(place.id);
+    if (target) {
+      target.scrollIntoView();
+    } else {
+      frame.contentWindow.scrollTo(0, 0);
+    }
+  }
+  history.replaceState({ docPlace: { key: file.key, top: frame.contentWindow.scrollY } }, '');
+}
+
+// Goes back to a place the history kept (see jumped and followFile() above): of a doc ({key, top}), whose
+// file is shown again where another is by now, and the doc stands as far down as it did; or a file the review
+// has no change in ({plain}, its path), shown again. A file the review has no more, or one that shows its
+// source by now, is left as it is.
 async function returnTo(place) {
+  if (place?.plain) {
+    return state.plain === place.plain ? undefined : queued(() => shell.openPlain(place.plain));
+  }
   if (!place || !state.files.some(file => file.key === place.key)) {
     return;
   }
   if (place.key !== state.key) {
-    await show(place.key);
+    await shell.open({ key: place.key });
   }
   if (state.key === place.key && renderedView.frame.offsetParent) {
     renderedView.frame.contentWindow.scrollTo(0, place.top);

@@ -295,7 +295,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   line, the next one below; a line of a file that is not Markdown opens in its source, the choice kept.
   A link in the doc to a place in it (a heading, a spec's definition) scrolls there and leaves an entry
   in the browser's history: Back returns to the place it was clicked from, opening its doc again if
-  another shows by then, and Forward goes to the link's place again.
+  another shows by then, and Forward goes to the link's place again. A link to another file (`other.md#its-heading`,
+  from the doc's folder, or `/docs/other.md` from the review's top) opens it the same way: a file of the
+  review rendered, at the heading named or at its top; a file the review has no change in as it is, in
+  its source. A link to the web opens apart from the page.
 - **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to
   its docs (`--docs`: a work tree's, a PR's, the Google Docs'), or any whose work files are all Markdown
   or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
