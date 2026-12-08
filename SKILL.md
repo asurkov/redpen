@@ -155,6 +155,19 @@ The drafts are the user's to read, delete and post, among their own: each says i
 your draft, and nothing reaches GitHub until they push or submit. Write the review's text from them
 (above) once they stand.
 
+**Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
+quotes the draft as it reads and gives the draft's id. Answer under it with `review.py --answer
+<comment id>`. Where they want the draft itself to read otherwise (shorter, with the reason added),
+reword it by its id, and it stays a draft of yours for them to post:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'
+{"comments": [{"id": "<draft id>", "text": "…"}]}
+EOF
+```
+
+Change no file of the PR for such an ask, and send nothing to GitHub.
+
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits

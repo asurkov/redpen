@@ -9,7 +9,7 @@
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, lastSaid } from '../editor.js';
 import { linesTarget } from '../places.js';
 import { byId, span } from '../ui.js';
 
@@ -1005,7 +1005,7 @@ function threadMarks() {
     shown: thread.shown,
     elements,
     isCurrent: thread.id === state.thread,
-    isAnswered: thread.entries.at(-1).by === 'claude',
+    isAnswered: lastSaid(thread).by === 'claude',
   }));
 }
 

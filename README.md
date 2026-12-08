@@ -623,8 +623,15 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   lines as they read, to edit: in the source, and in the rendered doc's box, where they are the
   source's lines of the text selected or of the change. A draft's thread says at its foot what becomes
   of it (a draft until a push sends it; once pushed, that it waits in your pending review), as its
-  state and not as an answer, and has there **Copy**, its text as written to paste on GitHub, and
-  **Open on GitHub ↗**, its lines among the PR's files. **Push N to GitHub** sends the drafts as your
+  state and not as an answer, and has there **Ask Claude**, **Edit**, which rewords it, **Copy**, its
+  text as written to paste on GitHub, and **Open on GitHub ↗**, its lines among the PR's files. **Ask
+  Claude** opens a reply under the draft that is no draft itself: it asks the agent about the draft (to
+  elaborate on it, to shorten or reword it) and goes to the session that made the review, as another
+  review's comment does (`askDelivery` in the listing says when); the agent answers under it
+  (`review.py --answer`) and rewords the draft where asked (`review.py --draft`, `{"id", "text"}`),
+  which is its draft from then on. What was asked and answered stays under the draft (the thread's
+  `asked`), is never pushed, and is a thread of its own once the draft is deleted; a review no session
+  made has no **Ask Claude**. **Push N to GitHub** sends the drafts as your
   pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
   overview item's, a folder's) in the review's text by their place. A comment on lines no hunk of the
@@ -681,7 +688,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   for the whole file), as drafts among your own: listed, pushed and submitted with them, each saying
   **Claude's draft** in its thread, not You, and in its row of the drawer's Comments, before its first
   line (`Source.add_drafts()` in `plugins/revisions.py`), until you reword it with **Edit**: it is
-  yours then. It keeps
+  yours then. A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
+  stands, the agent's draft from then on. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.

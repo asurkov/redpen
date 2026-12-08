@@ -424,7 +424,7 @@ export class DiffView {
     this.threads = threads;
     const placed = threads.map(thread => ({ thread, lines: this.placeOf(thread, model) })).filter(({ lines }) => lines);
     this.marks.set(placed.filter(({ lines }) => !lines.isRemoved && !lines.isFile).map(({ thread, lines }) => {
-      const kind = thread.entries.at(-1).by === 'claude' ? 'answered' : 'commented';
+      const kind = lastSaid(thread).by === 'claude' ? 'answered' : 'commented';
       return {
         range: new monaco.Range(lines.start, 1, lines.end, 1),
         options: {
@@ -547,6 +547,8 @@ export class DiffView {
       open: this.handlers.open,
       openable: this.openable(),
       since: this.handlers.sinceOf?.(thread),
+      askDelivery: this.askDelivery,
+      copy: this.handlers.copyDraft,
     }));
     // The editor must not take the thread's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
@@ -859,7 +861,7 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 export function threadBox(thread, writing, on) {
   const box = document.createElement('div');
   box.className = on.head ? 'commentBox'
-    : `thread${thread?.entries.at(-1).by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
+    : `thread${lastSaid(thread)?.by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
     head.className = 'head';
@@ -875,14 +877,17 @@ export function threadBox(thread, writing, on) {
     fold.appendChild(document.createElement('summary')).textContent = 'Changed since your comment';
     fold.appendChild(wordsDiff(on.since.was, on.since.now));
   }
-  for (const entry of thread?.entries || []) {
+  // A draft for elsewhere has under it what was asked of the agent about it, and its answers (asked).
+  const isDraft = entry => Boolean(thread.goesTo) && entry === thread.entries[0];
+  for (const entry of [...(thread?.entries || []), ...(thread?.asked || [])]) {
     const row = box.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
     head.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
     head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
-    entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });
+    // The draft's Edit is at the thread's foot, with what else is done to it (elsewhereFoot()).
+    entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: isDraft(entry) });
     leftWhy(row, entry);
     // The change the agent made in answer: a way to it, while the page lists its file.
     if (entry.change) {
@@ -897,22 +902,26 @@ export function threadBox(thread, writing, on) {
       }
     }
   }
-  const last = thread?.entries.at(-1);
-  const awaited = awaitedWords(on.agent, on.delivery, thread?.inText)[last?.state];
+  const last = lastSaid(thread);
+  // What is asked of the agent under a draft for elsewhere goes its own way there (on.askDelivery).
+  const isAsked = Boolean(thread?.goesTo && thread.asked?.length);
+  const awaited = thread?.goesTo && !isAsked ? null
+    : awaitedWords(on.agent, isAsked ? on.askDelivery : on.delivery, isAsked ? null : thread?.inText)[last?.state];
   // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in the
   // thread's foot what becomes of it (elsewhereFoot()).
-  if (last?.by === 'user' && awaited && !thread.goesTo) {
+  if (last?.by === 'user' && awaited) {
     const row = box.appendChild(document.createElement('div'));
     row.className = `entry claude awaited ${last.state}`;
     row.appendChild(document.createElement('div')).className = 'head';
-    row.lastChild.appendChild(document.createElement('b')).textContent = thread.goesTo || on.agent;
+    row.lastChild.appendChild(document.createElement('b')).textContent = on.agent;
     row.appendChild(Object.assign(document.createElement('div'), { className: 'said', textContent: awaited }));
   }
   const foot = document.createElement('div');
   foot.className = 'foot';
   if (writing) {
     const input = box.appendChild(document.createElement('textarea'));
-    input.placeholder = thread ? `Reply to ${on.agent}` : on.placeholder;
+    input.placeholder = thread?.goesTo ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
+      : thread ? `Reply to ${on.agent}` : on.placeholder;
     input.value = writing.text;
     input.addEventListener('input', () => {
       writing.text = input.value;
@@ -934,7 +943,7 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, on.delivery, on.inText), spring());
+    foot.append(goesWords(on.agent, thread?.goesTo ? on.askDelivery : on.delivery, on.inText), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
@@ -944,10 +953,17 @@ export function threadBox(thread, writing, on) {
     if (!on.head) {
       button(foot, 'Cancel', on.cancel, 'quiet');
     }
-    button(foot, thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
+    button(foot, thread?.goesTo ? `Ask ${on.agent}` : thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
     writing.input = input;
   } else if (thread.origin || thread.goesTo) {
-    elsewhereFoot(foot, thread, on.settle, { awaited: last.by === 'user' ? awaited : '', copy: on.copy });
+    const draft = thread.goesTo ? thread.entries[0] : null;
+    elsewhereFoot(foot, thread, on.settle, {
+      awaited: draft && awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
+      copy: on.copy,
+      ask: thread.canAsk && on.reply,
+      agent: on.agent,
+      edit: draft && draftEdit.id !== draft.id && (() => startEdit(draft, on.redraw)),
+    });
   } else if (thread.entries.some(entry => entry.state !== 'draft')) {
     button(foot, 'Reply', on.reply, 'quiet');
     button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
@@ -1038,16 +1054,23 @@ export function remoteWay(thread) {
   return way;
 }
 
-// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it: for a draft, what
+// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it. For a draft: what
 // becomes of it (awaited, the words: a push sends it, or it waits there to be submitted), said as its state
-// and not as an answer, and Copy, its text to paste there (copy(thread)), while it is not there; a way to
-// it there, or to its lines there, where it has one; and Resolve where it can be resolved from here
-// (settle(id, resolved)).
-export function elsewhereFoot(foot, thread, settle, { awaited, copy } = {}) {
+// and not as an answer; Ask, which opens a reply under it that asks the agent about it (ask(), where the
+// agent can be asked); Edit, which rewords it (edit()); and Copy, its text to paste there (copy(thread)),
+// while it is not there. Then a way to the thread there, or to its lines there, where it has one; and
+// Resolve where it can be resolved from here (settle(id, resolved)).
+export function elsewhereFoot(foot, thread, settle, { awaited, copy, ask, agent, edit } = {}) {
   if (thread.goesTo && awaited) {
     foot.append(Object.assign(document.createElement('span'), { className: 'status', textContent: awaited }), spring());
   }
-  if (thread.goesTo && copy && thread.entries.at(-1).state === 'draft') {
+  if (thread.goesTo && ask) {
+    button(foot, `Ask ${agent}`, ask, 'quiet').title = `Ask ${agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
+  }
+  if (thread.goesTo && edit) {
+    button(foot, 'Edit', edit, 'quiet').title = 'Reword the comment';
+  }
+  if (thread.goesTo && copy && thread.entries[0].state === 'draft') {
     button(foot, 'Copy', () => copy(thread), 'quiet').title = `Copy the comment as written, to paste on ${thread.goesTo}`;
   }
   if (thread.url || thread.lineUrl) {
@@ -1061,6 +1084,19 @@ export function elsewhereFoot(foot, thread, settle, { awaited, copy } = {}) {
   }
 }
 
+// What was said last in a thread: its last entry, or under a draft for elsewhere the last of what was asked
+// of the agent about it and answered, if anything was.
+export const lastSaid = thread => (thread?.asked?.length ? thread.asked : thread?.entries)?.at(-1);
+
+// Opens a draft for rewording (draftEdit), every drawing of its thread drawn anew (redraw()): opening for as
+// long as the redraw takes, so that every drawing sees it (the source's, under a rendered doc, and the doc's
+// own), and the one in sight takes the keys.
+function startEdit(entry, redraw) {
+  Object.assign(draftEdit, { id: entry.id, text: entry.text, isOpening: true });
+  redraw();
+  draftEdit.isOpening = false;
+}
+
 // The draft being reworded on the page, one at a time: its id and its text as typed so far, kept through
 // the redraws; none, with no id.
 export const draftEdit = { id: null, text: '' };
@@ -1068,18 +1104,13 @@ export const draftEdit = { id: null, text: '' };
 // What an entry of a thread says, in its row, and a draft's own buttons in the row's head: Edit, for one
 // of the user's the agent has not yet, or a PR's, which a push after it updates on GitHub; ✕, for one not
 // sent or pushed. While it is reworded (draftEdit) its text is in a box, with Save and Cancel. quote: the
-// lines its thread is on; on: uncomment(id), save(id, text), and redraw(), which draws the thread anew.
+// lines its thread is on; on: uncomment(id), save(id, text), redraw(), which draws the thread anew, and
+// isEditApart, its Edit standing elsewhere (a draft for GitHub's, at its thread's foot).
 export function entrySaid(row, head, entry, quote, on) {
   const canEdit = entry.by === 'user' && (entry.state === 'draft' || entry.state === 'pushed');
   if (!canEdit || draftEdit.id !== entry.id) {
-    if (canEdit) {
-      button(head, 'Edit', () => {
-        // Opening for as long as the redraw takes: every drawing of the thread sees it (the source's, under
-        // a rendered doc, and the doc's own), and the one in sight takes the keys.
-        Object.assign(draftEdit, { id: entry.id, text: entry.text, isOpening: true });
-        on.redraw();
-        draftEdit.isOpening = false;
-      }, 'quiet').title = 'Reword the comment';
+    if (canEdit && !on.isEditApart) {
+      button(head, 'Edit', () => startEdit(entry, on.redraw), 'quiet').title = 'Reword the comment';
     }
     if (entry.state === 'draft') {
       button(head, '✕', () => on.uncomment(entry.id), 'quiet').title = 'Delete the comment';

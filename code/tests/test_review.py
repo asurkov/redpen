@@ -2071,6 +2071,61 @@ class Revisions(unittest.TestCase):
             got = self.rv.source.push(threading.Lock())
         self.assertEqual(({call[0] for call in self.calls}, got['textLeft']), ({'GET'}, "the review's text was edited on GitHub: left as it reads there"))
 
+    def test_a_reply_under_a_draft_asks_the_agent_which_answers_under_it_and_rewords_the_draft(self):
+        who = scratch.session()
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#7', who))
+        key = listed(rv)['a.md']['key']
+        mine = rv.comment({'key': key, 'side': 'disk', 'start': 2, 'end': 2, 'quote': 'shared', 'text': 'Shared with what?'})
+        [(draft, _)] = rv.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'end': 1, 'text': 'Lower case, please.'}]})
+        place = {'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1'}
+        ask = rv.comment({**place, 'text': 'Say why.', 'thread': draft['id']})
+        # No draft for GitHub: it waits for the session that made the review, under the draft it asks about.
+        listing = rv.listing()
+        threads = {thread['id']: thread for thread in listing['threads']}
+        self.assertEqual((listing['delivery'], listing['askDelivery'], listing['toPush'], [c['id'] for c in listing['comments']], set(threads)),
+                         ('github', 'message', 2, [ask['id']], {mine['id'], draft['id']}))
+        said = lambda: [(entry['by'], entry.get('state'), entry['text']) for entry in {t['id']: t for t in rv.listing()['threads']}[draft['id']].get('asked', [])]
+        self.assertEqual(([entry['text'] for entry in threads[draft['id']]['entries']], threads[draft['id']]['canAsk'], said()),
+                         (['Lower case, please.'], True, [('user', 'draft', 'Say why.')]))
+        self.assertNotIn('asked', threads[mine['id']])
+        # The agent is told the draft as it reads, whose it is, and how to answer and to reword it; nothing of
+        # the PR is to be changed.
+        told = review.described(rv.comments(), rv)
+        self.assertIn(f"Draft {draft['id']}, your draft, on a.md:1 (comment {ask['id']}, a reply under it):", told)
+        self.assertIn('Lower case, please.', told)
+        self.assertIn('Reply: Say why.', told)
+        self.assertIn(f'--draft {rv.session}', told)
+        self.assertNotIn('Make the changes asked for', told)
+        rv.post(review.shared('channel'))
+        self.assertTrue(rv.answer(ask['id'], 'The others are lower case.'))
+        self.assertEqual(said(), [('user', 'sent', 'Say why.'), ('claude', None, 'The others are lower case.')])
+        # Reworded by its id, it stands where it stood, the agent's draft; the user's own is the agent's too
+        # once the agent reworded it.
+        kept = rv.source.add_drafts({'comments': [{'id': draft['id'], 'text': 'Lower case, as the other headings are.'},
+                                                  {'id': mine['id'], 'text': 'Shared with which file?'}]})
+        self.assertEqual([(c['id'], c['text'], c['draftedBy'], c['start']) for c, _ in kept],
+                         [(draft['id'], 'Lower case, as the other headings are.', 'Claude', 1), (mine['id'], 'Shared with which file?', 'Claude', 2)])
+        self.assertEqual((rv.listing()['toPush'], said()[-1][2]), (2, 'The others are lower case.'))
+        with self.assertRaises(review.Refusal) as refused:
+            rv.source.add_drafts({'comments': [{'id': 'gone', 'text': 'Nothing.'}]})
+        self.assertIn('the page has no draft gone', str(refused.exception))
+        # A review no session made has no one to ask; GitHub's own thread is answered there.
+        unowned = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#8', ''))
+        unowned.comment({**place, 'key': listed(unowned)['a.md']['key'], 'text': 'Lower case, please.'})
+        [thread] = unowned.listing()['threads']
+        self.assertIs(thread['canAsk'], False)
+        with self.assertRaises(review.Refusal) as refused:
+            unowned.comment({**place, 'key': listed(unowned)['a.md']['key'], 'text': 'Say why.', 'thread': thread['id']})
+        self.assertEqual(refused.exception.status, 409)
+        with self.assertRaises(review.Refusal) as refused:
+            rv.comment({**place, 'text': 'Say why.', 'thread': 'of-github'})
+        self.assertEqual(refused.exception.status, 409)
+        # The draft deleted, what was asked under it stays, a thread of its own.
+        rv.uncomment(draft['id'])
+        left = {thread['id']: thread for thread in rv.listing()['threads']}
+        self.assertEqual((set(left), [entry['text'] for entry in left[ask['id']]['entries']], left[ask['id']].get('goesTo')),
+                         ({mine['id'], ask['id']}, ['Say why.', 'The others are lower case.'], None))
+
     def test_submit_pushes_the_drafts_and_the_text_then_submits_the_review_as_the_event_chosen(self):
         github, source = review.shared('github'), review.KINDS['revisions'].Source
         self.drafted('a.md', 'Lower case.')

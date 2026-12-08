@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, loaded, marked, threadBox, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, threadBox, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { headingLine, placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
@@ -508,6 +508,9 @@ async function refresh() {
   state.goneFolders = new Set((listing.goneFolders || []).map(path => `${path}/`));
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
+  // When what is asked of the agent under a draft for GitHub reaches it.
+  state.askDelivery = listing.askDelivery;
+  diffView.askDelivery = listing.askDelivery;
   // The doc page's ⋯ says what it holds: a PR review's whole doc takes a comment for GitHub.
   byId('moreButton').title = `More: the source, the whole doc's ${commentWords(listing.agent, listing.delivery).verb} and actions, the overview, History`;
   state.agent = listing.agent || 'Claude';
@@ -1819,11 +1822,11 @@ function drawProgress() {
   const counted = state.isReadOnly ? '' : files.length ? `${done} of ${files.length} reviewed` : '';
   byId('progress').title = `${counted}: the files with nothing pending, of those the review has`;
   byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
-  const answered = state.threads.filter(thread => thread.entries.at(-1).by === 'claude').length;
+  const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
   const count = state.threads.length;
   byId('threadSteps').hidden = !count;
-  // A draft for GitHub waits for no answer here.
-  const awaited = state.threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
+  // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
+  const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
   // The count is the count whatever is stepped to, and a way to the threads' list (toggleThreadsList()).
   // Beside it ‹ and › step through them, the place of the one in sight between the two ("2/3"), so that
   // a step shows even where the next thread is in the same change. With none in sight the place keeps
@@ -2816,7 +2819,8 @@ function pageThread(thread, writing, on) {
     open,
     openable: state.files.map(file => file.key),
     since: sinceOf(thread),
-    copy: copied => copyDraft(copied, threadWhere(copied)),
+    askDelivery: state.askDelivery,
+    copy: copyDraft,
     ...on,
   });
   if (isFocused) {
@@ -3353,8 +3357,8 @@ async function copyDrafts() {
 }
 
 // A draft's own Copy: its text as written, to paste at its lines on GitHub, which the toast opens.
-async function copyDraft(thread, where) {
-  const isCopied = await copied(thread.entries.at(-1).text);
+async function copyDraft(thread, where = threadWhere(thread)) {
+  const isCopied = await copied(thread.entries[0].text);
   toast(isCopied ? `Copied the comment: paste it at ${where}` : 'Copying failed: the page could not reach the clipboard',
     isCopied && thread.lineUrl ? 'Open its lines ↗' : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
 }
@@ -3536,7 +3540,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

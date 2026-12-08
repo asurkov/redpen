@@ -883,7 +883,7 @@ class Review:
                 'goneFolders': sorted(gone_folders),
                 'comments': [comment for comment in self.comments() if not comment.get('describe')],
                 # Its own threads, then those its kind adds: a PR's drafts for GitHub and its threads there.
-                'threads': self.threads() + self.source.threads(),
+                'threads': self.listed_threads(),
                 # The overview kept, by its file's signature, where an ask for one is, and when the session's
                 # edits last changed the work, which may make it old.
                 # And what its kind shows with it, by what that changes with (a PR review's text and drafts).
@@ -891,6 +891,9 @@ class Review:
                             'edited': self.edited(), 'extra': getattr(self.source, 'outline_signature', str)()},
                 # When a comment made now reaches Claude (delivery()), and how many sent ones nobody took.
                 'delivery': self.delivery(),
+                # When what is asked of the agent now reaches it, where the review's comments go elsewhere (a
+                # PR's, to GitHub): a reply under a draft there.
+                'askDelivery': channel.delivery(self.sent, self.reached_session()),
                 # Whether a git review's files are still being found.
                 'isScanning': is_scanning,
                 # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
@@ -1414,7 +1417,8 @@ class Review:
         if self.source.keep_comment(comment, body):
             return comment
         if body.get('thread'):
-            if not any(thread['id'] == body['thread'] for thread in self.threads()):
+            # Its own thread, or one its kind adds and lets be answered here (a PR's draft for GitHub).
+            if body['thread'] not in self.answered_here() and not any(thread['id'] == body['thread'] for thread in self.threads()):
                 raise Refusal(404, 'No such thread.')
             comment['thread'] = body['thread']
         # Under the channel's lock, as the hook and the waiting command empty the file under it.
@@ -1499,8 +1503,11 @@ class Review:
                  if isinstance(comment, dict) and not comment.get('describe')]
         notes = channel.records(self.folder / 'answers.jsonl')
         threads, firsts = {}, {}
+        # The threads its kind adds that take replies here (a PR's drafts for GitHub): a reply under one
+        # is of that thread, which listed_threads() then gives it to.
+        added = self.answered_here()
         for comment in said:
-            first = comment.get('thread') if comment.get('thread') in threads else comment.get('id')
+            first = comment.get('thread') if comment.get('thread') in threads or comment.get('thread') in added else comment.get('id')
             firsts[comment.get('id')] = first
             where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after', 'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')}
             thread = threads.setdefault(first, {**where, 'id': first, 'entries': []})
@@ -1515,6 +1522,22 @@ class Review:
         for thread in threads.values():
             thread['entries'].sort(key=lambda entry: str(entry.get('time')))
         return [thread for first, thread in threads.items() if first not in resolved]
+
+    def answered_here(self):
+        """The threads its kind adds that take replies here, by their ids: a PR's drafts for GitHub, a reply
+        under one asking the agent about it (plugins/revisions.py); none of another kind's."""
+        return getattr(self.source, 'answered_here', set)()
+
+    def listed_threads(self):
+        """The threads the page lists: its own, then those its kind adds (a PR's drafts for GitHub and its
+        threads there), each of these with what was said here under it (asked: the user's replies, which ask
+        the agent about it, and the agent's answers, as a thread's entries are), apart from its own entries."""
+        own, added = self.threads(), self.source.threads()
+        under = {thread['id']: thread for thread in added}
+        for thread in own:
+            if thread['id'] in under:
+                under[thread['id']]['asked'] = thread['entries']
+        return [thread for thread in own if thread['id'] not in under] + added
 
     def resolve(self, thread_id):
         """Takes a thread off the page; the log keeps what was said in it."""
@@ -2294,6 +2317,21 @@ def described(comments, review):
         told.append(commit)
     if texts:
         told += [''] * bool(told) + [review.source.review_text_asked()]
+    # Replies under a PR review's drafts for GitHub, which its kind words (plugins/revisions.py): they ask
+    # about a draft, and revise nothing of the PR.
+    draft_asked = getattr(review.source, 'draft_asked', lambda comment: None)
+    drafted = [(comment, about) for comment in comments for about in [draft_asked(comment)] if about]
+    comments = [comment for comment in comments if all(comment is not other for other, _ in drafted)]
+    if drafted:
+        told = [f'The user, reviewing {changes} on the redpen review page, asks about drafts of comments for GitHub '
+                'that wait there for them to post: each reply quotes the draft it is under, as it reads now.',
+                *(line for _, about in drafted for line in ('', about)), '',
+                'Answer each under it on the page (its Markdown is drawn: fenced code, lists, `code`, **bold**): '
+                f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin. Where they ask for the draft "
+                f"itself to read otherwise, reword it: `python3 {here / 'review.py'} --draft {review.session}` with "
+                '`{"comments": [{"id": "<draft id>", "text": "<the draft as it should read>"}]}` on stdin; it stays a '
+                'draft, yours, for them to read and to post. Change no file of the PR, and send nothing to GitHub.',
+                *([''] * bool(told)), *told]
     if not comments:
         return '\n'.join(told)
     # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread.

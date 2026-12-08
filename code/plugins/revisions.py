@@ -304,15 +304,26 @@ class Source:
 
     def keep_comment(self, comment, body):
         """A PR review keeps a comment as a draft for GitHub, which reaches no one until Push sends it: True.
-        GitHub's threads are answered on GitHub. Another review of two revisions keeps none: False."""
+        A reply under a draft is no draft: it asks the agent about the draft, and goes to the session the
+        review's asks reach, as another review's comment does (False). GitHub's threads are answered on
+        GitHub. Another review of two revisions keeps none: False."""
         if not self.of.get('pr'):
             return False
         if body.get('thread'):
-            raise redpen.Refusal(409, "A PR's thread is answered on GitHub: Open on GitHub.")
+            if not any(c.get('id') == body['thread'] for c, _ in self.drafted()):
+                raise redpen.Refusal(409, "A PR's thread is answered on GitHub: Open on GitHub.")
+            if not self.reached_session():
+                raise redpen.Refusal(409, 'No session made this review: there is no one to ask about the draft.')
+            return False
         drafts = self.drafts()
         drafts['comments'].append(comment)
         self.keep_drafts(drafts)
         return True
+
+    def answered_here(self):
+        """The drafts for GitHub that take a reply here, by their ids: each, while a session made the review
+        and so can be asked about it."""
+        return {c.get('id') for c, _ in self.drafted()} if self.of.get('pr') and self.reached_session() else set()
 
     def drop_comment(self, comment_id):
         """Deletes a draft for GitHub not pushed yet; True where the comment is one of the drafts."""
@@ -424,9 +435,10 @@ class Source:
         the user makes on the page are, each said there to be the agent's draft: {comments: [{path, start,
         end, side, text}]}, path absolute or from the repository's top, lines counted from 1 in the file as
         the head has it, or with side "orig" as it was at the base commit; one with no lines is on the
-        whole file. Refuses them all where one names a file the PR does not change, as GitHub takes a
-        comment there alone, or lines its file does not have, or says nothing, saying which. Returns
-        [(the draft kept, whether GitHub takes it on its lines)]."""
+        whole file. One with an id, {id, text}, rewords the draft of that id where it stands, the agent's
+        draft from then on. Refuses them all where one names a file the PR does not change, as GitHub takes a
+        comment there alone, or lines its file does not have, or a draft the page has not, or says nothing,
+        saying which. Returns [(the draft kept, whether GitHub takes it on its lines)], those reworded first."""
         if not self.of.get('pr'):
             raise redpen.Refusal(400, 'Only a PR review takes drafts: what you have to say of another review, say in the chat.')
         items = data.get('comments') if isinstance(data, dict) else None
@@ -434,9 +446,20 @@ class Source:
             raise redpen.Refusal(400, 'No comments: {"comments": [{"path", "start", "end", "text"}]}.')
         if len(items) > drafted_comments:
             raise redpen.Refusal(400, f'{len(items)} comments: at most {drafted_comments} at a time.')
-        review, problems, bodies = self.review, [], []
+        review, problems, bodies, reworded = self.review, [], [], []
+        drafts = self.drafts()
         for n, item in enumerate(items, 1):
             where = f'Comment {n}'
+            if isinstance(item, dict) and item.get('id') is not None:
+                # A draft there is, reworded: by its id, its place kept.
+                found = next((c for c in drafts['comments'] if c.get('id') == item['id']), None)
+                if not found:
+                    problems.append(f"{where}: the page has no draft {item['id']}.")
+                elif not isinstance(item.get('text'), str) or not item['text'].strip():
+                    problems.append(f'{where} says nothing.')
+                else:
+                    reworded.append((found, item['text'].strip()[:4000]))
+                continue
             if not isinstance(item, dict) or not isinstance(item.get('path'), str):
                 problems.append(f'{where} names no path.')
                 continue
@@ -479,8 +502,28 @@ class Source:
             bodies.append({**body, **place, 'quote': quote, **copy_of(lines, quote, place['start'], place['end'])})
         if problems:
             raise redpen.Refusal(400, 'No draft was kept:\n' + '\n'.join(problems))
-        kept = [review.comment(body) for body in bodies]
+        # One reworded is the agent's draft as it reads now, whoever wrote it before.
+        for found, text in reworded:
+            found.update(text=text, draftedBy=review.agent())
+        if reworded:
+            self.keep_drafts(drafts)
+        kept = [found for found, _ in reworded] + [review.comment(body) for body in bodies]
         return [(comment, self.pushed_form(comment)['path'] is not None) for comment in kept]
+
+    def draft_asked(self, comment):
+        """What tells the agent of a reply the user made under a draft for GitHub (comment, its thread the
+        draft's id): the draft as it reads, whose it is and where, then the reply; None for a comment that
+        is no such reply. A draft deleted since is said to be gone."""
+        if not self.of.get('pr') or not comment.get('thread'):
+            return None
+        found = next((c for c in self.drafts()['comments'] if c.get('id') == comment['thread']), None)
+        if not found:
+            return '\n'.join([f"A draft the page has no more, {comment['thread']} (comment {comment.get('id')}, a reply under it):",
+                              f"Reply: {comment['text']}"])
+        whose = 'your draft' if found.get('draftedBy') else "the user's own draft"
+        return '\n'.join([f"Draft {found['id']}, {whose}, on {self.pushed_form(found)['where']} "
+                          f"(comment {comment.get('id')}, a reply under it):",
+                          redpen.fenced(found.get('text') or ''), f"Reply: {comment['text']}"])
 
     def threads(self):
         """The threads the review adds to its own: a PR's drafts for GitHub, then its threads there."""
@@ -499,13 +542,15 @@ class Source:
         GitHub's own thread. Each with where its lines are among the PR's files on GitHub (lineUrl), if it
         is on a file; and one a push puts in the review's text, by its place, says why GitHub takes it on no
         line (inText): 'lines', it is on lines no hunk of the diff has; 'place', on none, a whole file, a
-        folder or an item of the overview."""
+        folder or an item of the overview. canAsk: the agent can be asked about it, in a reply under it."""
         out = []
+        # Whether the agent can be asked about a draft: a session made the review.
+        can_ask = bool(self.reached_session())
         for c, is_pushed in self.drafted():
             where = {name: c.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
                                                      'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
-            out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c),
+            out.append({**where, 'id': c['id'], 'goesTo': 'GitHub', 'lineUrl': self.line_url(c), 'canAsk': can_ask,
                         **({'inText': 'lines' if has_lines else 'place'} if not self.pushed_form(c)['path'] else {}),
                         **({'url': redpen.shared('github').files_url(*self.pr())} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
