@@ -64,3 +64,47 @@ export function placed(thread, lineAt, count) {
         : likeliest.includes(thread.start) ? thread.start : nearest;
   return { start: line, end: thread.end + line - thread.start };
 }
+
+// The words of a Markdown heading as GitHub makes an id of them: its marks taken off (a link's address,
+// emphasis, code's ticks, tags), in small letters, no punctuation but - and _, its spaces hyphens.
+const headingId = words => words
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/<[^>]*>|[*`]/g, '')
+  .trim()
+  .toLowerCase()
+  .replace(/[^\p{L}\p{N}\p{M} _-]/gu, '')
+  .replace(/ /g, '-');
+
+// The line, from 1, of a text of Markdown or HTML that the id of a place in it names, as a link's #id does:
+// a heading whose words make the id (headingId(); the second heading of the same words has -1 after them,
+// and so on), or a line that gives the id itself (id="…", name="…", {#…}). The lines of a fenced block
+// are passed over. Undefined where no line does.
+export function headingLine(text, id) {
+  const lines = text.split('\n');
+  const counts = new Map();
+  let fence = null;
+  for (const [index, line] of lines.entries()) {
+    const mark = /^\s{0,3}(```|~~~)/.exec(line)?.[1];
+    if (mark && (!fence || mark === fence)) {
+      fence = fence ? null : mark;
+    }
+    if (fence || mark) {
+      continue;
+    }
+    if ([`id="${id}"`, `name="${id}"`, `{#${id}}`].some(given => line.includes(given))) {
+      return index + 1;
+    }
+    const isUnderlined = line.trim() && /^\s{0,3}(=+|-+)\s*$/.test(lines[index + 1] || '');
+    const words = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line)?.[1] ?? (isUnderlined ? line : null);
+    if (words === null) {
+      continue;
+    }
+    const made = headingId(words);
+    const count = counts.get(made) || 0;
+    counts.set(made, count + 1);
+    if ((count ? `${made}-${count}` : made) === id) {
+      return index + 1;
+    }
+  }
+  return undefined;
+}

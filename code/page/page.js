@@ -1,7 +1,7 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, button, commentWords, draftEdit, loaded, marked, threadBox, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
-import { placed } from './places.js';
+import { headingLine, placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
@@ -727,8 +727,10 @@ function showReviewed(isOn) {
   });
 }
 
-// Opens a file the review has no change in; with place 'kept', the one open again, at the poll, only
-// as its text changed, and the first changed file instead once it is gone.
+// Opens a file the review has no change in, at a line of it (place, its number) or at the line a place
+// in it has, named by its id as a link names one ({id}, see headingLine()), where the text has such a line;
+// with place 'kept', the one open again, at the poll, only as its text changed, and the first changed file
+// instead once it is gone.
 async function openPlain(path, place) {
   const recorded = state.files.find(file => file.path === path);
   if (recorded) {
@@ -783,7 +785,7 @@ async function openPlain(path, place) {
       // Its one text is the file's on disk, whatever the tab.
       sides: { left: 'disk', right: 'disk' },
       threads: plainThreads(path),
-      place,
+      place: place?.id ? headingLine(opened.text, place.id) : place,
       canComment,
     });
   }

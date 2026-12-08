@@ -200,7 +200,7 @@ function linkedPlace(href) {
 
 // Follows a link of the open doc to a file: one of the review opens, rendered where it shows so, at the
 // place the link names or at its top; one of the tree the review has no change in opens as it is, in its
-// source. The history gets the place the link was clicked from and the one it led to, as for a link within
+// source, at the line of the place the link names where the text has one. The history gets the place the link was clicked from and the one it led to, as for a link within
 // the doc (jumped above); its entry is made in the click, as a browser going back passes over one made
 // later, and says where the link led once that shows.
 async function followFile(href) {
@@ -217,9 +217,9 @@ async function followFile(href) {
   history.replaceState({ ...history.state, docPlace: from }, '');
   history.pushState({ docPlace: from }, '');
   if (!file) {
-    await queued(() => shell.openPlain(place.path));
+    await queued(() => shell.openPlain(place.path, { id: place.id }));
     // A file that did not open (the tree has none such, the page says) leaves no entry.
-    return state.plain === place.path ? history.replaceState({ docPlace: { plain: place.path } }, '') : history.back();
+    return state.plain === place.path ? history.replaceState({ docPlace: { plain: place.path, id: place.id } }, '') : history.back();
   }
   if (file.key !== state.key) {
     await shell.open({ key: file.key });
@@ -240,11 +240,11 @@ async function followFile(href) {
 
 // Goes back to a place the history kept (see jumped and followFile() above): of a doc ({key, top}), whose
 // file is shown again where another is by now, and the doc stands as far down as it did; or a file the review
-// has no change in ({plain}, its path), shown again. A file the review has no more, or one that shows its
+// has no change in ({plain, id}, its path and the place a link named in it), shown again. A file the review has no more, or one that shows its
 // source by now, is left as it is.
 async function returnTo(place) {
   if (place?.plain) {
-    return state.plain === place.plain ? undefined : queued(() => shell.openPlain(place.plain));
+    return state.plain === place.plain ? undefined : queued(() => shell.openPlain(place.plain, { id: place.id }));
   }
   if (!place || !state.files.some(file => file.key === place.key)) {
     return;
