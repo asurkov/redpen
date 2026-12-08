@@ -527,8 +527,9 @@ export class RenderedView {
 
   // Makes current what is at an element of the doc: the change it is in, or else the first one of its
   // block; with none there, the block, shown unchanged, where text is selected or it has a thread. A
-  // block that is neither is text to read: nothing becomes current there, and the block that was is so
-  // no more, a change that was stays.
+  // block that is neither is text to read: nothing becomes current there, and what was is so no more, its
+  // buttons gone and an accepted change settled again; a change stays while text is selected, or while a
+  // comment is being written under it.
   pickAt(element) {
     const item = this.items().find(candidate => candidate.contains(element));
     const mark = element.closest('[data-g]') || item?.querySelector('[data-g]');
@@ -541,7 +542,7 @@ export class RenderedView {
       if (item !== this.block) {
         this.pickBlock(item, true);
       }
-    } else if (this.block) {
+    } else if (this.block || (this.current >= 0 && !this.selectionEnd() && !this.threadsBox?.querySelector('textarea, input'))) {
       this.pick(-1);
     }
   }
