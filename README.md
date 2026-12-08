@@ -344,7 +344,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   outlined, and its box is under it while that one is current; a change that is of two of them
   (a paragraph added at the end of one, another at the start of the next) has the threads of both. A
   comment on the whole of another of its files is under the doc with the open file's, while no change
-  is current, and says which file it is on. A definition list's terms and definitions are blocks of their
+  is current, and says which file it is on. A thread stepped to that the doc cannot place, on lines in
+  none of its changes and in no block it shows unchanged, is under the doc too, over those, and says so;
+  the doc stays where it is. A definition list's terms and definitions are blocks of their
   own, as a list's items are, so an edit of one term is accepted apart from an edit of the next.
   Source changes that do not render are counted, with **Show source**, not **Accept them**: whether
   taking them leaves the spec rendering as it does would take another render. ReSpec's own blocks (its

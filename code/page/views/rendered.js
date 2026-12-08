@@ -943,8 +943,16 @@ function threadedParts() {
     .map(threadBlock).filter(block => block && !change.marks.includes(block)));
 }
 
+// The thread stepped to, where the doc cannot show where it stands: one of the doc's files, on lines that
+// are in none of its changes and in no block it shows unchanged. It shows under the doc
+// (drawRenderedThreads()), with nothing current in it.
+function lostThread() {
+  const thread = state.rendered && state.threads.find(candidate => candidate.id === state.thread);
+  return thread && !thread.isFile && isOfDoc(thread) && !threadMarks().some(mark => mark.id === thread.id) ? thread : null;
+}
+
 // Brings a thread into view in the rendered doc: its change, or the block shown unchanged its lines are
-// in; one on the whole file shows with none current.
+// in; one on the whole file, or on lines the doc does not show, shows under the doc with none current.
 function focusThread(thread) {
   shutAt = null;
   if (thread.isFile) {
@@ -960,7 +968,12 @@ function focusThread(thread) {
     return (renderedView.threadsBox || byId('renderedThreads')).querySelector('.thread.current')?.scrollIntoView({ block: 'nearest' });
   }
   const block = [...threadSpots()].find(([, threads]) => threads.some(other => other.id === thread.id))?.[0];
-  return block ? renderedView.pickBlock(block) : toast('Its lines are not found in the rendered doc: v shows it in the source.');
+  if (block) {
+    return renderedView.pickBlock(block);
+  }
+  // On lines the doc does not show: under the doc, which stays where it is (lostThread()).
+  renderedView.pick(-1);
+  return byId('renderedThreads').querySelector('.thread.current')?.scrollIntoView({ block: 'nearest' });
 }
 
 // What a comment from the rendered doc is on, or a copy of its source takes, as lines of the source,
@@ -1101,7 +1114,10 @@ function drawRenderedThreads(isForced = false) {
     shutAt = null;
   }
   const isShut = shutAt !== null && !writing;
-  const threads = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || [] : renderedThreads(change);
+  // With nothing current, the file's; and over them the thread stepped to that the doc cannot place.
+  const lost = !change && !renderedView.block ? lostThread() : null;
+  const threads = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || []
+    : [...(lost ? [lost] : []), ...renderedThreads(change)];
   const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt()]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
@@ -1133,7 +1149,8 @@ function drawRenderedThreads(isForced = false) {
       const [first, last] = thread.key === state.key ? threadLines(thread) : [thread.start, thread.end];
       const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
-      head.append(words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`, span('spring', ''));
+      const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
+      head.append(thread === lost ? `${on}, which the doc does not show: v shows the source` : on, span('spring', ''));
       button(head, 'Close', () => {
         shutAt = currentAt();
         drawRenderedThreads(true);
