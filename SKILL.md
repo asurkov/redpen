@@ -1,7 +1,7 @@
 ---
 name: redpen
 description: "Review Claude Code's file edits change by change: on a page in the desktop app's Browser pane (Accept per change and per file, undo, comments that reach Claude, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions). Use when the user invokes /redpen, or asks to review, accept or reject Claude's edits, to review a CL, or to see the edits in Cursor."
-argument-hint: "[cursor | --git [REPO] [--base REV]] [--session ID] [--workspace ID] [--clear]"
+argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV]] [--session ID] [--workspace ID] [--clear]"
 ---
 
 # redpen
@@ -25,6 +25,21 @@ The script starts redpen's server unless it runs, and prints the page's URL for 
 `url`, or `navigate`) and tell the user it is open. Do not click Accept or Unaccept there
 yourself, nor press `a`: those are the user's. `--session <id>` prints another session's page; the
 server's index, http://127.0.0.1:7878/, lists every review.
+
+`/redpen @title` (`@"a title with spaces"`, a part of the title, or a `local_…` id) is another session
+by the title the desktop app's sidebar shows. Find its ids:
+
+```bash
+python3 ~/.claude/skills/redpen/code/find_session.py <the title>
+```
+
+Each match is a line with the title and its `local_…` id, and under it the session's ids, the current
+one first, `redpen` beside an id whose edits were recorded. Take the only match, or the one whose whole
+title was given; with several that fit, list them (title, last active) and ask which. A session gets a
+new id at each `/clear`, and its edits from before are under the older id: open the page of the newest
+id marked `redpen` with `--session <id>`, and of an older marked one too, saying in a line that it holds
+the edits from before the clear. With none marked, the session has no recorded edits: say so. The same
+`@title` picks the session for `/redpen cursor`.
 
 The page shows what the session's Edit and Write calls changed, and what its shell commands changed in
 a git work tree of the files each names (by name anywhere in it, a script on its input too, by a glob,
