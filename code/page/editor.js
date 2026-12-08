@@ -915,6 +915,14 @@ export function threadBox(thread, writing, on) {
     input.addEventListener('input', () => {
       writing.text = input.value;
     });
+    // Whether the field has the keys, for the box drawn anew: so while it does, and when it went with the
+    // box (a rendered doc shown anew takes it away); not once the keys went elsewhere on the page.
+    input.addEventListener('focus', () => (writing.hasKeys = true));
+    input.addEventListener('blur', () => setTimeout(() => {
+      if (input.isConnected && input.ownerDocument.activeElement !== input) {
+        writing.hasKeys = false;
+      }
+    }));
     const send = () => input.value.trim() && on.send(input.value);
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {

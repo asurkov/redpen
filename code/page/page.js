@@ -2786,7 +2786,7 @@ function itemThread(item, index) {
 // the box is drawn anew.
 function pageThread(thread, writing, on) {
   // The field may stand in the rendered doc's frame, a document of its own.
-  const isFocused = writing && (writing.isOpening || (writing.input && writing.input.ownerDocument.activeElement === writing.input));
+  const isFocused = writing && (writing.isOpening || writing.hasKeys || (writing.input && writing.input.ownerDocument.activeElement === writing.input));
   const box = threadBox(thread, writing, {
     agent: state.agent,
     delivery: state.delivery,

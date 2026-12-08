@@ -277,10 +277,19 @@ export class RenderedView {
     return true;
   }
 
-  // The threads' place: after the buttons, where they stand under the block, else after the block.
+  // The threads' place: after the buttons, where they stand under the block, else after the block. A field
+  // moved loses the keys: it stays where it stands already, and one moved has them back, its caret kept.
   seatThreads(anchor) {
-    if (this.threadsBox) {
-      (this.chip?.isConnected && !this.chip.classList.contains('floating') ? this.chip : anchor).after(this.threadsBox);
+    const over = this.chip?.isConnected && !this.chip.classList.contains('floating') ? this.chip : anchor;
+    if (!this.threadsBox || over.nextSibling === this.threadsBox) {
+      return;
+    }
+    const typed = this.threadsBox.contains(this.frame.contentDocument.activeElement) && this.frame.contentDocument.activeElement;
+    const caret = typed && [typed.selectionStart, typed.selectionEnd];
+    over.after(this.threadsBox);
+    if (typed) {
+      typed.focus({ preventScroll: true });
+      typed.setSelectionRange?.(...caret);
     }
   }
 
