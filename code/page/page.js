@@ -1,6 +1,6 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, button, commentWords, draftEdit, loaded, marked, threadBox, whoSaid } from './editor.js';
-import { addDrawer, showDrawer, startDrawers } from './drawers.js';
+import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
@@ -79,9 +79,9 @@ const state = {
   agent: 'Claude',
   // The thread last stepped to, by its id.
   thread: null,
-  // Whether the file bar's ↑ and ↓, and n and p, step through the threads, not the changes: while the
-  // count of threads is pressed (armThreads()).
-  areThreadsStepped: false,
+  // Whether the reader stepped on from that thread to a change: its place among the threads shows no more
+  // (threadPlace()), and ‹ and › still go on from it.
+  isThreadLeft: false,
   // A PR review's drafts for GitHub that a push would send, and whether the server can push (drawPush()).
   toPush: 0,
   canPush: true,
@@ -935,9 +935,9 @@ function layPage() {
   // The drawer's button in the header, where the others go before it, before layReviewButton() places it.
   byId('historyButton').before(byId('overviewButton'));
   if (isDoc) {
-    byId('moreButton').before(byId('threadsButton'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+    byId('moreButton').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
-    byId('views').before(byId('threadsButton'));
+    byId('views').before(byId('threadSteps'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
   layReviewButton();
@@ -1377,6 +1377,9 @@ function step(direction) {
 }
 
 async function stepNow(direction) {
+  // A step to a change leaves the thread last stepped to: its place among the threads shows no more.
+  state.isThreadLeft = true;
+  drawProgress();
   const files = listed();
   if (state.plain && files.length) {
     // From an unchanged file, to the changed one after or before it in the tree.
@@ -1432,32 +1435,44 @@ function threadWord(count) {
 }
 
 // The place of the thread last stepped to among the threads, in the order they are stepped through
-// ("2 of 3"); '' once it is gone, or with none stepped to yet.
+// ("2/3"); '' once it is gone, with none stepped to yet, or once the reader stepped on to a change.
 function threadPlace() {
   const threads = orderedThreads();
-  const index = threads.findIndex(thread => thread.id === state.thread);
-  return index < 0 ? '' : `${index + 1} of ${threads.length}`;
+  const index = state.isThreadLeft ? -1 : threads.findIndex(thread => thread.id === state.thread);
+  return index < 0 ? '' : `${index + 1}/${threads.length}`;
 }
 
-// Has the file bar's ↑ and ↓, and n and p, step through the threads (isOn), or through the changes again:
-// the count of threads stays pressed meanwhile, and on the doc page the place between ↑ and ↓ is the
-// current thread's among them.
-function armThreads(isOn) {
-  state.areThreadsStepped = isOn && state.threads.length > 0;
-  drawProgress();
+// The count of threads pressed: their list, shown or put away. A PR review's comments are listed in its
+// Review drawer; another review's threads in the strip at the bottom.
+function toggleThreadsList() {
+  if (!state.isPrReview) {
+    return toggleWaitingList();
+  }
+  return queued(async () => {
+    if (!byId('overview').hidden) {
+      return closeDrawer('overview');
+    }
+    await showDrawer('overview');
+    byId('outline').querySelector('.comments')?.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 // Shows a thread: its file at its lines, in a view that has the text it is on.
 async function showThread(thread) {
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
+  state.isThreadLeft = false;
   diffView.currentThread = thread.id;
-  // Its place among the threads, in the count and in their list, the strip's or the Review drawer's.
+  // Its place among the threads, beside their count and in their list, the strip's or the Review drawer's.
   drawProgress();
   drawWaiting();
   markComment();
-  // A thread on an overview item stands under it, in the drawer.
+  // A thread on an overview item stands under it, in the drawer; in a PR's review, in the fold of the
+  // changes by purpose, which opens for it.
   if (thread.item != null) {
+    if (state.isPrReview) {
+      state.isPurposeOpen = true;
+    }
     await showDrawer('overview');
     const item = [...byId('outline').querySelectorAll('.item')].find(section => section.querySelector('.title')?.textContent === thread.item);
     return item?.scrollIntoView({ block: 'nearest' });
@@ -1559,15 +1574,6 @@ function takeKey(event) {
   }
   if (key === 't' || key === 'T') {
     stepThread(key === 't' ? 'next' : 'previous');
-  } else if (state.areThreadsStepped && steps[key]) {
-    // While the count of threads is pressed, n and p are the threads'.
-    stepThread(steps[key]);
-  } else if (state.areThreadsStepped && key === 'Escape') {
-    // Esc gives n and p back to the changes, once it has nothing else to close: a drawer, which took this
-    // press already, or a menu, which takes it next.
-    if (!event.defaultPrevented && !document.querySelector('.menu')) {
-      armThreads(false);
-    }
   } else if (!isOpen) {
     return;
   } else if (steps[key]) {
@@ -1768,40 +1774,22 @@ function drawProgress() {
   byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
   const answered = state.threads.filter(thread => thread.entries.at(-1).by === 'claude').length;
   const count = state.threads.length;
-  const stepping = byId('threadsButton');
-  stepping.hidden = !count;
-  state.areThreadsStepped = state.areThreadsStepped && count > 0;
+  byId('threadSteps').hidden = !count;
   // A draft for GitHub waits for no answer here.
   const awaited = state.threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
-  // The count says the place of the thread last stepped to ("2 of 3 threads"), so that a step shows even
-  // where the next thread is in the same change; while ↑ and ↓ step through the threads on the doc page,
-  // that place is between them instead (drawSteps()).
-  const place = state.areThreadsStepped && state.isDocPage ? '' : threadPlace();
-  stepping.textContent = `${place || count} ${threadWord(count)}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
-  stepping.classList.toggle('chosen', state.areThreadsStepped);
-  stepping.setAttribute('aria-pressed', state.areThreadsStepped);
-  const words = threadWord(2);
-  stepping.title = state.areThreadsStepped
-    ? `↑ and ↓, n and p step through the ${words}: click, or press Esc, to have them step through the changes again`
-    : `Step through the ${words}: goes to the next one, and has ↑ and ↓, n and p step through them (Esc ends it). t and Shift+t step through them at any time`;
-  drawSteps();
-}
-
-// The file bar's ↑ and ↓, and on the doc page the place between them: the open doc's changes, in its view's
-// words (viewCounts, the rendered view's), or, while the count of threads is pressed, the threads: the
-// current one's place among them. Drawn anew only as it changes: the view's words come with their hover.
-let viewCounts = null;
-let stepsDrawn = {};
-function drawSteps() {
-  const word = state.areThreadsStepped ? threadWord(1) : 'change';
-  byId('previousChange').title = `Previous ${word} (p)`;
-  byId('nextChange').title = `Next ${word} (n)`;
-  const words = state.areThreadsStepped && state.isDocPage ? `${threadPlace() || state.threads.length} ${threadWord(state.threads.length)}` : null;
-  const nodes = words ? null : viewCounts;
-  if (stepsDrawn.words !== words || stepsDrawn.nodes !== nodes) {
-    stepsDrawn = { words, nodes };
-    byId('docCounts').replaceChildren(...(words ? [span('where', words)] : nodes || []));
-  }
+  // The count is the count whatever is stepped to, and a way to the threads' list (toggleThreadsList()).
+  // Beside it ‹ and › step through them, the place of the one in sight between the two ("2/3"), so that
+  // a step shows even where the next thread is in the same change. With none in sight the place keeps
+  // its room, unseen, its widest words in it: a step does not move the bar's buttons.
+  const counting = byId('threadsButton');
+  counting.textContent = `${count} ${threadWord(count)}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
+  counting.title = `The ${threadWord(2)}: shows or hides their list, ${state.isPrReview ? 'in the Review drawer' : 'at the bottom of the page'}`;
+  const place = threadPlace();
+  byId('threadPlace').textContent = place || `${count}/${count}`;
+  byId('threadPlace').classList.toggle('none', !place);
+  byId('threadPlace').title = place ? `The ${threadWord(1)} in sight, of ${count}` : '';
+  byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
+  byId('nextThread').title = `Next ${threadWord(1)} (t)`;
 }
 
 // What the list and the waiting comments were last drawn from: a poll that found nothing new
@@ -2464,12 +2452,13 @@ async function drawOverview() {
 // Draws the drawer from the overview as last read.
 function renderOverview() {
   const { items, uncovered, asked: askedState, review } = state.outline;
-  // A PR's review: the head's button asks for the review's text, its ↑ and ↓ step through the comments; the
-  // changes by purpose, under them, have a Describe of their own (purposeFold()).
+  // A PR's review: the head's button asks for the review's text, and it has no ↑ and ↓, its comments being
+  // stepped through by the ‹ and › beside their count; the changes by purpose, under them, have a Describe
+  // of their own (purposeFold()).
   byId('describeButton').textContent = review ? (review.body ? 'Write again' : 'Write') : items.length ? 'Describe again' : 'Describe';
   byId('describeButton').disabled = Boolean(review ? review.asked : askedState);
-  byId('previousBlock').title = review ? 'The previous comment' : 'The overview\'s previous block';
-  byId('nextBlock').title = review ? 'The next comment' : 'The overview\'s next block';
+  byId('previousBlock').hidden = Boolean(review);
+  byId('nextBlock').hidden = Boolean(review);
   const parts = [];
   if (askedState) {
     parts.push(Object.assign(document.createElement('p'), { className: 'asked', textContent: askedWords(state.agent)[askedState] }));
@@ -2689,30 +2678,6 @@ function markComment() {
   for (const row of byId('outline').querySelectorAll('.comments li')) {
     row.classList.toggle('current', row.dataset.thread === state.thread);
   }
-}
-
-// Steps to the next or previous of a PR review's comments, those the drawer lists, round the ends, from
-// the drawer's ↑ and ↓.
-function stepComment(direction) {
-  return queued(async () => {
-    const drafts = orderedThreads();
-    if (!drafts.length) {
-      return toast('No comment on the PR yet.');
-    }
-    const index = drafts.findIndex(thread => thread.id === state.thread);
-    const turn = direction === 'next' ? 1 : drafts.length - 1;
-    await showComment(drafts[index < 0 ? (direction === 'next' ? 0 : turn) : (index + turn) % drafts.length]);
-  });
-}
-
-// Shows one of the Review drawer's comments at its place; one on an item of the changes by purpose, under
-// that item, its fold opened.
-function showComment(thread) {
-  if (thread.item != null && !byId('outline').querySelector('.purpose')?.open) {
-    state.isPurposeOpen = true;
-    renderOverview();
-  }
-  return showThread(thread);
 }
 
 // The review's text, to edit in the drawer: Save keeps it as the user's, Esc or Cancel leaves it as it was.
@@ -3216,7 +3181,7 @@ function commentsSection() {
     row.className = thread.id === state.thread ? 'current' : '';
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
-    const going = button(row, where, () => queued(() => showComment(thread)), 'where');
+    const going = button(row, where, () => queued(() => showThread(thread)), 'where');
     going.title = `${thread.path || where}${last.left ? `\nnot pushed: ${last.left}` : ''}`;
     if (thread.lineUrl) {
       row.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
@@ -3284,6 +3249,12 @@ function drawWaiting() {
     return row;
   });
   byId('waitingList').replaceChildren(...rows);
+}
+
+// Shows or puts away the strip's list of threads: the strip's own press, and that of the count of threads.
+function toggleWaitingList() {
+  byId('waitingList').hidden = !byId('waitingList').hidden;
+  byId('waitingButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
 }
 
 // A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
@@ -3524,10 +3495,8 @@ async function main() {
     state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
-    drawDocCounts: nodes => {
-      viewCounts = nodes;
-      drawSteps();
-    },
+    drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
+    drawProgress,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
@@ -3548,14 +3517,10 @@ async function main() {
       toggleMenu(byId('filePath'), docSwitch());
     }
   });
-  // The count of threads: pressed, it goes to the next thread and gives ↑ and ↓, n and p to the threads;
-  // pressed again, back to the changes.
-  byId('threadsButton').addEventListener('click', () => {
-    armThreads(!state.areThreadsStepped);
-    if (state.areThreadsStepped) {
-      stepThread('next');
-    }
-  });
+  // The count of threads is a way to their list; ‹ and › beside it step through them, as Shift+t and t do.
+  byId('threadsButton').addEventListener('click', toggleThreadsList);
+  byId('previousThread').addEventListener('click', () => stepThread('previous'));
+  byId('nextThread').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
   }
@@ -3583,8 +3548,8 @@ async function main() {
   for (const tab of document.querySelectorAll('#views button')) {
     tab.addEventListener('click', () => showView(tab.dataset.view));
   }
-  byId('previousChange').addEventListener('click', () => (state.areThreadsStepped ? stepThread('previous') : step('previous')));
-  byId('nextChange').addEventListener('click', () => (state.areThreadsStepped ? stepThread('next') : step('next')));
+  byId('previousChange').addEventListener('click', () => step('previous'));
+  byId('nextChange').addEventListener('click', () => step('next'));
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
@@ -3603,14 +3568,11 @@ async function main() {
     },
     onClose: markOutlined,
   });
-  // In a PR's review the drawer's head is its text's and its comments': Write, and ↑ and ↓ through them.
+  // In a PR's review the drawer's head is its text's: Write, and no ↑ and ↓ (renderOverview()).
   byId('describeButton').addEventListener('click', () => describe(state.outline?.review ? 'text' : undefined));
-  byId('previousBlock').addEventListener('click', () => (state.outline?.review ? stepComment('previous') : stepBlock('previous')));
-  byId('nextBlock').addEventListener('click', () => (state.outline?.review ? stepComment('next') : stepBlock('next')));
-  byId('waitingButton').addEventListener('click', () => {
-    byId('waitingList').hidden = !byId('waitingList').hidden;
-    byId('waitingButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
-  });
+  byId('previousBlock').addEventListener('click', () => stepBlock('previous'));
+  byId('nextBlock').addEventListener('click', () => stepBlock('next'));
+  byId('waitingButton').addEventListener('click', toggleWaitingList);
   document.addEventListener('keydown', takeKey, true);
   document.addEventListener('pointerdown', () => (isFocusTabbed = false), true);
   // Text dragged off the page lands where it is dropped, in the chat beside it say, as words of a message:

@@ -157,7 +157,6 @@ button.iconOnly .label {
 #flatButton.chosen,
 #fileActions button.chosen,
 #roundButton.chosen,
-#threadsButton.chosen,
 #top button[aria-expanded='true'] {
   background: var(--chosen);
   color: var(--ink);
@@ -823,8 +822,37 @@ body.unfocused .changeBar.current::after {
   margin-left: 3px;
 }
 
-#threadsButton {
+/* The count of threads with ‹ and › through them beside it, the place of the one in sight between the two:
+   one group, which goes to the bar's next row whole. */
+#threadSteps {
+  display: flex;
   flex: none;
+  align-items: center;
+}
+
+#threadSteps[hidden] {
+  display: none;
+}
+
+/* Close together, as one thing: the bar has little room. */
+#threadSteps #threadsButton {
+  padding-right: 4px;
+}
+
+#previousThread,
+#nextThread {
+  padding: 2px 3px;
+}
+
+/* With no thread in sight it keeps its room, unseen: a step does not move the bar's buttons. */
+#threadPlace {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#threadPlace.none {
+  visibility: hidden;
 }
 
 @keyframes awaitedPulse {

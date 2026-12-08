@@ -42,7 +42,14 @@
   <span id="title"></span>
   <button id="roundButton" class="quiet" title="Rounds: the session's changes no commit took yet, and those each commit took" aria-haspopup="menu" hidden></button>
   <span id="progress"></span>
-  <button id="threadsButton" class="quiet" title="Next thread (t); the previous one: Shift+t" hidden></button>
+  <!-- The count of threads, a way to their list, and beside it ‹ and › through them, the place of the one
+       in sight between the two (drawProgress()). On the doc page, in the file's bar (layPage()). -->
+  <span id="threadSteps" hidden>
+    <button id="threadsButton" class="quiet"></button>
+    <button id="previousThread" class="quiet">‹</button>
+    <span id="threadPlace"></span>
+    <button id="nextThread" class="quiet">›</button>
+  </span>
   <nav id="views">
     <button data-view="pending">Pending <span class="count"></span></button>
     <button data-view="accepted">Accepted <span class="count"></span></button>

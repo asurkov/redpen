@@ -137,7 +137,8 @@ export const renderedFileView = {
 };
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
-// threadBox, threadLines, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts}.
+// threadBox, threadLines, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
+// drawProgress}.
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
@@ -152,7 +153,10 @@ export function createRenderedView(given) {
     talked: id => {
       const isShown = state.thread === id && shutAt === null && areThreadsShown();
       state.thread = isShown ? null : id;
+      state.isThreadLeft = false;
       shutAt = isShown ? currentAt() : null;
+      // Its place among the threads, beside their count.
+      shell.drawProgress();
       if (isShown && renderedView.block) {
         renderedView.pick(-1);
       } else {

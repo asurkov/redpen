@@ -382,9 +382,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   was), and **✕**, which deletes it; one not sent yet has no Reply or Resolve. An answer that came with a
   change links to that change, wherever its thread stands: in the source, under a rendered doc, under an
   overview item or a folder. The header counts the open threads (a PR review's are its comments), with how
-  many Claude answered last. Pressed, the count goes to the next thread and gives the file bar's ↑ and ↓,
-  and `n` and `p`, to the threads until it is pressed again or Esc: on the doc page the place between
-  ↑ and ↓ is then the thread's ("2 of 3 comments"), and elsewhere the count says it. Threads are stepped
+  many Claude answered last. The count stays the count, and pressed shows or hides the threads' list: a
+  PR review's Review drawer, the strip at the bottom elsewhere. Beside it **‹** and **›** step to the
+  previous and the next thread, as `Shift+t` and `t` do, and between the two is the place of the thread
+  in sight ("2/3"), its room kept while there is none, until a step to a change leaves it; the file bar's ↑ and ↓, and `n` and `p`,
+  are the changes' alone. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
   spec includes them (each file's `readingOrder`), a file's by their lines. In a rendered change of
   several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
@@ -441,8 +443,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   buttons at the selection, beside Revise, take only the selected lines of the
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
-  `t` and `Shift+t` step to the next and the previous thread, through every file's, whatever ↑ and ↓
-  step through; the count of threads then says the thread's place among them.
+  `t` and `Shift+t` step to the next and the previous thread, through every file's, as the **›** and
+  **‹** beside the count of threads do; the thread's place among them is then between the two.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and a title of 180px (then on
   two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept
@@ -631,8 +633,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
   GitHub shows over a review's comments, and **Comments · N**: your drafts and the PR's threads on GitHub in the order they are stepped
-  through, each row a way to its place, the one last stepped to marked, the head's ↑ and ↓ stepping
-  through them. **Write** asks Claude for the text the way Describe asks for the overview (an ask
+  through, each row a way to its place, the one last stepped to marked; the bar's count of comments
+  opens the drawer at them, and the **‹** and **›** beside it step through them (the head has no ↑ and
+  ↓ in a PR's review). **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told
   the drafts in that order, each with its place and the lines it quotes, and the text there is
   (`Source.review_text_asked()` in `plugins/revisions.py`), and hands the new one in by
