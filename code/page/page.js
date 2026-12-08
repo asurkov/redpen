@@ -2816,6 +2816,7 @@ function pageThread(thread, writing, on) {
     open,
     openable: state.files.map(file => file.key),
     since: sinceOf(thread),
+    copy: copied => copyDraft(copied, threadWhere(copied)),
     ...on,
   });
   if (isFocused) {

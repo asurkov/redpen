@@ -210,6 +210,17 @@
   }
 }
 
+/* What becomes of a draft for elsewhere (a push sends it to GitHub): its state, said quietly at the foot's
+   left, the foot's buttons after it. */
+.thread .foot .status {
+  font-size: 11px;
+  font-style: italic;
+}
+
+.thread .foot .remote {
+  flex: none;
+}
+
 /* A thread from elsewhere (a PR's on GitHub), read only: its way there, at the foot's right. */
 .thread .remote {
   font-size: 11px;

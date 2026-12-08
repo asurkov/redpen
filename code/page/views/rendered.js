@@ -1189,8 +1189,12 @@ function drawRenderedThreads(isForced = false) {
   const isShut = shutAt !== null && !writing;
   // With nothing current, the file's; and over them the thread stepped to that the doc cannot place.
   const lost = !change && !renderedView.block ? lostThread() : null;
-  const threads = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || []
+  const all = isShut ? [] : renderedView.block ? threadSpots().get(renderedView.block) || []
     : [...(lost ? [lost] : []), ...renderedThreads(change)];
+  // In a change of several blocks, the thread stepped to shows with those of its own block alone, under
+  // that block: one of another block is another place's, and its icon there shows it.
+  const stepped = !renderedView.block && all.find(thread => thread.id === state.thread);
+  const threads = stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all;
   const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt()]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
@@ -1224,10 +1228,13 @@ function drawRenderedThreads(isForced = false) {
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
       head.append(thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on, span('spring', ''));
-      button(head, 'Close', () => {
-        shutAt = currentAt();
-        drawRenderedThreads(true);
-      }, 'quiet').title = 'Put the comments away; a comment stays, and its icon in the doc shows it again';
+      // One Close for them all, on the first: it puts every one of them away.
+      if (thread === threads.find(other => !other.isFile)) {
+        button(head, 'Close', () => {
+          shutAt = currentAt();
+          drawRenderedThreads(true);
+        }, 'quiet').title = 'Put the comments away; a comment stays, and its icon in the doc shows it again';
+      }
       box.prepend(head);
     }
     return box;
@@ -1250,7 +1257,6 @@ function drawRenderedThreads(isForced = false) {
   // In the doc, under what is current, as a thread in the source stands under its lines; under the doc
   // with nothing current there (the whole file's threads), and for a comment on the whole file.
   // Under the block of the thread stepped to, where it is one of a change's: its icon clicked shows it there.
-  const stepped = !renderedView.block && threads.find(thread => thread.id === state.thread);
   renderedView.threadsAt = stepped ? threadBlock(stepped) : null;
   const isInDoc = renderedView.placeThreads(writing?.target?.isFile ? [] : boxes) && !writing?.target?.isFile;
   byId('renderedThreads').replaceChildren(...(isInDoc ? [] : boxes));

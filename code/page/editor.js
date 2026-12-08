@@ -899,7 +899,9 @@ export function threadBox(thread, writing, on) {
   }
   const last = thread?.entries.at(-1);
   const awaited = awaitedWords(on.agent, on.delivery, thread?.inText)[last?.state];
-  if (last?.by === 'user' && awaited) {
+  // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in the
+  // thread's foot what becomes of it (elsewhereFoot()).
+  if (last?.by === 'user' && awaited && !thread.goesTo) {
     const row = box.appendChild(document.createElement('div'));
     row.className = `entry claude awaited ${last.state}`;
     row.appendChild(document.createElement('div')).className = 'head';
@@ -945,7 +947,7 @@ export function threadBox(thread, writing, on) {
     button(foot, thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
     writing.input = input;
   } else if (thread.origin || thread.goesTo) {
-    elsewhereFoot(foot, thread, on.settle);
+    elsewhereFoot(foot, thread, on.settle, { awaited: last.by === 'user' ? awaited : '', copy: on.copy });
   } else if (thread.entries.some(entry => entry.state !== 'draft')) {
     button(foot, 'Reply', on.reply, 'quiet');
     button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
@@ -1036,11 +1038,23 @@ export function remoteWay(thread) {
   return way;
 }
 
-// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it: a way to it there where
-// it has one, and Resolve where it can be resolved from here (settle(id, resolved)).
-export function elsewhereFoot(foot, thread, settle) {
-  if (thread.url) {
-    foot.append(remoteWay(thread));
+// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it: for a draft, what
+// becomes of it (awaited, the words: a push sends it, or it waits there to be submitted), said as its state
+// and not as an answer, and Copy, its text to paste there (copy(thread)), while it is not there; a way to
+// it there, or to its lines there, where it has one; and Resolve where it can be resolved from here
+// (settle(id, resolved)).
+export function elsewhereFoot(foot, thread, settle, { awaited, copy } = {}) {
+  if (thread.goesTo && awaited) {
+    foot.append(Object.assign(document.createElement('span'), { className: 'status', textContent: awaited }), spring());
+  }
+  if (thread.goesTo && copy && thread.entries.at(-1).state === 'draft') {
+    button(foot, 'Copy', () => copy(thread), 'quiet').title = `Copy the comment as written, to paste on ${thread.goesTo}`;
+  }
+  if (thread.url || thread.lineUrl) {
+    const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
+    if (!thread.url) {
+      way.querySelector('a').title = `Its lines among the PR's files on ${thread.goesTo}`;
+    }
   }
   if (thread.canSettle) {
     button(foot, 'Resolve', () => settle(thread.id, true), 'quiet').title = `Resolve the conversation on ${thread.origin}`;

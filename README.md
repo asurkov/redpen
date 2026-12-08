@@ -263,7 +263,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows in the doc, under its passage and its buttons as a thread in the source stands under its lines (`thread.css` is the look of both), while its change
   is the current one, and in the source at its lines; a thread's words are underlined in the doc, in a commented line's colour, with a comment's icon
-  after them, a click on either showing the thread there, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
+  after them, a click on either showing the thread there, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current; in a change of several blocks the panel holds the threads of that block alone, each other block's behind its own icon, and several threads in one panel have the one **Close** (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
   block or its change, washed while it is the thread stepped to (a browser without highlights of its own outlines the block in dashes). Where the lines a comment quotes read otherwise now, after the agent's answer changed them, say, its thread has **Changed since your comment**, in the source too: those lines word by word, what went struck out and then what came, found between the lines that stood over and under them when the comment was made. A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, marked so too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
@@ -621,7 +621,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   reaches no session
   (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
   lines as they read, to edit: in the source, and in the rendered doc's box, where they are the
-  source's lines of the text selected or of the change. **Push N to GitHub** sends the drafts as your
+  source's lines of the text selected or of the change. A draft's thread says at its foot what becomes
+  of it (a draft until a push sends it; once pushed, that it waits in your pending review), as its
+  state and not as an answer, and has there **Copy**, its text as written to paste on GitHub, and
+  **Open on GitHub ↗**, its lines among the PR's files. **Push N to GitHub** sends the drafts as your
   pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
   overview item's, a folder's) in the review's text by their place. A comment on lines no hunk of the
