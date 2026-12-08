@@ -388,7 +388,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in sight ("2/3"), its room kept while there is none, until a step to a change leaves it; the file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
-  spec includes them (each file's `readingOrder`), a file's by their lines. In a rendered change of
+  spec includes them (each file's `readingOrder`), a file's by their lines. With none stepped to yet,
+  a step starts from the reader's place: **›** goes to the first thread at or after what is in sight of
+  the open file, **‹** to the last before it (a view's `isThreadBehind()`). In a rendered change of
   several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
   The strip at the bottom lists the threads of every file in that order, a row a way to its thread, the
   one last stepped to marked; a PR's review has no strip, its comments are listed in its Review drawer.

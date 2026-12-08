@@ -125,6 +125,12 @@ export const renderedFileView = {
   },
   // A file shown rendered opens rendered again, at its first change: a line would show its source.
   topLine: () => null,
+  // Whether a thread is above what is in sight of the doc: all it is marked on ends over the frame's top.
+  // One the doc does not mark is taken as behind: a step from the reader's place goes to one it shows.
+  isThreadBehind(thread) {
+    const mark = threadMarks().find(other => other.id === thread.id);
+    return !mark || mark.elements.every(element => element.getBoundingClientRect().bottom <= 0);
+  },
   async afterAct() {
     // The change acted on stays where it was, in its new state: on to the next one n stops at.
     if (!renderedView.go('next') && state.files.length > 1) {

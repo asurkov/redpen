@@ -56,6 +56,13 @@ export function createCodeView(diffView, shell) {
     reviseFile: () => diffView.openBox(diffView.fileTarget()),
     focusThread: () => false,
     topLine: () => diffView.topLine(),
+    // Whether a thread is above the text in view: its line, or for one on lines taken away the line they
+    // stood at, over the first line shown.
+    isThreadBehind(thread) {
+      const { right } = shell.sides[state.view];
+      const line = !thread.isFile && thread.side !== right && thread.anchorSide === right ? thread.anchor : thread.start;
+      return line < (diffView.topLine() ?? 0);
+    },
     // After Space: on from where the change was, once the editor has the file anew (never waited for long).
     async afterAct() {
       await Promise.race([diffView.settled(), new Promise(resolve => setTimeout(resolve, 3000))]);
