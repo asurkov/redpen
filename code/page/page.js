@@ -2863,7 +2863,10 @@ function sinceOf(thread) {
     const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
     const places = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
     const over = thread.before === '' ? 0 : nearest(places(thread.before), first - 1);
-    const under = over === null ? null : thread.after === '' ? lines.length + 1 : places(thread.after).find(line => line > over) ?? null;
+    // The line under it nearest to where the quote ends, not the first such after over: a line as common as
+    // `</p>` stands inside a long quote too, and would cut it short.
+    const under = over === null ? null : thread.after === ''
+      ? lines.length + 1 : nearest(places(thread.after).filter(line => line > over), over + thread.end - thread.start + 2);
     // Between the two, less the blank lines at its ends; not a stretch far longer than what was quoted.
     let [from, to] = under === null ? [1, 0] : [over + 1, under - 1];
     while (from <= to && !trimmed[from - 1]) {
