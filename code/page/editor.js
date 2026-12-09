@@ -1077,8 +1077,10 @@ function draftCard(thread, draft, on) {
   }
   const foot = card.appendChild(document.createElement('div'));
   foot.className = 'foot';
+  // Its state in a word or two, a hint: what becomes of it, the longer words, shows on hover.
+  const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
+    className: 'status', textContent: { draft: 'Not pushed', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
   // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
   if (draft.draftedBy && on.acceptDraft) {

@@ -1518,6 +1518,14 @@ button.commitFile.out:hover:not(:disabled) {
   font-size: 11px;
 }
 
+/* An overview item's thread, stepped to, under its row, as under the item in Review. */
+#commentList .thread {
+  width: auto;
+  margin: 6px 0 2px;
+  font-size: 13px;
+  cursor: auto;
+}
+
 #commentList .note {
   flex: 1;
   min-width: 0;

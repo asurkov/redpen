@@ -1493,6 +1493,14 @@ async function showThread(thread) {
   drawProgress();
   drawWaiting();
   markComment();
+  // The Comments drawer, open, shows an overview item's thread under its row, and only the one stepped to.
+  const isListed = state.isPrReview && !byId('comments').hidden;
+  if (isListed && (thread.item != null || byId('commentList').querySelector('.thread'))) {
+    renderComments();
+  }
+  if (isListed && thread.item != null) {
+    return byId('commentList').querySelector('li.current')?.scrollIntoView({ block: 'nearest' });
+  }
   // A thread on an overview item stands under it, in the drawer; in a PR's review, in the fold of the
   // changes by purpose, which opens for it.
   if (thread.item != null) {
@@ -1849,7 +1857,13 @@ function drawProgress() {
   // a step shows even where the next thread is in the same change. With none in sight the place keeps
   // its room, unseen, its widest words in it: a step does not move the bar's buttons.
   const counting = byId('threadsButton');
-  counting.textContent = `${count} ${threadWord(count)}${answered ? `, ${answered} answered` : ''}${awaited ? `, ${awaited} waiting` : ''}`;
+  // What it shows or hides: the Comments drawer, whose own aria-expanded the drawers keep, or the strip's list.
+  counting.setAttribute('aria-controls', state.isPrReview ? 'comments' : 'waitingList');
+  if (!state.isPrReview) {
+    counting.setAttribute('aria-expanded', String(!byId('waitingList').hidden));
+  }
+  // How many are answered: the first the doc page's bar sheds, short of room (fitFileBar()).
+  counting.replaceChildren(`${count} ${threadWord(count)}`, ...(answered ? [span('answered', `, ${answered} answered`)] : []), awaited ? `, ${awaited} waiting` : '');
   counting.title = `The ${threadWord(2)}: shows or hides their list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
   const place = threadPlace();
   byId('threadPlace').textContent = place || `${count}/${count}`;
@@ -2849,6 +2863,9 @@ function itemThread(item, index) {
     cancel: () => {
       state.itemReply = null;
       renderOverview();
+      if (!byId('comments').hidden) {
+        renderComments();
+      }
     },
     reply: () => openItemBox(item),
   })];
@@ -2935,6 +2952,9 @@ const pageWords = () => commentWords(state.agent, state.delivery, state.canAsk);
 function openItemBox(item) {
   state.itemReply = { title: item.title, text: '', isOpening: true };
   renderOverview();
+  if (!byId('comments').hidden) {
+    renderComments();
+  }
 }
 
 // Sends a comment on an overview item, or a reply in its thread, the way a line's comment goes.
@@ -3349,7 +3369,13 @@ function renderComments() {
     line.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), span('state', `${threadState(thread)}${said}`));
     line.appendChild(span('note', last.text.trim().split('\n')[0])).title = last.text.trim();
     // The whole row goes to the comment, its first line too; its buttons and its links do their own.
-    row.addEventListener('click', event => !event.target.closest('button, a') && going.click());
+    // An overview item's thread, stepped to, stands under its row as under the item in Review: the item's
+    // index read with the overview, which the drawer reads as it opens.
+    const itemIndex = thread.item != null && thread.id === state.thread ? (state.outline?.items || []).findIndex(item => item.title === thread.item) : -1;
+    if (itemIndex >= 0) {
+      row.append(...itemThread(state.outline.items[itemIndex], itemIndex));
+    }
+    row.addEventListener('click', event => !event.target.closest('button, a, .thread') && going.click());
     return row;
   }));
 }
@@ -3410,6 +3436,7 @@ function drawWaiting() {
 function toggleWaitingList() {
   byId('waitingList').hidden = !byId('waitingList').hidden;
   byId('waitingButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
+  byId('threadsButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
 }
 
 // A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
@@ -3522,6 +3549,9 @@ function drawThreads() {
   state.shown?.redraw?.();
   if (!byId('overview').hidden) {
     renderOverview();
+  }
+  if (!byId('comments').hidden) {
+    renderComments();
   }
 }
 
@@ -3735,7 +3765,16 @@ async function main() {
   addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: () => Object.values(commitState.results).some(result => result.isBusy) });
   addDrawer('history', { onOpen: drawJournal });
   // A PR's comments, opened by their count, whose click opens another review's strip (toggleThreadsList()).
-  addDrawer('comments', { onOpen: renderComments, opener: byId('threadsButton') });
+  addDrawer('comments', {
+    onOpen: async () => {
+      // An overview item's thread is drawn under its row with the item's place in the overview.
+      if (!state.outline && state.threads.some(thread => thread.item != null)) {
+        state.outline = await asked('/outline').catch(() => null);
+      }
+      renderComments();
+    },
+    opener: byId('threadsButton'),
+  });
   byId('scopeButton').addEventListener('click', () => queued(async () => {
     await asked('/unscope', {});
     await refreshAll();
