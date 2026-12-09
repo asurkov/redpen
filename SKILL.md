@@ -1,7 +1,7 @@
 ---
 name: redpen
 description: "Review Claude Code's file edits change by change: on a page in the desktop app's Browser pane (Accept per change and per file, undo, comments that reach Claude, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions), a GitHub PR with its comments there, and a Gerrit CL (chromium-review, crrev.com) with its review threads at their lines. Use when the user invokes /redpen, or asks to review, accept or reject Claude's edits, to review a CL, to see or answer a Gerrit CL's review comments, or to see the edits in Cursor."
-argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV] | --git REPO --cl CL] [--session ID] [--workspace ID] [--clear]"
+argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV] | --git REPO --cl CL [--tree]] [--session ID] [--workspace ID] [--clear]"
 ---
 
 # redpen
@@ -293,7 +293,7 @@ the command last, as a git review's.
 ### A review of a Gerrit CL
 
 ```bash
-python3 ~/.claude/skills/redpen/code/review.py --git REPO --cl CL [--head REV] [--base REV]
+python3 ~/.claude/skills/redpen/code/review.py --git REPO --cl CL [--head REV] [--base REV] [--tree]
 ```
 
 A CL's commit against its parent, with the CL's threads on Gerrit at their lines: `CL` is its number, its
@@ -303,6 +303,11 @@ has the CL's commit, never written: the head is the CL's branch there (the one `
 else `HEAD`, or `--head`; the base its parent, or `--base` for a CL of several commits. Gerrit is read with
 no credential, as a public change is. The review is the CL's, whatever its revisions: run again after an
 amend, what was accepted stays.
+
+With `--tree`, the code is the work tree's as it is now, the CL's commit with the edits not amended yet,
+and the CL's threads stand at their lines there, a thread whose lines were edited away **outdated**: one
+page for the code being reworked and what the CL's reviewers said of it. It is a review of its own beside
+the CL's, read anew from the work tree as its page loads.
 
 The page is a PR's review in Gerrit's words (above), with these differences:
 

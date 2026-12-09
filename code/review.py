@@ -4200,6 +4200,9 @@ def main():
     parser.add_argument('--cl', metavar='CL',
                         help="with --git: the Gerrit CL the head is, its number, its URL or crrev.com/c/N; with no --head, the "
                              "branch depot_tools keeps the CL on, else HEAD; with no --base, the head's parent")
+    parser.add_argument('--tree', action='store_true',
+                        help="with --cl: the CL's commit with the work tree's edits not committed yet, the CL's threads at "
+                             "their lines there; a review of its own beside the CL's")
     parser.add_argument('--docs', action='store_true',
                         help='with --git: scope the review to its Markdown files and ReSpec specs, shown rendered')
     parser.add_argument('--gdocs', metavar='EXPORT',
@@ -4273,7 +4276,7 @@ def main():
     elif args.git:
         try:
             session = (KINDS['revisions'].revisions_review(args.git, args.base or (None if args.cl else 'HEAD'), args.head,
-                                                           args.pr, args.session, args.cl)
+                                                           args.pr, args.session, args.cl, args.tree)
                        if args.head or args.cl else git_review(args.git, args.base, args.session))
         except Refusal as e:
             sys.exit(str(e))

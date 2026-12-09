@@ -2464,6 +2464,33 @@ class GerritChange(unittest.TestCase):
             self.rv.source.add_drafts({'comments': [{'thread': 'gr-none', 'text': 'Where?'}]})
         self.assertIn('no thread gr-none', str(refused.exception))
 
+    def test_a_work_tree_review_has_the_cl_s_threads_at_their_lines_in_the_edits_not_committed(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        # Uncommitted: a line put over the patch set's TWO, three reworded, and a new file.
+        write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nTHREE\nfour\n', 'c.cc': 'c1\n'})
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        rv = review.Review(name)
+        self.assertEqual(name, f"{self.rv.session}-tree")
+        self.assertEqual((rv.source.of['head'], rv.source.of['base']), (self.head, self.base))
+        files = listed(rv)
+        self.assertEqual(set(files), {'a.cc', 'b.cc', 'c.cc', 'COMMIT_MSG'})
+        self.assertEqual(rv.opened(files['a.cc']['key'])['texts']['disk']['text'], 'zero\none\nTWO\nnew\nTHREE\nfour\n')
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        on = lambda id: tuple(threads[id].get(name) for name in ('start', 'end', 'quote', 'isOutdated'))
+        # The patch set's line where it is now; one whose line reads otherwise now, outdated at the line it was.
+        self.assertEqual(on('gr-c1'), (3, 3, 'TWO', None))
+        self.assertEqual(on('gr-c4'), (3, 3, 'three', True))
+        # The page loading reads the work tree again; the CL's own review is untouched.
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
+        with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
+            rv.source.on_page_load(threading.Lock())
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        self.assertEqual(on('gr-c4'), (4, 4, 'three', None))
+        self.assertEqual(self.rv.opened(listed(self.rv)['a.cc']['key'])['texts']['disk']['text'], 'one\nTWO\nnew\nthree\nfour\n')
+        with self.assertRaises(review.Refusal):
+            review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
+
     def test_the_threads_print_with_their_ids_for_the_agent(self):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):

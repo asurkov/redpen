@@ -740,6 +740,11 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   `chromium-review.googlesource.com`. The head is `--head`, else the CL's branch in the checkout
   (`branch.<name>.gerritissue`), else `HEAD`; the base `--base`, else the head's parent. The review is
   named by the CL and the checkout (`cl-<host>-<N>-<hash>`), so an amended head keeps what was accepted.
+- `--tree` makes a review of its own beside it (`cl-<host>-<N>-<hash>-tree`), whose newer texts are the
+  work tree's, untracked files among them (`tree_texts()`): the CL's commit with the edits not amended into
+  it yet, so the threads stand at their lines in the code being reworked, and one whose lines were edited
+  away is outdated. A page load reads the work tree again (`reread()`), at most every 30 s, git outside the
+  records' lock (`gathered()` before `read()`): in Chromium's work tree that takes seconds.
 - Gerrit is read with no credential, as a public change is, by its REST API: the change
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first

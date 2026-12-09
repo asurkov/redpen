@@ -104,17 +104,21 @@ def cl_branch(repo, number):
                        if name.endswith('.gerritissue') and value.strip() == str(number)), None)
 
 
-def revisions_review(folder, base, head, pr, owner, cl=None):
+def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     """Makes the review of the repository's base..head (the commits both name), or brings the one there
     is up to them: of a PR or a CL, the one of that change, whatever its revisions; else the one of those
     revisions. With no base, of the head's own change, from its parent. owner is the session its comments
-    reach. Returns the record's name."""
+    reach. With tree, of a CL only: the newer texts are the work tree's as they are now, the CL's commit
+    with the edits not committed yet, so that its threads stand at their lines in the code being reworked;
+    a review of its own beside the CL's, read anew as its page loads (reread()). Returns the record's name."""
     top = redpen.git(folder, 'rev-parse', '--show-toplevel')
     if top is None:
         raise redpen.Refusal(404, f'{folder} is in no git repository.')
     top = pathlib.Path(os.fsdecode(top).rstrip('\n'))
     if pr and cl:
         raise redpen.Refusal(400, 'A review is of a PR or of a CL, not of both.')
+    if tree and not cl:
+        raise redpen.Refusal(400, "--tree is a CL's: the work tree with the CL's threads.")
     if cl and not head:
         # The CL's own branch in the clone, as depot_tools keeps it; else what is checked out.
         branch = cl_branch(top, cl_of(top, cl)[1])[1]
@@ -128,13 +132,14 @@ def revisions_review(folder, base, head, pr, owner, cl=None):
     slug, number = pr_of(top, pr) if pr else cl_of(top, cl) if cl else (None, None)
     # Of a PR or a CL, named by it and the clone it is read from, whatever its revisions; else by those.
     named = lambda text: re.sub(r'[^A-Za-z0-9_-]', '_', text)
-    name = (f"{'pr' if pr else 'cl'}-{named(slug)}-{number}-{redpen.sha(str(top).encode())[:6]}" if slug else
+    name = (f"{'pr' if pr else 'cl'}-{named(slug)}-{number}-{redpen.sha(str(top).encode())[:6]}{'-tree' if tree else ''}" if slug else
             f"revs-{named(top.name)}-{redpen.sha(str(top).encode())[:6]}-{commits['base'][:10]}-{commits['head'][:10]}")
     record = redpen.store / name
     old = info_of(record)
     title = f'{slug}#{number}' if pr else f'crrev.com/c/{number}' if cl else f"{top.name}: {commits['base'][:10]}..{commits['head'][:10]}"
     info = {'repo': str(top), **commits, 'pr': f'{slug}#{number}' if pr else None, 'title': title, 'owner': owner,
-            'updated': redpen.now(), **({'rebased': old['rebased']} if old and old.get('rebased') else {})}
+            'updated': redpen.now(), **({'rebased': old['rebased']} if old and old.get('rebased') else {}),
+            **({'tree': True} if tree else {})}
     described = None
     if cl:
         # The change as Gerrit has it now, asked before the review is made: its project names it, and its
@@ -142,7 +147,7 @@ def revisions_review(folder, base, head, pr, owner, cl=None):
         told = Gerrit.asked(record, slug, number)
         change = told['data']['change']
         info.update(cl=f'{slug}#{number}', project=change['project'], patchSet=change['patchSet'],
-                    title=f"{change['project']}#{number}")
+                    title=f"{change['project']}#{number}" + (' in the work tree' if tree else ''))
         described = told['data']['message']
     (record / 'files').mkdir(parents=True, exist_ok=True)
     if old and old['base'] != commits['base']:
@@ -150,11 +155,72 @@ def revisions_review(folder, base, head, pr, owner, cl=None):
     if described is None:
         read(record, info, old)
     else:
-        # The CL's description, a file no commit has: the head's text of it is what Gerrit shows.
-        read(record, info, old, names=changed_names(top, info) + [Gerrit.message_file],
-             newer=lambda name: described.encode() if name == Gerrit.message_file else redpen.checked_out(top, info['head'], name))
+        read_cl(record, info, old, described)
     redpen.write_atomic(record / 'revisions.json', json.dumps(info, indent=1).encode())
     return name
+
+
+def read_cl(record, info, old, described, texts=None, known=None):
+    """Writes a CL's files into its record, as read() does: the CL's description is one, a file no commit
+    has, the head's text of it what Gerrit shows. Of a work tree's review (tree), the newer texts are the
+    work tree's, its untracked files among them: texts, as tree_texts() read them, else read now."""
+    top = pathlib.Path(info['repo'])
+    if info.get('tree'):
+        texts = tree_texts(info) if texts is None else texts
+        # A file the record has that no longer differs reads as it is on disk, its base's text again.
+        names, newer = sorted(texts), lambda name: texts[name] if name in texts else redpen.read_bytes(top / name)
+    else:
+        names, newer = changed_names(top, info), lambda name: redpen.checked_out(top, info['head'], name)
+    newest = lambda name: described.encode() if name == Gerrit.message_file else newer(name)
+    if known is None:
+        known = gathered(record, info, names + [Gerrit.message_file], newest)
+    read(record, info, old, known=known)
+    return known
+
+
+def tree_texts(info):
+    """The work tree's text of each file that differs from the review's base, tracked or not, by its path;
+    None for one taken away. In Chromium's work tree git takes seconds to say which: never under the
+    records' lock."""
+    top = pathlib.Path(info['repo'])
+    files = redpen.KINDS['git'].changed_files(top, info['base'])
+    if files is None:
+        raise redpen.Refusal(404, f"git could not compare {top} with {info['base'][:10]}.")
+    return {name: redpen.read_bytes(top / name) for name in files[0] if not (top / name).is_dir()}
+
+
+def reread(review, lock):
+    """Reads a work tree's CL review anew from the work tree, behind its page, which shows the new texts
+    at its next poll, at most once in reread_gap seconds: git is only read, outside the records' lock,
+    which every review's page waits on, and the record is written under it. Gerrit's description is the
+    one it had."""
+    with fetching_lock:
+        if review.session in rereading or time.monotonic() - reread_at.get(review.session, -reread_gap) < reread_gap:
+            return
+        rereading.add(review.session)
+        reread_at[review.session] = time.monotonic()
+
+    def run():
+        try:
+            info = info_of(review.record)
+            described = redpen.read_bytes(review.record / 'head' / redpen.key(str(pathlib.Path(info['repo']) / Gerrit.message_file)))
+            if described is not None:
+                described = described.decode('utf-8', 'replace')
+                texts = tree_texts(info)
+                # git read outside the lock; only the record's own files are written under it.
+                names = sorted(texts) + [Gerrit.message_file]
+                newest = lambda name: (described.encode() if name == Gerrit.message_file else
+                                       texts[name] if name in texts else redpen.read_bytes(pathlib.Path(info['repo']) / name))
+                known = gathered(review.record, info, names, newest)
+                with lock:
+                    read_cl(review.record, info, info, described, texts, known)
+        except (redpen.Refusal, OSError):
+            pass
+        finally:
+            with fetching_lock:
+                rereading.discard(review.session)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def changed_names(top, info):
@@ -165,27 +231,20 @@ def changed_names(top, info):
     return sorted({os.fsdecode(name) for name in listed.split(b'\0') if name})
 
 
-def read(record, info, old=None, names=None, newer=None):
+def read(record, info, old=None, names=None, newer=None, known=None):
     """Writes into the record each file that differs between the base and the head: its base text as its
     orig, the head's in head/; a file it had keeps what was accepted of it, put into a new base's text
     where the base moved (old, what it was of before), and leaves it once the head is its base's again
     with nothing accepted. Another kind's newer texts are no commit's: names, the files to compare, and
-    newer(name), a file's newer text (plugins/gdocs.py's)."""
+    newer(name), a file's newer text (plugins/gdocs.py's). known, what git says of each file, as
+    gathered() reads it beforehand; else it is read now."""
     top = pathlib.Path(info['repo'])
-    if names is None:
-        names = changed_names(top, info)
-    if len(names) > redpen.scanned_files:
-        raise redpen.Refusal(413, f'{len(names)} files differ: not a change to review file by file.')
-    kept = {}
-    for entry in (record / 'files').glob('*.json'):
-        file = redpen.read_json(entry)
-        if isinstance(file, dict) and isinstance(file.get('path'), str):
-            kept[os.path.relpath(file['path'], top)] = entry.stem
-    for name in sorted(set(names) | set(kept)):
+    if known is None:
+        known = gathered(record, info, names, newer)
+    kept = kept_names(record, top)
+    for name, (orig, head, modes) in sorted(known.items()):
         place = top / name
         k = redpen.key(str(place))
-        orig = redpen.checked_out(top, info['base'], name)
-        head = newer(name) if newer else redpen.checked_out(top, info['head'], name)
         places = {'orig': record / 'review/orig' / k, 'none': record / 'review/orig' / f'{k}.none',
                   'base': record / 'base' / k, 'head': record / 'head' / k}
         if name in kept:
@@ -213,12 +272,38 @@ def read(record, info, old=None, names=None, newer=None):
             redpen.write_atomic(places['none'], b'')
         else:
             places['none'].unlink(missing_ok=True)
-        modes = {side: (redpen.git(top, 'ls-tree', info.get(side) or info['base'], '--', name) or b'').startswith(redpen.executable_mode + b' ')
-                 for side in ('base', 'head')}
         if head is not None:
             os.chmod(places['head'], 0o755 if modes['head'] else 0o644)
         redpen.write_atomic(record / 'files' / f'{k}.json', json.dumps(
             {'path': str(place), 'new': orig is None, 'executable': {'orig': modes['base'], 'base': modes['base']}}).encode())
+
+
+def kept_names(record, top):
+    """The files the record has, by their paths in the repository."""
+    kept = set()
+    for entry in (record / 'files').glob('*.json'):
+        file = redpen.read_json(entry)
+        if isinstance(file, dict) and isinstance(file.get('path'), str):
+            kept.add(os.path.relpath(file['path'], top))
+    return kept
+
+
+def gathered(record, info, names=None, newer=None):
+    """What git says of each file read() writes, the ones that differ and the ones the record has: its
+    base's text, its newer one and whether each side keeps it executable, {name: (orig, head, modes)}. In
+    Chromium's repository that is many seconds of git: read before the records' lock is taken."""
+    top = pathlib.Path(info['repo'])
+    if names is None:
+        names = changed_names(top, info)
+    if len(names) > redpen.scanned_files:
+        raise redpen.Refusal(413, f'{len(names)} files differ: not a change to review file by file.')
+    known = {}
+    for name in sorted(set(names) | kept_names(record, top)):
+        modes = {side: (redpen.git(top, 'ls-tree', info.get(side) or info['base'], '--', name) or b'').startswith(redpen.executable_mode + b' ')
+                 for side in ('base', 'head')}
+        known[name] = (redpen.checked_out(top, info['base'], name),
+                       newer(name) if newer else redpen.checked_out(top, info['head'], name), modes)
+    return known
 
 
 class Source:
@@ -255,8 +340,10 @@ class Source:
 
     def other_text(self, path, name):
         """A file the review has no change in, as a text of it reads: the base's in orig, else the head's
-        (a spec's include, an image a doc shows)."""
+        (a spec's include, an image a doc shows); the work tree's, of a work tree's review."""
         relative = os.path.relpath(path, self.of['repo'])
+        if not relative.startswith('..') and name != 'orig' and self.of.get('tree'):
+            return redpen.read_bytes(pathlib.Path(path))
         return None if relative.startswith('..') else redpen.checked_out(
             pathlib.Path(self.of['repo']), self.of['base'] if name == 'orig' else self.of['head'], relative)
 
@@ -937,9 +1024,12 @@ class Source:
 
     def on_page_load(self, lock):
         """A PR's comments on GitHub, a CL's on Gerrit, are asked for again as its page loads, once they are
-        older than the forge's FRESH, behind the page: it shows those it has at once."""
+        older than the forge's FRESH, behind the page: it shows those it has at once. A work tree's CL
+        review reads the work tree again."""
         if not self.forge:
             return
+        if self.of.get('tree'):
+            reread(self.review, lock)
         if time.time() - (self.forge_cache().get('checked') or 0) <= self.forge.api.FRESH:
             return
         with fetching_lock:
@@ -1346,6 +1436,10 @@ def on_newer(orig, newer, start, end):
     return {'side': 'orig', 'start': start, 'end': end, 'anchor': 1, 'anchorSide': 'disk'}
 
 
+# The work trees' CL reviews being read anew now, when each was last, and how many seconds apart (reread()).
+rereading = set()
+reread_at = {}
+reread_gap = 30
 # The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.
 fetching = set()
 fetching_lock = threading.Lock()
