@@ -980,7 +980,7 @@ function layReviewButton() {
 // Markdown or formatted, its links elsewhere. A doc's text is the one shown, the file before the review
 // where the doc shows that. A text the server makes is asked for as the menu opens, so that the copy on
 // its click need not wait.
-async function openCopy() {
+async function openCopy(owner = byId('copyButton')) {
   const key = state.key;
   let options = [];
   try {
@@ -992,7 +992,7 @@ async function openCopy() {
     return toast('There is nothing of this file to copy.');
   }
   const side = state.shown?.shownSide?.() === 'orig' ? 'orig' : 'disk';
-  toggleMenu(byId('copyButton'), options.map(option => {
+  toggleMenu(owner, options.map(option => {
     const got = option.get ? asked(`/copy/${key}?as=${option.get}&side=${side}`)
       : Promise.resolve({ text: option.text, said: option.label[0].toLowerCase() + option.label.slice(1) });
     got.catch(() => {});
@@ -1043,6 +1043,10 @@ function docMenu() {
     });
   }
   items.push(...(state.shown?.more?.() || []));
+  // Copy, where the bar, short of room, shed it (fitFileBar()): its menu, from ⋯.
+  if (byId('fileBar').classList.contains('shedCopy') && !byId('copyButton').hidden) {
+    items.push({ label: 'Copy…', title: byId('copyButton').title, act: () => setTimeout(() => openCopy(byId('moreButton'))) });
+  }
   const words = { accept: 'Accept all of this doc', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
   const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
@@ -3201,6 +3205,26 @@ function fitHeader() {
   }
 }
 
+// The doc page's bar, while its buttons take more than a row, sheds what it needs least, one after the
+// other (fileBarSheds, page.css): how many comments are answered, then Copy, into ⋯, then the words Push
+// or Copy drafts can do without. Short of room still, its buttons wrap. Measured from none shed at each
+// change of the bar's size or its buttons'.
+const fileBarSheds = ['shedAnswered', 'shedCopy', 'shedWords'];
+function fitFileBar() {
+  if (!state.isDocPage) {
+    return;
+  }
+  const bar = byId('fileBar');
+  const isWrapped = () => byId('fileButtons').offsetHeight > byId('moreButton').offsetHeight * 1.5;
+  bar.classList.remove(...fileBarSheds);
+  for (const shed of fileBarSheds) {
+    if (!isWrapped()) {
+      return;
+    }
+    bar.classList.add(shed);
+  }
+}
+
 // Opens the box under a folder of the list, to comment on it or reply in its thread; a folded folder
 // opens.
 function openFolderBox(path) {
@@ -3452,7 +3476,9 @@ function copyDraftsTitle() {
 function drawPush() {
   const pushing = byId('pushButton');
   pushing.hidden = !state.toPush;
-  pushing.textContent = state.canPush ? `Push ${state.toPush} to GitHub` : copyDraftsLabel();
+  // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
+  pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ' to GitHub')]
+    : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
   // With how many of them are the agent's, not accepted, as they go with the others: where the doc page's
   // bar has the room (page.css).
   pushing.append(span('unaccepted', unacceptedNote()));
@@ -3734,6 +3760,9 @@ async function main() {
     iconed(made, made.dataset.icon);
   }
   new ResizeObserver(fitHeader).observe(byId('top'));
+  const fileBarSizes = new ResizeObserver(fitFileBar);
+  fileBarSizes.observe(byId('fileBar'));
+  fileBarSizes.observe(byId('fileButtons'));
   byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
   byId('acceptAllButton').addEventListener('click', acceptAll);
   byId('pushButton').addEventListener('click', () => (state.canPush ? push() : copyDrafts()));

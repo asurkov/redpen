@@ -1810,13 +1810,21 @@ body.docPage #fileCounts:empty {
   display: none;
 }
 
-/* The doc page's buttons go on as many rows as they need, right, each group whole, never past the bar's
-   edge; the last, Review and ⋯, one group, end the last row, in sight at any width. */
+/* The doc page's buttons, once the bar has shed what it can (below), go on as many rows as they need,
+   right, each group whole, never past the bar's edge; the last, Review and ⋯, one group, end the last
+   row, in sight at any width. */
 body.docPage #fileButtons {
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 4px;
   min-width: 0;
+}
+
+/* What the bar sheds before its buttons wrap, the least needed first (fitFileBar() in page.js). */
+#fileBar.shedAnswered #threadsButton .answered,
+#fileBar.shedCopy #copyButton,
+#fileBar.shedWords #pushButton .spare {
+  display: none;
 }
 
 #reviewButtons {
