@@ -398,8 +398,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   overview item or a folder. The header counts the open threads (a PR review's are its comments), with how
   many Claude answered last. The count stays the count, and pressed shows or hides the threads' list: a
   PR review's Comments drawer, the strip at the bottom elsewhere. Beside it **‹** and **›** step to the
-  previous and the next thread, as `Shift+t` and `t` do, and between the two is the place of the thread
-  in sight ("2/3"), its room kept while there is none, until a step to a change leaves it; the file bar's ↑ and ↓, and `n` and `p`,
+  previous and the next thread, as `Shift+t` and `t` do, and before them is the place of the thread in
+  sight ("2/3"), until a step to a change leaves it: it comes and goes without moving the arrows, and takes
+  no room while there is none. The file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
   Close, its place between them: they step from that thread as the bar's do, round the ends, and open
   the next one there, the bar's place kept in step; in the source, which has no Close, the thread
@@ -463,10 +464,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
   `t` and `Shift+t` step to the next and the previous thread, through every file's, as the **›** and
-  **‹** beside the count of threads do; the thread's place among them is then between the two.
+  **‹** beside the count of threads do; the thread's place among them is then before the two.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
-  Reviewed, Overview and History once its row has no room for the words and a title of 180px (then on
-  two rows if it still has not), and a folder's Revise in a list 320px wide or less. Accept
+  Reviewed, Overview and History once its row has no room for the words and the title, its whole words
+  up to 480px (a CL's or a PR's title is worth reading); if it still has not, the header is two rows, the
+  title's, with the list's buttons and the threads' count, and the review's, from the tabs on. And a
+  folder's Revise in a list 320px wide or less. Accept
   keeps its word. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
   Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
   desktop app's Browser pane shows no tooltip of the browser's.

@@ -1862,9 +1862,9 @@ function drawProgress() {
   // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
   const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
   // The count is the count whatever is stepped to, and a way to the threads' list (toggleThreadsList()).
-  // Beside it ‹ and › step through them, the place of the one in sight between the two ("2/3"), so that
-  // a step shows even where the next thread is in the same change. With none in sight the place keeps
-  // its room, unseen, its widest words in it: a step does not move the bar's buttons.
+  // After it the place of the one in sight ("2/3"), so that a step shows even where the next thread is in
+  // the same change, and ‹ and › step through them. The place goes before the arrows, not between them:
+  // it comes and goes without moving them, and takes no room while no thread is in sight.
   const counting = byId('threadsButton');
   // What it shows or hides: the Comments drawer, whose own aria-expanded the drawers keep, or the strip's list.
   counting.setAttribute('aria-controls', state.isPrReview ? 'comments' : 'waitingList');
@@ -1875,8 +1875,8 @@ function drawProgress() {
   counting.replaceChildren(`${count} ${threadWord(count)}`, ...(answered ? [span('answered', `, ${answered} answered`)] : []), awaited ? `, ${awaited} waiting` : '');
   counting.title = `The ${threadWord(2)}: shows or hides their list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
   const place = threadPlace();
-  byId('threadPlace').textContent = place || `${count}/${count}`;
-  byId('threadPlace').classList.toggle('none', !place);
+  byId('threadPlace').textContent = place;
+  byId('threadPlace').hidden = !place;
   byId('threadPlace').title = place ? `The ${threadWord(1)} in sight, of ${count}` : '';
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
@@ -3194,9 +3194,11 @@ function openApart(url) {
   window.open(url, '_blank', 'noopener');
 }
 
-// The header with its buttons' words while its row has room for them and a title of --titleRoom, with
-// their icons while it has not (and, short of room still, on two rows): the room the words take is
-// measured as they go, so they come back only when it is there.
+// The header with its buttons' words while its row has room for them and the title's (titleRoom), with
+// their icons while it has not, and short of room still, on two rows split where the tabs start (splitTop,
+// page.css), so that the title has a row's room: the room the words take is measured as they go, so they
+// come back only when it is there. The split needs no such measure: the icons' room is the same on one
+// row or two.
 let wordsRoom = 0;
 function fitHeader() {
   // The doc page has no header to fit.
@@ -3205,10 +3207,17 @@ function fitHeader() {
   }
   const top = byId('top');
   const style = getComputedStyle(top);
+  // The title's room: its whole words, though no more than --titleRoom and no less than --titleLeastRoom,
+  // so that a short title keeps the buttons' words where a long one would give them up.
+  const titleWords = byId('title');
+  const wordsRange = document.createRange();
+  wordsRange.selectNodeContents(titleWords);
+  const titleRoom = Math.max(parseFloat(style.getPropertyValue('--titleLeastRoom')),
+    Math.min(parseFloat(style.getPropertyValue('--titleRoom')), Math.ceil(wordsRange.getBoundingClientRect().width)));
   const needed = () => [...top.children]
     .filter(child => child.id !== 'title' && !child.hidden)
     .reduce((sum, child) => sum + (child.id === 'progress' ? child.scrollWidth : child.offsetWidth) + parseFloat(style.columnGap), 0)
-    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.getPropertyValue('--titleRoom'));
+    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + titleRoom;
   const isCompact = document.body.classList.contains('compactTop');
   if (!isCompact && needed() > top.clientWidth) {
     const worded = needed();
@@ -3217,6 +3226,7 @@ function fitHeader() {
   } else if (isCompact && needed() + wordsRoom <= top.clientWidth) {
     document.body.classList.remove('compactTop');
   }
+  document.body.classList.toggle('splitTop', document.body.classList.contains('compactTop') && needed() > top.clientWidth);
 }
 
 // The doc page's bar, while its buttons take more than a row, sheds what it needs least, one after the

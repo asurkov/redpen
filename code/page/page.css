@@ -58,8 +58,12 @@ button.main:hover:not(:disabled) {
 }
 
 #top {
-  /* The least room the title has before the buttons give their words up for icons. */
-  --titleRoom: 180px;
+  /* The room the title keeps, its whole words up to --titleRoom, before the buttons give their words up
+     for icons, and then before the header splits in two rows (fitHeader()): a CL's or a PR's title has
+     words worth reading. And the least it keeps, where even a row of its own is short, before what
+     follows it wraps. */
+  --titleRoom: 480px;
+  --titleLeastRoom: 180px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -91,7 +95,32 @@ body.compactTop #top {
 }
 
 body.compactTop #title {
-  min-width: var(--titleRoom);
+  min-width: var(--titleLeastRoom);
+}
+
+/* Short of room even with icons (fitHeader()), the header is two rows: the title's, with the list's
+   buttons before it and the threads' after it, and the review's, the tabs and what follows them. The title
+   then has its row's room, not what is left once the tabs have theirs. The break is ::before, put between
+   the two by order, a row of its own as tall as the gap. */
+#top::before {
+  content: '';
+  display: none;
+  order: 1;
+  flex-basis: 100%;
+  height: 4px;
+}
+
+body.splitTop #top {
+  row-gap: 0;
+}
+
+body.splitTop #top::before {
+  display: block;
+}
+
+body.splitTop #views,
+body.splitTop #views ~ * {
+  order: 2;
 }
 
 body.compactTop #top .label,
@@ -839,20 +868,24 @@ body.unfocused .changeBar.current::after {
   padding-right: 4px;
 }
 
+/* Each arrow a target the size of a word's button, not of its narrow glyph. */
 #previousThread,
 #nextThread {
-  padding: 2px 3px;
+  min-width: 24px;
+  padding: 2px 4px;
 }
 
-/* With no thread in sight it keeps its room, unseen: a step does not move the bar's buttons. */
+/* Before the arrows, not between them: they stay where they are as it comes and goes, and with no thread
+   in sight it takes no room. */
 #threadPlace {
+  margin-right: 2px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-#threadPlace.none {
-  visibility: hidden;
+#threadPlace[hidden] {
+  display: none;
 }
 
 @keyframes awaitedPulse {

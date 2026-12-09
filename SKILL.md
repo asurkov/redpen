@@ -281,7 +281,7 @@ never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the serv
 page offers **Copy N drafts** instead (**Copy text + N drafts** once the review has a text): the review's
 text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
 PR, to post there by hand. **N comments** in the bar opens their list, and **‹** **›**
-beside it (`Shift+t` and `t`) step through them, the place of the one in sight between the two; ↑ ↓
+beside it (`Shift+t` and `t`) step through them, the place of the one in sight before them; ↑ ↓
 and `n` `p` step through the changes alone. Their list is the **Comments** drawer, apart from
 **Review**: a compact row a comment, its place as its title, a link to its lines on the page, then
 **GitHub ↗** to its lines in the PR and a draft's own **Copy** and **✕**, and under them its kind by
