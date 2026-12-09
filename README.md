@@ -660,11 +660,12 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   GitHub opens the file's diff), says
   where it stands (not pushed, pending on GitHub) and has its own **Copy** and **✕**; the PR's threads
   on GitHub are listed among them, each its author's. A row goes to its comment wherever it is clicked.
-  **Copy drafts (N)**, over the rows, copies the drafts your pending review has not as they read, to
+  **Copy N drafts**, over the rows, copies the drafts your pending review has not as they read, to
   post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
   the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
-  page's GET `/drafts`). Where the server has no `GITHUB_TOKEN` (the listing's `canPush`), the bar
-  offers **Copy N drafts** in Push's place.
+  page's GET `/drafts`). The review's text, where it has one, heads them, as it heads a push's review,
+  and the button reads **Copy text + N drafts** (the listing's `reviewTextStamp`). Where the server has
+  no `GITHUB_TOKEN` (the listing's `canPush`), the bar offers the same button in Push's place.
 - With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
@@ -691,8 +692,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   submit there. Nothing is submitted where the push failed or left a draft or the text out, and
   GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
   GitHub's own threads, the text is gone with them, and GitHub is asked for the PR's comments anew.
-  Without a token the drawer says so there, with **Open the PR ↗**: the text is copied with its
-  **Copy** and the comments with **Copy drafts (N)** over them, to post by hand. On the doc page a drawer
+  Without a token the drawer says so there, with **Open the PR ↗**: the text and the comments are
+  copied together with **Copy text + N drafts** over the comments, to post by hand. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - With `--pr`, `review.py --draft <review>` keeps comments the agent drafted for you, JSON on stdin
   (`{"comments": [{"path", "start", "end", "side", "text"}]}`: a path absolute or from the repository's
@@ -704,7 +705,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   yours then. Accepted either way, what was said of it with the agent till then folds under it into one line that
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
   written, or a word said since, shows it open again. One not accepted leaves with the others all the
-  same, and where they leave says how many such there are: **Copy drafts (N)** over the drawer's
+  same, and where they leave says how many such there are: **Copy N drafts** over the drawer's
   comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
   the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
   **Submit…**'s second question says how many of the comments are the

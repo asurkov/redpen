@@ -276,11 +276,12 @@ only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; th
 asks of the session that made the review (**Ask Claude**, above) or drafts for GitHub, which reach no
 session: **Push N to GitHub** sends them as the user's pending review,
 never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the server's environment the
-page offers **Copy N drafts** instead: the drafts as Markdown, in the docs' order, each with a link to
-its lines in the PR, to post there by hand. **N comments** in the bar opens their list, and **‹** **›**
+page offers **Copy N drafts** instead (**Copy text + N drafts** once the review has a text): the review's
+text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
+PR, to post there by hand. **N comments** in the bar opens their list, and **‹** **›**
 beside it (`Shift+t` and `t`) step through them, the place of the one in sight between the two; ↑ ↓
 and `n` `p` step through the changes alone; the **Review** drawer lists them, each with the link to its
-lines in the PR, its own **Copy** and, over the rows, **Copy drafts (N)**. Without `--pr`, its comments reach the session that ran
+lines in the PR, its own **Copy** and, over the rows, the same **Copy N drafts**. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown

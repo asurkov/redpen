@@ -511,6 +511,9 @@ async function refresh() {
   // When what is asked of the agent under a draft for GitHub reaches it.
   state.askDelivery = listing.askDelivery;
   diffView.askDelivery = listing.askDelivery;
+  // A session taking the review over (or leaving it) changes what a comment does: the buttons and tooltips
+  // that say so are drawn again (isAskChanged), the open file's and the overview's.
+  const isAskChanged = state.canAsk !== undefined && state.canAsk !== listing.canAsk;
   state.canAsk = listing.canAsk;
   diffView.canAsk = listing.canAsk;
   // The doc page's ⋯ says what it holds: a PR review's whole doc takes a comment for GitHub.
@@ -530,6 +533,7 @@ async function refresh() {
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
   state.toPush = listing.toPush || 0;
   state.canPush = listing.canPush !== false;
+  state.reviewTextStamp = listing.reviewTextStamp || '';
   drawPush();
   drawGoogleDocs(listing.gdocs);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
@@ -547,7 +551,7 @@ async function refresh() {
   byId('commitButton').title = state.isGit ? `Commit the files whose changes you accepted, whoever made them, with the message ${state.agent} drafts`
     : `Commit what you accepted of the session's changes, with the message ${state.agent} drafts with the overview`;
   state.isScanning = listing.isScanning;
-  state.outlineStamp = JSON.stringify([listing.outline, listing.files.map(file => file.signature),
+  state.outlineStamp = JSON.stringify([listing.outline, listing.canAsk, listing.files.map(file => file.signature),
     listing.threads.filter(thread => thread.item != null).map(thread => [thread.id, thread.entries.length, thread.entries.at(-1).state])]);
   if (!byId('overview').hidden && state.outlineStamp !== state.outlineRead) {
     await drawOverview();
@@ -585,7 +589,7 @@ async function refresh() {
   const open = inView().find(file => file.key === state.key);
   if (open) {
     drawList();
-    if (open.signature !== state.signature) {
+    if (open.signature !== state.signature || isAskChanged) {
       await show(open.key, 'kept');
     } else {
       diffView.mark(state.threads.filter(thread => thread.key === state.key));
@@ -2653,7 +2657,7 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     foot.prepend(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text with Copy over it and its comments with Copy drafts over them, and submit it on the PR.',
+      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text and its comments together with Copy text + drafts over the comments, and submit it on the PR.',
     }));
     row.append(span('spring', ''));
     if (state.pr) {
@@ -3230,7 +3234,7 @@ function threadState(thread) {
 let commentsDrawn = '';
 function commentsSection() {
   const threads = orderedThreads();
-  commentsDrawn = JSON.stringify([threads, state.toPush, state.agent]);
+  commentsDrawn = JSON.stringify([threads, state.toPush, state.agent, state.reviewTextStamp]);
   const section = document.createElement('section');
   section.className = 'item comments';
   const head = section.appendChild(document.createElement('div'));
@@ -3239,7 +3243,7 @@ function commentsSection() {
   if (state.toPush) {
     // Asked for as the drafts change, so that the copy on its click need not wait.
     draftsText();
-    button(head, `Copy drafts (${state.toPush})${unacceptedNote()}`, copyDrafts, 'quiet').title = copyDraftsTitle;
+    button(head, `${copyDraftsLabel()}${unacceptedNote()}`, copyDrafts, 'quiet').title = copyDraftsTitle();
   }
   if (!threads.length) {
     section.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'No comment on the PR yet.' }));
@@ -3278,7 +3282,7 @@ function commentsSection() {
 // again), where the drawer has them: the rest of the drawer stays as it is, a text being edited in it too.
 function drawComments() {
   const section = byId('outline').querySelector('.comments');
-  if (section && JSON.stringify([orderedThreads(), state.toPush, state.agent]) !== commentsDrawn) {
+  if (section && JSON.stringify([orderedThreads(), state.toPush, state.agent, state.reviewTextStamp]) !== commentsDrawn) {
     section.replaceWith(commentsSection());
   }
 }
@@ -3329,24 +3333,31 @@ function toggleWaitingList() {
 
 // A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
 // Push sends them, or, where redpen's server has no token to push with (canPush), the button copies them
-// to post by hand, as Copy drafts over the Review drawer's comments does with a token too.
-const copyDraftsTitle = 'Copy your comments GitHub has not yet, in the order of the docs, each with its place linked to its lines in the PR, its quote and its text: to post on the PR by hand';
+// to post by hand, as Copy drafts over the Review drawer's comments does with a token too. The review's
+// text, where there is one, heads them, as it heads a push's review, and the label says so.
+function copyDraftsLabel() {
+  return `Copy ${state.reviewTextStamp ? 'text + ' : ''}${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
+}
+function copyDraftsTitle() {
+  return `Copy ${state.reviewTextStamp ? 'the review\'s text, then ' : ''}your comments GitHub has not yet, in the order of the docs, each with its place linked to its lines in the PR, its quote and its text: to post on the PR by hand`;
+}
 function drawPush() {
   const pushing = byId('pushButton');
   pushing.hidden = !state.toPush;
-  pushing.textContent = state.canPush ? `Push ${state.toPush} to GitHub` : `Copy ${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
+  pushing.textContent = state.canPush ? `Push ${state.toPush} to GitHub` : copyDraftsLabel();
   // With how many of them are the agent's, not accepted, as they go with the others: where the doc page's
   // bar has the room (page.css).
   pushing.append(span('unaccepted', unacceptedNote()));
   pushing.title = state.canPush ? 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there'
-    : `${copyDraftsTitle}. Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen's server`;
+    : `${copyDraftsTitle()}. Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen's server`;
 }
 
-// The drafts GitHub has not, as text to post by hand (the server's /drafts: {text, count, left}); asked
-// again only once a draft was made, edited, deleted or pushed.
+// The review's text and the drafts GitHub has not, as text to post by hand (the server's /drafts: {text,
+// count, left, hasText}); asked again only once a draft was made, edited, deleted or pushed, or the text
+// changed.
 let draftsAsked = { of: '', got: null };
 function draftsText() {
-  const of = JSON.stringify(state.threads.filter(thread => thread.goesTo).map(thread => [thread.id, thread.entries.at(-1).text, thread.entries.at(-1).state]));
+  const of = JSON.stringify([state.reviewTextStamp, state.threads.filter(thread => thread.goesTo).map(thread => [thread.id, thread.entries.at(-1).text, thread.entries.at(-1).state])]);
   if (draftsAsked.of !== of) {
     draftsAsked = { of, got: asked('/drafts') };
     draftsAsked.got.catch(() => {});
@@ -3358,8 +3369,8 @@ function draftsText() {
 // left out, and offers the PR's files, where they are pasted.
 async function copyDrafts() {
   try {
-    const { text, count, left } = await draftsText();
-    if (!count) {
+    const { text, count, left, hasText } = await draftsText();
+    if (!count && !hasText) {
       return toast('Your pending review on GitHub has every draft as it reads: nothing to copy.');
     }
     if (!await copied(text)) {
@@ -3367,7 +3378,8 @@ async function copyDrafts() {
     }
     // A suggestion replaces the lines its comment is made on, and GitHub's + makes a comment on one line.
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
-    const said = [`Copied ${count} draft${count === 1 ? '' : 's'}, each with the link to its lines`,
+    const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines` : '';
+    const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
       left ?`left out ${left} your pending review has` : '',
       isRanged ? 'for a suggestion on several lines, drag over their numbers on GitHub before you comment' : ''];
     const filesUrl = state.pr?.filesUrl;

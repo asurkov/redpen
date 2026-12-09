@@ -1220,6 +1220,12 @@ class CommentDelivery(unittest.TestCase):
             made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': nth, 'text': 'And?'})
             self.assertNotIn('nth', made)
 
+    def test_a_comment_keeps_a_long_quote_whole(self):
+        quote = '\n'.join(f'<p>Line {n} of a long algorithm.</p>' for n in range(1, 200))
+        made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 199, 'quote': quote, 'text': 'Why?'})
+        self.assertGreater(len(quote), 4000)
+        self.assertEqual((made['quote'], self.rv.threads()[-1]['quote']), (quote, quote))
+
     def test_a_comment_made_on_words_selected_in_a_rendered_doc_keeps_them(self):
         # Its lines are whole blocks': the words are what the doc underlines.
         made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'shown': '  two words ', 'text': 'Why?'})
@@ -1992,6 +1998,12 @@ class Revisions(unittest.TestCase):
             f'**[new.md]({at("new.md")})**\n\n> n\n\nWhy this file?'])
         links = {thread['id']: thread['lineUrl'] for thread in self.rv.listing()['threads']}
         self.assertEqual((links[on_b['id']], links[whole['id']]), (at('b.md', 'R1'), at('new.md')))
+        self.assertEqual((got['hasText'], self.rv.listing()['reviewTextStamp']), (False, ''))
+        # The review's text heads them, as it heads a push's review, and the listing says there is one.
+        self.rv.source.set_review_text('Looks good, a few nits.', 'user')
+        got = self.rv.source.drafts_text()
+        self.assertEqual((got['hasText'], got['count'], got['text'].split('\n\n---\n\n')[0]), (True, 4, 'Looks good, a few nits.'))
+        self.assertTrue(self.rv.listing()['reviewTextStamp'])
         # One your pending review has as it reads is left out: pasted again, it would be posted twice.
         drafts = self.rv.source.drafts()
         next(c for c in drafts['comments'] if c['id'] == on_b['id'])['pushed'] = {'review': 50, 'id': 501, 'body': 'Why upper case?'}

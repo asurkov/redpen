@@ -230,6 +230,8 @@ class Source:
                 'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text')),
                 # Whether a push can reach GitHub: without a token the page offers the drafts to copy instead.
                 'canPush': bool(os.environ.get('GITHUB_TOKEN')),
+                # The review's text by its hash, '' with none: Copy drafts copies it at their head.
+                'reviewTextStamp': redpen.sha(((self.review_text() or {}).get('body') or '').encode())[:16] if self.review_text() else '',
                 'prUrl': github.pr_url(*self.pr()), 'prFilesUrl': github.files_url(*self.pr(), self.of['head']),
                 **{name: told[fact] for name, fact in (('prTitle', 'title'), ('prState', 'state'), ('prAuthor', 'author'))
                    if isinstance(told.get(fact), str)},
@@ -753,8 +755,10 @@ class Source:
         return hunks_between(self.of['repo'], self.of['base'], self.of['head'], relative)
 
     def drafts_text(self):
-        """The drafts your pending review does not have as they read, as Markdown to post on the PR by hand
-        where Push cannot (no token): {text, count, left}. In the order a reader meets them (the listing's
+        """The review's text and the drafts your pending review does not have as they read, as Markdown to
+        post on the PR by hand where Push cannot (no token): {text, count, left, hasText}. The review's text
+        heads them, as it heads a push's review (hasText, whether there is one). The drafts in the order a
+        reader meets them (the listing's
         readingOrder, then their lines; those on no file last), each its place, linked to its lines on
         GitHub (line_url()), the text it quotes, cut short as a push's review text cuts it, and the
         comment as written; left, how many the pending review has already, which are left out: pasted
@@ -768,7 +772,9 @@ class Source:
         for c in ours:
             where, url, quote = self.pushed_form(c)['where'], self.line_url(c), github.short(c.get('quote'))
             said.append(f"**{f'[{where}]({url})' if url else where}**\n\n" + (f'> {quote}\n\n' if quote else '') + (c.get('text') or ''))
-        return {'text': '\n\n---\n\n'.join(said), 'count': len(ours), 'left': len(drafted) - len(ours)}
+        body = (self.review_text() or {}).get('body') or ''
+        return {'text': '\n\n---\n\n'.join(([body] if body else []) + said), 'count': len(ours), 'left': len(drafted) - len(ours),
+                'hasText': bool(body)}
 
     def shown_hunks(self, relative):
         """The hunks of a file's diff from the base to the head as GitHub shows them, with git's three
