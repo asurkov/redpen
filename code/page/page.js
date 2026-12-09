@@ -3214,10 +3214,22 @@ function fitHeader() {
   wordsRange.selectNodeContents(titleWords);
   const titleRoom = Math.max(parseFloat(style.getPropertyValue('--titleLeastRoom')),
     Math.min(parseFloat(style.getPropertyValue('--titleRoom')), Math.ceil(wordsRange.getBoundingClientRect().width)));
+  // The threads' place counts as there, at its widest ("6/6"), while none is in sight: its coming with a
+  // step does not then turn the header to icons or two rows, nor its going back.
+  const place = byId('threadPlace');
+  let placeRoom = 0;
+  if (place.hidden && !byId('threadSteps').hidden) {
+    const count = state.threads.length;
+    place.textContent = `${count}/${count}`;
+    place.hidden = false;
+    placeRoom = place.offsetWidth + parseFloat(getComputedStyle(place).marginRight);
+    place.hidden = true;
+    place.textContent = '';
+  }
   const needed = () => [...top.children]
     .filter(child => child.id !== 'title' && !child.hidden)
     .reduce((sum, child) => sum + (child.id === 'progress' ? child.scrollWidth : child.offsetWidth) + parseFloat(style.columnGap), 0)
-    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + titleRoom;
+    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + titleRoom + placeRoom;
   const isCompact = document.body.classList.contains('compactTop');
   if (!isCompact && needed() > top.clientWidth) {
     const worded = needed();
