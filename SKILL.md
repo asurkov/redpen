@@ -321,6 +321,9 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
   ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.
   A comment on any line or file of the CL is a draft too.
+- **Resolve** on a thread (**Reopen** on a resolved one) drafts the reply that does it, "Done" or
+  "Reopened", said to resolve or reopen the thread; a second click's draft takes the first's place. The
+  thread is resolved once the user posts it on Gerrit, with **Resolved** ticked there.
 - Nothing is posted to Gerrit from here: **Copy N drafts** copies the drafts as Markdown, each with the
   link to the thread it answers or to its lines in the latest patch set, for the user to post on the CL.
   Posting from here would need a Gerrit credential of the user's (`git credential-luci`, or

@@ -760,6 +760,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   lines as they were. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
   patch set as a whole (`/PATCHSET_LEVEL`), or on a file the review has not (one an older patch set
   changed), is on `COMMIT_MSG`, whole, its note saying what it is on.
+- **Resolve** and **Reopen** on a CL's thread are the buttons a PR's thread has (`elsewhereFoot()` in
+  `editor.js`, by the thread's `canSettle`), but draft the reply that does it (`Source.settled_draft()`:
+  "Done" or "Reopened", `settles`), one for a thread, which the user posts on Gerrit.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
   shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,

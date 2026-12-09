@@ -2411,7 +2411,7 @@ class GerritChange(unittest.TestCase):
         # On the patch set's line, as it reads; each comment its author's, an AI's said so, with its address.
         self.assertEqual(on('gr-c1'), ('disk', 2, 2, 'TWO', False, 'unresolved'))
         first = threads['gr-c1']
-        self.assertEqual((first['key'], first['origin'], first['canReply'], first['canSettle']), (files['a.cc']['key'], 'Gerrit', True, False))
+        self.assertEqual((first['key'], first['origin'], first['canReply'], first['canSettle']), (files['a.cc']['key'], 'Gerrit', True, True))
         self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in first['entries']],
                          [('gerrit', 'rick (AI)', 'Why upper case?'), ('gerrit', 'rick', 'It reads louder.')])
         self.assertEqual((first['entries'][0]['url'], first['url']), ('https://gerrit.example.com/c/proj/src/+/77/comment/c1/',
@@ -2505,12 +2505,26 @@ class GerritChange(unittest.TestCase):
     def test_nothing_is_pushed_to_gerrit_and_the_refusal_says_what_a_push_would_need(self):
         self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
         for pushed in (lambda: self.rv.source.push(threading.Lock()), lambda: self.rv.source.submit('COMMENT', threading.Lock()),
-                       lambda: self.rv.source.settle('gr-c1', True, threading.Lock()),
                        lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-push', {})):
             with self.assertRaises(review.Refusal) as refused:
                 pushed()
             self.assertIn('Nothing is posted to Gerrit from here', str(refused.exception))
             self.assertIn('credential', str(refused.exception))
+
+    def test_resolving_a_gerrit_thread_drafts_the_reply_that_does_it_once_for_the_thread(self):
+        got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-resolve', {'id': 'gr-c4', 'resolved': True})
+        self.assertEqual(got['resolved'], True)
+        mine = [c for c in self.rv.source.drafts()['comments'] if c.get('replyTo') == 'gr-c4']
+        self.assertEqual([(c['id'], c['text'], c['settles']) for c in mine], [(got['drafted'], 'Done', True)])
+        shown = next(t for t in self.rv.source.drafted_threads() if t['id'] == got['drafted'])
+        self.assertEqual((shown['replyTo'], shown['settles']), ('gr-c4', True))
+        self.assertIn('a reply in its thread on Gerrit, resolving it', self.rv.source.drafts_text()['text'])
+        # A second click's draft takes the first's place.
+        self.rv.source.settle('gr-c4', False, threading.Lock())
+        mine = [c for c in self.rv.source.drafts()['comments'] if c.get('replyTo') == 'gr-c4']
+        self.assertEqual([(c['text'], c['settles']) for c in mine], [('Reopened', False)])
+        with self.assertRaises(review.Refusal):
+            self.rv.source.settle('gr-none', True, threading.Lock())
 
     def test_the_page_loading_asks_gerrit_again_once_what_it_has_is_old(self):
         told = self.told()

@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -3319,7 +3319,7 @@ function threadWhere(thread) {
 function threadState(thread) {
   const last = thread.entries.at(-1);
   return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${thread.isResolved ? ' · resolved' : ''}`
-    : thread.goesTo ? { draft: `${thread.replyTo ? 'reply, ' : ''}not ${forge().pushes ? 'pushed' : 'posted'}`, pushed: `pending on ${thread.goesTo}` }[last.state]
+    : thread.goesTo ? { draft: `${thread.replyTo ? `reply${settlesWords(thread)}, ` : ''}not ${forge().pushes ? 'pushed' : 'posted'}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
@@ -3671,10 +3671,13 @@ function push() {
   });
 }
 
-// Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back.
+// Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back. A CL's on Gerrit, where
+// nothing is posted from here, gets a draft of the reply that does it, to post with the other drafts.
 function settle(id, resolved) {
   return posted('/github-resolve', { id, resolved }, {
-    taken: () => toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false)),
+    taken: () => (forge().pushes
+      ? toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false))
+      : toast(`Drafted the reply that ${resolved ? 'resolves' : 'reopens'} the thread: it does once you post it on ${forge().name}`)),
   });
 }
 

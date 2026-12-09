@@ -831,6 +831,8 @@ class Source:
             out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
                         **({'replyTo': c['replyTo'], 'replyToAuthor': answered['entries'][-1].get('author') if answered else None}
                            if c.get('replyTo') else {}),
+                        # One that resolves the thread it answers, or reopens it (settled_draft()).
+                        **({'settles': c['settles']} if isinstance(c.get('settles'), bool) else {}),
                         **({'inText': 'lines' if has_lines else 'place'} if not self.pushed_form(c)['path'] else {}),
                         **({'url': self.forge.files_url(pinned=False)} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
@@ -930,7 +932,8 @@ class Source:
                  else os.path.relpath(comment['folder'].rstrip('/'), repo) + '/' if comment.get('folder') is not None
                  else f"{relative}{lines}{' (base)' if has_lines and side == 'L' else ''}")
         if comment.get('replyTo'):
-            where = f"{where}, a reply in its thread on {self.forge.name}"
+            settles = {True: ', resolving it', False: ', reopening it'}.get(comment.get('settles'), '')
+            where = f"{where}, a reply in its thread on {self.forge.name}{settles}"
         return {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed'), 'side': side,
                 'path': relative if is_placed else None, 'line': start if is_placed and has_lines else None,
                 'end': end if is_placed and has_lines and end > start else None, 'where': where, 'quote': comment.get('quote')}
@@ -1000,7 +1003,11 @@ class Source:
 
     def settle(self, thread_id, resolved, lock):
         """Resolves a PR's thread on GitHub, or reopens it, as its Resolve conversation does, on the user's
-        click alone; the record's copy then says what GitHub answered. Returns {resolved, by}."""
+        click alone; the record's copy then says what GitHub answered. Returns {resolved, by}. A CL's thread
+        on Gerrit, which takes nothing from here, is resolved or reopened by a reply drafted in it (settled_draft())."""
+        if self.forge and self.forge.takes_replies:
+            with lock:
+                return self.settled_draft(thread_id, resolved)
         if self.forge and not self.forge.pushes:
             raise redpen.Refusal(400, self.forge.push_needs)
         root = thread_id[3:] if isinstance(thread_id, str) and thread_id.startswith('gh-') else None
@@ -1021,6 +1028,21 @@ class Source:
                     t.update(got)
             redpen.write_atomic(self.review.folder / 'github.json', json.dumps(cache, ensure_ascii=False).encode())
         return got
+
+    def settled_draft(self, thread_id, resolved):
+        """Drafts the reply that resolves a thread of the forge's (a CL's on Gerrit), "Done", or reopens it,
+        for the user to post with the other drafts: the one such draft of the thread, a second click's in place
+        of the first's. Returns {drafted: its id, resolved}."""
+        theirs = next((t for t in self.forge.threads() if t['id'] == thread_id), None)
+        if not theirs:
+            raise redpen.Refusal(404, f'The {self.forge.change} has no such thread on {self.forge.name}.')
+        drafts = self.drafts()
+        drafts['comments'] = [c for c in drafts['comments'] if not (c.get('replyTo') == thread_id and 'settles' in c)]
+        draft = {**{name: theirs[name] for name in placed_by if theirs.get(name) is not None}, 'id': f'{time.time_ns():x}',
+                 'time': redpen.now(), 'text': 'Done' if resolved else 'Reopened', 'replyTo': thread_id, 'settles': resolved}
+        drafts['comments'].append(draft)
+        self.keep_drafts(drafts)
+        return {'drafted': draft['id'], 'resolved': resolved}
 
     def on_page_load(self, lock):
         """A PR's comments on GitHub, a CL's on Gerrit, are asked for again as its page loads, once they are
@@ -1295,7 +1317,8 @@ class Gerrit:
 
     def threads(self):
         """The CL's comment threads on Gerrit, read only, as the page shows threads, the resolved ones too,
-        each said to be resolved or not (isResolved, and in its note): on the lines of the review's text
+        each said to be resolved or not (isResolved, and in its note), and resolved or reopened from here by
+        a drafted reply (canSettle, Source.settled_draft()): on the lines of the review's text
         that read as the lines it was made on did in its patch set (base/gerrit.py's found()), the patch
         set's text in the head's, its base's in the base's; where no lines read so now, on the line it
         was at, said to be outdated, with the lines as they were. One on a patch set as a whole, and one
@@ -1344,7 +1367,7 @@ class Gerrit:
                 where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else {'isOutdated': True})
             last = thread['comments'][-1]
             out.append({'key': k, 'path': path, **where, 'id': f"gr-{root['id']}", 'origin': self.name,
-                        'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': False, 'canReply': True,
+                        'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': True, 'canReply': True,
                         'isResolved': not thread['unresolved'], 'note': ' · '.join(notes),
                         'entries': [{'id': f"gr-{c['id']}", 'by': self.key, 'author': c['author'] + (' (AI)' if c.get('isAi') else ''),
                                      'time': c['time'], 'text': c['text'], 'url': gerrit.comment_url(*self.at(), c['id'])}

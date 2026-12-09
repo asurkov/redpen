@@ -1148,7 +1148,7 @@ function draftCard(thread, draft, on) {
   const said = head.appendChild(document.createElement('span'));
   said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
   // One that answers a thread there says so, and whom.
-  said.append(`${thread.replyTo ? ` of a reply${thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : ''}` : ''} for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  said.append(`${thread.replyTo ? ` of a reply${thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : ''}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
   head.append(spring());
   entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
   leftWhy(card, draft);
@@ -1265,8 +1265,12 @@ export function remoteWay(thread) {
   return way;
 }
 
-// A thread's foot where it is from elsewhere (a PR's on GitHub): a way to the thread there, where it has
-// one; and Resolve where it can be resolved from here (settle(id, resolved)).
+// What a draft of a reply does to the thread it answers, where it resolves or reopens it (thread.settles).
+export const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');
+
+// A thread's foot where it is from elsewhere (a PR's on GitHub, a CL's on Gerrit, a Google Doc's): a way to
+// the thread there, where it has one; and Resolve where it can be resolved from here (settle(id, resolved)):
+// on GitHub at the click, on Gerrit by a reply drafted for it, posted there by hand.
 export function elsewhereFoot(foot, thread, settle) {
   if (thread.url || thread.lineUrl) {
     foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
@@ -1274,7 +1278,8 @@ export function elsewhereFoot(foot, thread, settle) {
   if (thread.canSettle) {
     const isResolved = Boolean(thread.isResolved);
     button(foot, isResolved ? 'Reopen' : 'Resolve', () => settle(thread.id, !isResolved), 'quiet').title
-      = `${isResolved ? 'Reopen' : 'Resolve'} the conversation on ${thread.origin}`;
+      = thread.canReply ? `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on ${thread.origin}`
+        : `${isResolved ? 'Reopen' : 'Resolve'} the conversation on ${thread.origin}`;
   }
 }
 
