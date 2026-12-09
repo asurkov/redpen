@@ -125,11 +125,16 @@
   color: var(--dim);
   font-size: 12px;
   white-space: normal;
+}
+
+/* A thread's heads select and copy, as what is said under them does: where it is ("On lines 71–74"), who
+   said it and when. Its buttons and its foot, the page's own controls, do not. */
+.thread .foot,
+.thread .head button {
   user-select: none;
 }
 
-/* Where a comment is, over it ("On lines 71–74"): the one part of the page's own words around it that
-   selects and copies, so the place can be pasted elsewhere. */
+/* Where a box stands apart ("Revise line 12 with Claude"), over a head that does not select: its place does. */
 .head .place {
   user-select: text;
   cursor: text;
