@@ -2574,6 +2574,20 @@ class GoogleDocs(unittest.TestCase):
     def reviewed(self, publish=None):
         return review.Review(review.KINDS['gdocs'].gdocs_review(str(self.top), publish, None, ''))
 
+    def test_the_review_a_session_made_is_its_current_one_and_its_page(self):
+        who = scratch.session()
+        made = review.KINDS['gdocs'].gdocs_review(str(self.top), None, None, who)
+        self.assertEqual((review.current_review(who, []), [r.session for r in review.waited_reviews(who)]), (made, [made]))
+        printed = io.StringIO()
+        with mock.patch('sys.argv', ['review.py', '--session', who]), \
+                mock.patch.object(review.shared('server'), 'running', return_value=True), contextlib.redirect_stdout(printed):
+            review.main()
+        self.assertTrue(printed.getvalue().strip().endswith(f'/s/{made}/'), printed.getvalue())
+        # Left long untouched, the mod's row leaves it out.
+        old = time.time() - review.active_seconds - 60
+        os.utime(review.store / made / 'gdocs.json', (old, old))
+        self.assertIsNone(review.current_review(who, []))
+
     def test_the_index_has_it_active_from_when_it_was_made(self):
         row = next(row for row in review.listed_reviews()['rows'] if row['href'] == f's/{self.rv.session}/')
         self.assertLess(time.time() - row['when'], 60)

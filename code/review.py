@@ -2618,16 +2618,16 @@ def current_review(session, paths):
 
 
 def made_reviews(session):
-    """The git reviews the session made (review.py --git) and its reviews of two revisions (a PR's, a CL's,
-    --git --head), each as (when it was made, the review, when anything was last done in it: made again,
-    commented, drafted)."""
+    """The reviews the session made (a git review, a PR's or a CL's, the Google Docs'), each as (when it was
+    made, the review, when anything was last done in it: made again, commented, drafted). Not its rounds:
+    pages of what a commit took, to read."""
     made = []
     for name in owned(session) if session else []:
         try:
             review = Review(name)
         except Refusal:
             continue
-        if review.source.kind not in ('git', 'revisions'):
+        if review.source.kind == 'round':
             continue
         marks = [review.record / f'{review.source.kind}.json', review.folder / 'journal.json', review.folder / 'sent.jsonl']
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
