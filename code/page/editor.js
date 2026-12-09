@@ -892,7 +892,7 @@ export function threadBox(thread, writing, on) {
       discussion = box.appendChild(document.createElement('div'));
       discussion.className = 'discussion';
       const caption = `Discussion with ${on.agent} · stays here, not sent to ${thread.goesTo}`;
-      // The agent's draft accepted (draft.accepted, when), what was said of it till then is folded under it,
+      // The agent's draft accepted, as it reads or reworded (draft.accepted, when), what was said of it till then is folded under it,
       // a line that opens it; a reply being written, or a word said since, shows it open again.
       if (draft.accepted && !draft.draftedBy && !writing && thread.asked.every(entry => !(entry.time > draft.accepted))) {
         const fold = discussion.appendChild(document.createElement('details'));

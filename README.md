@@ -694,7 +694,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Claude's draft** in its thread, not You, and in its row of the drawer's Comments, before its first
   line (`Source.add_drafts()` in `plugins/revisions.py`), until you take it as it reads with **Accept**,
   at its foot (`Source.accept_draft()`, the page's POST `/accept-draft`), or reword it with **Edit**: it is
-  yours then. Accepted, what was said of it with the agent till then folds under it into one line that
+  yours then. Accepted either way, what was said of it with the agent till then folds under it into one line that
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
   written, or a word said since, shows it open again. A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
   stands, the agent's draft from then on, to accept anew. It keeps

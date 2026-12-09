@@ -2061,6 +2061,12 @@ class Revisions(unittest.TestCase):
         # Reworded by the agent since, it is the agent's draft, to accept anew.
         self.rv.source.add_drafts({'comments': [{'id': draft['id'], 'text': 'Lower case, as the others.'}]})
         self.assertEqual((entry().get('draftedBy'), entry().get('accepted')), ('Claude', None))
+        # Reworded by the user, it is accepted as well; their own draft reworded is not.
+        self.rv.edit_comment(draft['id'], 'Lower case.')
+        self.rv.edit_comment(mine['id'], 'Why this file at all?')
+        threads = {thread['id']: thread['entries'][0] for thread in self.rv.listing()['threads']}
+        self.assertEqual((threads[draft['id']].get('draftedBy'), bool(threads[draft['id']].get('accepted')), threads[mine['id']].get('accepted')),
+                         (None, True, None))
         # A review of another kind keeps no such draft.
         with self.assertRaises(review.Refusal) as refused:
             review.Review(scratch.session()).accept_draft(draft['id'])
