@@ -135,8 +135,8 @@ work, with no overview or one older than those edits, of a fork of the session w
 answer, the JSON alone, goes to `--outline` by the plugin, not by you.
 
 **Writing a PR review's text.** A PR review's drawer is **Review**: the text of the user's review, which
-GitHub shows over the review's comments, then their draft comments, each a way to its place, then the
-PR's changes by purpose (the overview, asked for by its own Describe). When the user presses **Write**
+GitHub shows over the review's comments, then what goes to GitHub with it and how, then the PR's changes
+by purpose (the overview, asked for by its own Describe). Its comments are listed apart, in **Comments**. When the user presses **Write**
 there, the waiting command (or the hook) prints an ask for the text, with their drafts in the docs'
 order and the text there is. Write it as JSON on stdin of the same command:
 
@@ -280,8 +280,12 @@ page offers **Copy N drafts** instead (**Copy text + N drafts** once the review 
 text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
 PR, to post there by hand. **N comments** in the bar opens their list, and **‹** **›**
 beside it (`Shift+t` and `t`) step through them, the place of the one in sight between the two; ↑ ↓
-and `n` `p` step through the changes alone; the **Review** drawer lists them, each with the link to its
-lines in the PR, its own **Copy** and, over the rows, the same **Copy N drafts**. Without `--pr`, its comments reach the session that ran
+and `n` `p` step through the changes alone. Their list is the **Comments** drawer, apart from
+**Review**: a compact row a comment, its place as its title, a link to its lines on the page, then
+**GitHub ↗** to its lines in the PR and a draft's own **Copy** and **✕**, and under them its kind by
+colour and word (your draft, Claude's draft, a discussion with Claude, GitHub's thread), where it stands
+and its first line. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
+with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
 ### A review of Google Docs against their Markdown

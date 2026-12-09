@@ -121,6 +121,12 @@
     </div>
     <div id="outline"></div>
   </aside>
+  <!-- A PR's review: its comments, each a row with its place, a way to its lines, and its kind (renderComments()).
+       Opened by the count of threads. -->
+  <aside id="comments" class="drawer" aria-labelledby="commentsTitle" hidden>
+    <div class="drawerHead"><b id="commentsTitle">Comments</b><span id="commentKinds"></span><span class="spring"></span><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
+    <ol id="commentList"></ol>
+  </aside>
   <aside id="history" class="drawer" aria-labelledby="historyTitle" hidden>
     <div class="drawerHead"><b id="historyTitle">History</b><span class="spring"></span><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
     <ol id="journal"></ol>

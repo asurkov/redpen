@@ -1,8 +1,8 @@
-// The drawers: Commit, the overview and History, all one kind. Each is opened by its header button, and
+// The drawers: Commit, the overview (a PR's Review), a PR's Comments and History, all one kind. Each is opened by its header button, and
 // one is open at a time: another one's button closes it. Its button again, its ✕ or Esc closes it. Each
 // drawer keeps its own content and what it does as it opens and closes; the page's keys go on working
 // beside it.
-// The overview and History are read beside the code: docked at the page's right, the code narrower
+// The overview, Comments and History are read beside the code: docked at the page's right, the code narrower
 // beside them, while the code keeps codeRoom beside them; with less room they float over the code's right
 // side. Commit, done and gone, takes no room of the code: a popover under its button, whatever the width,
 // its caret at the button, which a click outside it closes too, unless it is busy (committing, say).
@@ -37,15 +37,18 @@ export function startDrawers(lent) {
   window.addEventListener('resize', fit);
 }
 
-// A drawer, by its element's id: its button is `<id>Button`, its ✕ the .drawerClose in its head. onOpen
-// draws it, each time it opens or is shown again; onClose lets go of what it held; isBusy keeps a
-// popover open through a click outside it.
-export function addDrawer(name, { onOpen = () => {}, onClose = () => {}, isBusy = () => false } = {}) {
-  const drawer = { element: byId(name), button: byId(`${name}Button`), onOpen, onClose, isBusy };
+// A drawer, by its element's id: its button is `<id>Button`, or the one given (opener), its ✕ the
+// .drawerClose in its head. onOpen draws it, each time it opens or is shown again; onClose lets go of what
+// it held; isBusy keeps a popover open through a click outside it. A button lent (opener) does more than
+// open the drawer, and its own click opens it where it should (showDrawer()).
+export function addDrawer(name, { onOpen = () => {}, onClose = () => {}, isBusy = () => false, opener = null } = {}) {
+  const drawer = { element: byId(name), button: opener || byId(`${name}Button`), onOpen, onClose, isBusy };
   drawers.set(name, drawer);
   drawer.button.setAttribute('aria-controls', name);
   drawer.button.setAttribute('aria-expanded', 'false');
-  drawer.button.addEventListener('click', () => page.queue(() => (drawer.element.hidden ? showDrawer(name) : closeDrawer(name))));
+  if (!opener) {
+    drawer.button.addEventListener('click', () => page.queue(() => (drawer.element.hidden ? showDrawer(name) : closeDrawer(name))));
+  }
   drawer.element.querySelector('.drawerClose').addEventListener('click', () => closeDrawer(name));
 }
 

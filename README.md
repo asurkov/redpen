@@ -396,7 +396,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   change links to that change, wherever its thread stands: in the source, under a rendered doc, under an
   overview item or a folder. The header counts the open threads (a PR review's are its comments), with how
   many Claude answered last. The count stays the count, and pressed shows or hides the threads' list: a
-  PR review's Review drawer, the strip at the bottom elsewhere. Beside it **‹** and **›** step to the
+  PR review's Comments drawer, the strip at the bottom elsewhere. Beside it **‹** and **›** step to the
   previous and the next thread, as `Shift+t` and `t` do, and between the two is the place of the thread
   in sight ("2/3"), its room kept while there is none, until a step to a change leaves it; the file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
@@ -408,7 +408,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the open file, **‹** to the last before it (a view's `isThreadBehind()`). In a rendered change of
   several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
   The strip at the bottom lists the threads of every file in that order, a row a way to its thread, the
-  one last stepped to marked; a PR's review has no strip, its comments are listed in its Review drawer.
+  one last stepped to marked; a PR's review has no strip, its comments are listed in its Comments drawer.
   While Claude's
   waiting command runs (SKILL.md, "Waiting for comments"), a comment goes to Claude as it is made, and its thread says so
   until the answer comes. Otherwise it goes to Claude when the command next starts, or with the user's
@@ -657,12 +657,17 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
   as **Suggested change**: the lines it replaces over its own.
-- A draft's row among the Review drawer's comments links its lines among the PR's files on GitHub
-  (**↗**, at the review's head: `R` the head's lines, `L` the base's; for a line no hunk of the diff has,
-  GitHub opens the file's diff), says
-  where it stands (not pushed, pending on GitHub) and has its own **Copy** and **✕**; the PR's threads
-  on GitHub are listed among them, each its author's. A row goes to its comment wherever it is clicked.
-  **Copy N drafts**, over the rows, copies the drafts your pending review has not as they read, to
+- With `--pr`, the bar's count of comments opens their own drawer, **Comments** (`renderComments()`),
+  apart from Review: your drafts, Claude's drafts, the discussions with Claude and the PR's threads on
+  GitHub, in the order they are stepped through, the one last stepped to marked and scrolled to. A row is
+  compact: its place as its title, a link to its lines on the page (`#<path>:<start>-<end>`, as any link
+  into the page; a click shows the comment there, Cmd-click opens the page apart), **GitHub ↗** to its
+  lines among the PR's files (at the review's head: `R` the head's lines, `L` the base's; for a line no
+  hunk of the diff has, GitHub opens the file's diff), and on a draft its own **Copy** and **✕**; under
+  them its kind, by the colour of its bar and its word (Your draft, Claude's draft, Discussion, GitHub),
+  where it stands (not pushed, pending on GitHub, the author on GitHub) and its last word's first line.
+  The drawer's head counts each kind in its colour. A row goes to its comment wherever it is clicked.
+  **Copy N drafts**, under the Review drawer's text, copies the drafts your pending review has not as they read, to
   post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
   the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
   page's GET `/drafts`). The review's text, where it has one, heads them, as it heads a push's review,
@@ -671,9 +676,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
 - With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
-  GitHub shows over a review's comments, and **Comments · N**: your drafts and the PR's threads on GitHub in the order they are stepped
-  through, each row a way to its place, the one last stepped to marked; the bar's count of comments
-  opens the drawer at them, and the **‹** and **›** beside it step through them (the head has no ↑ and
+  GitHub shows over a review's comments, and **To GitHub**: how many drafts go with it, how many are
+  not pushed and pending there, **Copy text + N drafts** and a link to **Comments**, which lists them;
+  the **‹** and **›** beside the bar's count of comments step through them (the head has no ↑ and
   ↓ in a PR's review). **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told
   the drafts in that order, each with its place and the lines it quotes, and the text there is
@@ -685,7 +690,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`), and **Copy** beside Edit
   copies it as written. A push sends it with the drafts: it heads the pending review's text, over the
   drafts GitHub takes on no line, and is put there again once edited here, unless that text was edited
-  on GitHub since, which the toast says. Under the comments the drawer has how the review leaves for
+  on GitHub since, which the toast says. Under To GitHub the drawer has how the review leaves for
   GitHub (with `GITHUB_TOKEN` in the server's environment): what it is submitted as, **Comment**,
   **Approve** or **Request changes**; **Submit…**, which asks once more, as a submitted review is not
   taken back, then pushes the drafts and the text and submits the review (`Source.submit()`, the page's
@@ -695,7 +700,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
   GitHub's own threads, the text is gone with them, and GitHub is asked for the PR's comments anew.
   Without a token the drawer says so there, with **Open the PR ↗**: the text and the comments are
-  copied together with **Copy text + N drafts** over the comments, to post by hand. On the doc page a drawer
+  copied together with **Copy text + N drafts** under the text, to post by hand. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - With `--pr`, `review.py --draft <review>` keeps comments the agent drafted for you, JSON on stdin
   (`{"comments": [{"path", "start", "end", "side", "text"}]}`: a path absolute or from the repository's
