@@ -21,8 +21,9 @@ carried over (rebased_text() in plugins/git.py).
 A PR and a CL are each a change on a forge, GitHub or Gerrit (the Source's forge, a GitHub or a Gerrit
 below): what the review does with one, its drafts, its threads there and the ways to them, is the same
 code for both, and each forge says what is its own, where its threads are and what it takes a comment on.
-A CL's review differs so: its drafts are copied out to post there by hand, as nothing is pushed to
-Gerrit, and so a thread is resolved by a reply drafted in it; its work tree's review (--tree) keeps
+A CL's review differs so: its drafts are pushed to Gerrit as drafts of the user's there (Gerrit.push()),
+or copied out to post by hand, and sent there by the user alone, so a thread is resolved by a reply
+drafted in it; its work tree's review (--tree) keeps
 the same drafts as the CL's own (drafts_place()); and the CL's description is a file of the
 review, COMMIT_MSG, numbered as Gerrit numbers it, with the threads on it and on the patch set as a whole.
 
@@ -325,6 +326,7 @@ class Source:
         self.of = info
         # The forge its change is on, a PR's GitHub or a CL's Gerrit; None for two revisions that are neither's.
         self.forge = GitHub(self) if info.get('pr') else Gerrit(self) if info.get('cl') else None
+        self.known_drafts = set()
 
     def info(self):
         return self.of
@@ -462,6 +464,8 @@ class Source:
         made your pending review, {review, body}."""
         drafts = redpen.read_json(self.drafts_place(), {}) if self.forge else {}
         drafts = drafts if isinstance(drafts, dict) and isinstance(drafts.get('comments'), list) else {'comments': []}
+        # Those there before a write, which adds its own (keep_drafts()).
+        self.known_drafts = {c.get('id') for c in drafts['comments']}
         # Those a work tree's review kept in its own record, before it kept them with the CL's.
         own = self.review.folder / f'{self.forge.key}-drafts.json' if self.forge and self.of.get('tree') else None
         were = redpen.read_json(own, {}) if own and own.exists() else None
@@ -473,6 +477,12 @@ class Source:
         return drafts
 
     def keep_drafts(self, drafts):
+        # One made on a work tree's page says so: its lines are the work tree's, not the patch set's.
+        if self.of.get('tree'):
+            known = self.known_drafts
+            for c in drafts['comments']:
+                if c.get('id') not in known and not c.get('replyTo'):
+                    c['onTree'] = True
         place = self.drafts_place()
         place.parent.mkdir(parents=True, exist_ok=True)
         redpen.write_atomic(place, json.dumps(drafts, indent=1, ensure_ascii=False).encode())
@@ -534,7 +544,7 @@ class Source:
         if not found:
             return False
         if found.get('pushed'):
-            raise redpen.Refusal(409, 'It is in your pending review on GitHub: delete it there.')
+            raise redpen.Refusal(409, f'It is {self.forge.held}: delete it there.')
         drafts['comments'].remove(found)
         self.keep_drafts(drafts)
         return True
@@ -862,18 +872,18 @@ class Source:
         return redpen.read_json(self.review.folder / f'{self.forge.key}.json', {}) or {}
 
     def push(self, lock):
-        """Sends the drafts to the PR as your pending review, never submitted (base/github.py's push()):
-        each on its lines where GitHub's diff has them, else in the review's text with its place. GitHub is
-        asked outside the lock, which the record's reads and writes take. Returns {pushed, left: [why],
-        url, error}: how many are in your pending review now, and why the others are not."""
-        if not self.forge or not self.forge.pushes:
-            raise redpen.Refusal(400, 'Not a PR review: nothing is pushed from here.' if not self.forge else self.forge.push_needs)
-        github = redpen.shared('github')
+        """Sends the drafts to the forge, never submitted: to a PR as your pending review (base/github.py's
+        push()), each on its lines where GitHub's diff has them, else in the review's text with its place;
+        to a CL as drafts of yours on the change (base/gerrit.py's push()), which you send there. The forge
+        is asked outside the lock, which the record's reads and writes take. Returns {pushed, left: [why],
+        url, error}: how many are there now, and why the others are not; error, what the forge said, or that
+        the server has no credential for it."""
+        if not self.forge:
+            raise redpen.Refusal(400, 'Not a review of a PR or a CL: nothing is pushed from here.')
         with lock:
             drafts = self.drafts()
-            sent = [self.pushed_form(c) for c in drafts['comments']]
         # With them the review's text, which heads the pending review's.
-        got = github.push(*self.forge.ref(), self.of['head'], sent, drafts.get('last'), body=(self.review_text() or {}).get('body') or '')
+        got = self.forge.push(drafts['comments'], drafts.get('last'), (self.review_text() or {}).get('body') or '')
         acts = {step['id']: step for step in got['plan']}
         with lock:
             drafts = self.drafts()
@@ -902,8 +912,8 @@ class Source:
         the push failed or left a draft or the text out. Submitted, the drafts it had are GitHub's own
         threads and the text went with them: the record's copy of GitHub says so at once, and is asked for
         anew behind the page. Returns the push's answer with {submitted, state, reviewUrl}."""
-        if not self.forge or not self.forge.pushes:
-            raise redpen.Refusal(400, 'Not a PR review: nothing is submitted from here.' if not self.forge else self.forge.push_needs)
+        if not self.forge or not self.forge.submits:
+            raise redpen.Refusal(400, 'Not a PR review: nothing is submitted from here.' if not self.forge else self.forge.submit_needs)
         github = redpen.shared('github')
         if event not in github.EVENTS:
             raise redpen.Refusal(400, 'A review is submitted as COMMENT, APPROVE or REQUEST_CHANGES.')
@@ -1024,12 +1034,10 @@ class Source:
         if self.forge and self.forge.settles_by_reply:
             with lock:
                 return self.settled_draft(thread_id, resolved)
-        if self.forge and not self.forge.pushes:
-            raise redpen.Refusal(400, self.forge.push_needs)
         root = thread_id[3:] if isinstance(thread_id, str) and thread_id.startswith('gh-') else None
         with lock:
             named = next((t for t in self.forge_cache().get('threads') or [] if str(t.get('root')) == root), None) \
-                if self.forge and self.forge.pushes else None
+                if self.forge else None
         if not named:
             raise redpen.Refusal(404, 'GitHub has not named that thread: resolving needs GITHUB_TOKEN.')
         github = redpen.shared('github')
@@ -1103,7 +1111,7 @@ class Source:
         (revisions_review()), so what was accepted stays. GitHub and git are asked outside the lock, which
         the record's writing takes. Returns {head, isMoved}: the head the review is of now, and whether it
         was of another head or base."""
-        if not self.forge or not self.forge.pushes:
+        if not self.forge or not self.forge.submits:
             raise redpen.Refusal(400, 'Not a PR review: there is no PR to catch up with.')
         slug, number = self.forge.ref()
         told = self.ask_forge()
@@ -1129,9 +1137,11 @@ class GitHub:
     from here, a draft as any other; the drafts are pushed there, as the user's pending review, with a
     token, and a thread is resolved there at a click."""
     key, name, change = 'github', 'GitHub', 'PR'
-    # Whether drafts are pushed there; whether a thread is resolved by a reply drafted in it, not at a click;
-    # and whether the change is the user's own, its files theirs to have changed.
-    pushes, settles_by_reply, is_users_change = True, False, False
+    # Whether the review is submitted from here, once pushed; whether a thread is resolved by a reply
+    # drafted in it, not at a click; and whether the change is the user's own, its files theirs to have changed.
+    submits, settles_by_reply, is_users_change = True, False, False
+    # Where a pushed draft is.
+    held = 'in your pending review on GitHub'
     # What the user does with the review there, once its comments are in.
     sends = 'submit'
 
@@ -1153,6 +1163,10 @@ class GitHub:
 
     def can_push(self):
         return bool(os.environ.get('GITHUB_TOKEN'))
+
+    def push(self, comments, last, body):
+        """The drafts as your pending review on the PR, the review's text at its head (base/github.py's push())."""
+        return self.api.push(*self.ref(), self.of['head'], [self.source.pushed_form(c) for c in comments], last, body=body)
 
     def url(self):
         return self.api.pr_url(*self.ref())
@@ -1256,14 +1270,14 @@ class GitHub:
 class Gerrit:
     """A CL's forge, to its review: what Gerrit last said of the change (review/gerrit.json, as
     base/gerrit.py's fetch() leaves it), its threads there, each found again in the review's texts by the
-    lines it was made on, and the ways to it. Its threads take a reply from here, a draft; nothing is
-    pushed there: the drafts are copied out, to post by hand."""
+    lines it was made on, and the ways to it. Its threads take a reply from here, a draft; the drafts
+    are pushed there as drafts of the user's on the change, with depot_tools' sign-in, or copied out to
+    post by hand; nothing is sent there from here: the user sends their drafts on Gerrit."""
     key, name, change = 'gerrit', 'Gerrit', 'CL'
-    pushes, settles_by_reply, is_users_change = False, True, True
+    submits, settles_by_reply, is_users_change = False, True, True
     sends = 'send'
-    # What a push would take, said where one is asked for.
-    push_needs = ('Nothing is posted to Gerrit from here: copy the drafts (Copy drafts) and post them on the CL. A push would need '
-                  'a Gerrit credential of yours (git credential-luci, or .gitcookies), which redpen is given none of.')
+    held = 'among your drafts on Gerrit'
+    submit_needs = 'Nothing is sent on Gerrit from here: push the drafts, then send them there (Reply).'
     # The CL's description as a file of the review, at the repository's top: Gerrit's /COMMIT_MSG.
     message_file = 'COMMIT_MSG'
 
@@ -1301,7 +1315,48 @@ class Gerrit:
         return self.facts().get('patchSet') or self.of.get('patchSet') or 1
 
     def can_push(self):
-        return False
+        return self.api.can_push(self.ref()[0])
+
+    def push(self, comments, last, body):
+        """The drafts as drafts of yours on the CL (base/gerrit.py's push()). The review's text is left:
+        Gerrit keeps no draft of a reply's own words."""
+        # Not those sent on Gerrit since, which are its own threads now.
+        got = self.api.push(*self.ref(), [self.pushed_input(c) for c in self.source.waiting_drafts({'comments': comments})])
+        why = 'Gerrit keeps no draft of the review\'s text: copy it into your Reply there' if body else None
+        return {**got, 'url': self.url(), 'review': None, 'text': {'act': 'leave' if why else 'same', 'why': why}}
+
+    def pushed_input(self, comment):
+        """A draft as base/gerrit.py's push() takes it: Gerrit's own place for it. A reply is where its
+        thread is, on the thread's patch set, under the thread's last comment, and leaves the thread
+        resolved or not as it was unless it settles it; another is on its lines in the latest patch set,
+        which the review's head must be. One on no file of the CL, and one made on a work tree's lines,
+        which no patch set has, is left, saying why."""
+        form = {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed')}
+        if comment.get('replyTo'):
+            said = (self.source.forge_cache().get('data') or {}).get('comments') or []
+            thread = next((t for t in self.api.threads(said) if t['comments'][0]['id'] == self.thread_ref(comment['replyTo'])), None)
+            if not thread:
+                return {**form, 'why': 'the thread it answers is no longer on Gerrit'}
+            root = thread['comments'][0]
+            return {**form, 'path': root['path'], 'patchSet': root['patchSet'], 'side': root['side'], 'line': root.get('end'),
+                    'replyTo': thread['comments'][-1]['id'],
+                    'unresolved': not comment['settles'] if isinstance(comment.get('settles'), bool) else thread['unresolved']}
+        if not comment.get('path') or comment.get('item') is not None or comment.get('folder') is not None:
+            return {**form, 'why': 'on no file of the CL: copy it into your Reply on Gerrit'}
+        if comment.get('onTree'):
+            return {**form, 'why': "made on the work tree's lines, which no patch set has: copy it, or upload the patch set and draft it on the CL's page"}
+        revision = self.facts().get('revision')
+        if revision and revision != self.of['head']:
+            return {**form, 'why': f'the review is not of patch set {self.patch_set()}: run it again, then push'}
+        start, end = comment.get('start'), comment.get('end')
+        has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
+        side = 'orig' if comment.get('side') == 'orig' else 'disk'
+        lines = (self.source.review.lines_of(comment['key']).get(side) or []) if has_lines and end > start else []
+        return {**form, 'path': self.named(os.path.relpath(comment['path'], self.of['repo'])), 'patchSet': self.patch_set(),
+                'side': 'PARENT' if side == 'orig' else 'REVISION', 'unresolved': True,
+                **({'line': end} if has_lines else {}),
+                **({'range': {'start_line': start, 'start_character': 0, 'end_line': end, 'end_character': len(lines[end - 1])}}
+                   if len(lines) >= end > 0 else {})}
 
     def at(self):
         return (self.ref()[0], self.of.get('project') or '', self.ref()[1])
@@ -1338,7 +1393,9 @@ class Gerrit:
         return {'prAnchor': urllib.parse.quote(self.named(relative))}
 
     def review_states(self):
-        return {}
+        """A pushed draft's state by its id on Gerrit: sent, once it is one of the CL's comments there,
+        when it is a thread of Gerrit's and no draft here."""
+        return {c.get('id'): 'SENT' for c in (self.source.forge_cache().get('data') or {}).get('comments') or []}
 
     def is_behind(self):
         """Not told: the review's head is a commit of the clone, which Gerrit's patch sets are not."""

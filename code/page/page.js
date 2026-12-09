@@ -2716,14 +2716,18 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     row.before(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: forge().pushes
-        ? 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text and its comments together with Copy text + drafts above, and submit it on the PR.'
-        : `Nothing is posted to ${forge().name} from here. Copy the text and the drafts together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`,
+      textContent: `${forge().pushNeeds}. To post the review by hand, copy its text and its comments together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`,
     }));
     row.append(span('spring', ''));
     if (state.pr) {
       button(row, `Open the ${forge().change} ↗`, () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = `The ${forge().change}'s files on ${forge().name}, where a review is written and ${forge().submitted}`;
     }
+    return foot;
+  }
+  if (!forge().pushes) {
+    // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone.
+    row.append(span('spring', ''));
+    button(row, `Push ${count} to ${forge().name}`, push, 'main').title = forge().pushTitle;
     return foot;
   }
   const event = reviewEvents[state.reviewEvent];
@@ -3532,13 +3536,12 @@ function drawPush() {
   const pushing = byId('pushButton');
   pushing.hidden = !state.toPush;
   // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
-  pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ' to GitHub')]
+  pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ` to ${forge().name}`)]
     : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
   // With how many of them are the agent's, not accepted, as they go with the others: where the doc page's
   // bar has the room (page.css).
   pushing.append(span('unaccepted', unacceptedNote()));
-  pushing.title = state.canPush ? 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there'
-    : `${copyDraftsTitle()}. ${forge().pushes ? 'Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen\'s server' : `Nothing is posted to ${forge().name} from here`}`;
+  pushing.title = state.canPush ? forge().pushTitle : `${copyDraftsTitle()}. ${forge().pushNeeds}`;
 }
 
 // The review's text and the drafts GitHub has not, as text to post by hand (the server's /drafts: {text,
@@ -3560,7 +3563,7 @@ async function copyDrafts() {
   try {
     const { text, count, left, hasText } = await draftsText();
     if (!count && !hasText) {
-      return toast(`Your pending review on ${forge().name} has every draft as it reads: nothing to copy.`);
+      return toast(`${forge().held[0].toUpperCase()}${forge().held.slice(1)} ${forge().pushes ? 'has' : 'have'} every draft as it reads: nothing to copy.`);
     }
     if (!await copied(text)) {
       return toast('Copying failed: the page could not reach the clipboard');
@@ -3569,7 +3572,7 @@ async function copyDrafts() {
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
     const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines${forge().pushes ? '' : ' or its thread'}` : '';
     const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
-      left ?`left out ${left} your pending review has` : '',
+      left ? `left out ${left} ${forge().held} ${forge().pushes ? 'has' : 'have'}` : '',
       isRanged ? `for a suggestion on several lines, ${forge().ranged} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
     toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => window.open(filesUrl, '_blank', 'noopener'));
@@ -3678,17 +3681,18 @@ function runGoogleDocs(what) {
   });
 }
 
-// A PR review's drafts, sent to GitHub as your pending review, which you submit there.
+// A review's drafts, sent to its forge: to GitHub as your pending review, which you submit there; to Gerrit
+// as your drafts on the CL, which you send there.
 function push() {
   return queued(async () => {
     try {
       // review: your pending review there, which may hold the review's text alone; textLeft: why its text
       // is not the one here.
       const { pushed, left, url, error, review, textLeft } = await asked('/github-push', {});
-      const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} in your pending review on GitHub` : '',
-        !pushed && review && !error ? 'The review\'s text is in your pending review on GitHub' : '',
-        left.length ? `${left.length} not pushed: ${left[0]}` : '', textLeft || '', error ? `GitHub: ${error}` : ''];
-      toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? 'Submit it there ↗' : null, () => window.open(url, '_blank', 'noopener'));
+      const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} ${forge().pushes ? 'in' : 'among'} ${forge().held}` : '',
+        !pushed && review && !error ? `The review's text is in ${forge().held}` : '',
+        left.length ? `${left.length} not pushed: ${left[0]}` : '', textLeft || '', error ? `${forge().name}: ${error}` : ''];
+      toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? forge().thenWay : null, () => window.open(url, '_blank', 'noopener'));
     } catch (error) {
       toast(error.message);
     }
@@ -3697,7 +3701,7 @@ function push() {
 }
 
 // Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back. A CL's on Gerrit, where
-// nothing is posted from here, gets a draft of the reply that does it, to post with the other drafts.
+// nothing is sent from here, gets a draft of the reply that does it, to push or post with the other drafts.
 function settle(id, resolved) {
   return posted('/github-resolve', { id, resolved }, {
     taken: () => {

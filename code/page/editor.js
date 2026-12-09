@@ -19,7 +19,7 @@ const barHeight = 24;
 // them.
 export const awaitedWords = (agent, delivery, inText) => ({
   draft: goesWords(agent, delivery, inText),
-  pushed: `In your pending review${inText ? '\'s text' : ''} on GitHub: submit it there`,
+  pushed: forgeOf(delivery)?.pushed(inText),
   sent: `Waiting for ${agent} to take it…`,
   taken: `${agent} is answering…`,
 });

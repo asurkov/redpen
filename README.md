@@ -755,7 +755,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
   one's number, the nearest lines over and under them) in `review/gerrit.json`. A page load asks again
-  once that is older than five minutes, behind the page. Nothing is written to Gerrit.
+  once that is older than five minutes, behind the page. Nothing is written to Gerrit but your own drafts, on your click (Push, below).
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
 - Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,
@@ -784,15 +784,25 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   instead, a conversation under it that stays on the page, and **Draft this** on an answer makes that
   the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
   files, so none goes into a review's text for want of a hunk.
-- Nothing is pushed: the page offers **Copy N drafts** where a PR's has Push (GET `/drafts`,
-  `Source.drafts_text()`), each draft with a link to the thread it answers
-  (`…/+/N/comment/<id>/`) or to its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
-  `#b<line>` on the base), its quote and its text; the Review drawer's **To Gerrit** says the same, and
-  POST `/github-push`, `/github-submit` and `/github-resolve` are refused with what a push would need.
-  That is a Gerrit credential of yours in the server's environment (`git credential-luci`, or
-  `.gitcookies`), with which each draft would go as a draft of yours on the change (`PUT
-  /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` or `range`, `in_reply_to`, `message`,
-  `unresolved`), still yours to publish there. Not built.
+- **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
+  the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft goes as a draft of yours
+  on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
+  `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and
+  POST `/github-submit` is refused. A reply is put under its thread's last comment, on the thread's
+  patch set and line, and leaves the thread resolved or not as it was unless it settles it
+  (`Gerrit.pushed_input()`); another draft is on its lines in the latest patch set, which the review's
+  head must be (the change's `revision`). What a push made of a draft is kept with it (`pushed`: the
+  draft's id on Gerrit, its text, its patch set): reworded here, it is rewritten there, unless edited
+  there since; once it is one of the CL's comments (`Gerrit.review_states()`), it is Gerrit's thread
+  and no draft here. Left, each saying why: a draft made on a work tree's lines (`onTree`), one on no
+  file, and the review's text. The credential is depot_tools' (`git-credential-luci get`, found on the
+  server's PATH or your own shell's), asked at each push and never kept, and asked only for a
+  `*.googlesource.com` host, so its token goes to no other; `REDPEN_GERRIT_TOKEN` in the server's
+  environment stands in for it. The listing's `canPush` says whether there is one: where not, the page
+  offers **Copy N drafts** (GET `/drafts`, `Source.drafts_text()`), each draft with a link to the
+  thread it answers (`…/+/N/comment/<id>/`) or to its lines in the latest patch set
+  (`…/+/N/<patch set>/<path>#<line>`, `#b<line>` on the base), its quote and its text. What the page
+  says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,
   each with its id and whose it is; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one
@@ -1114,7 +1124,7 @@ doc page). `~/.docdiff/<name>/` keeps what its reviews kept, and `~/.docdiff/clo
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py`, run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
 | `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what |
 | `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. The review page's Rendered view shows a `.md` file with it |
-| `gerrit.py` | Gerrit's REST API, read with no credential: a CL named, what the page says of it, its comments as threads, each with the lines it was made on, and its addresses there; nothing is written to Gerrit. `github.py` is GitHub's, for a PR |
+| `gerrit.py` | Gerrit's REST API, read with no credential, and your drafts written there on your click with depot_tools' sign-in (`push()`): a CL named, what the page says of it, its comments as threads, each with the lines it was made on, and its addresses there. `github.py` is GitHub's, for a PR |
 | `respec.py` | what a ReSpec spec's render needs on the review page: `RENDER`, the script its frame runs after the spec, `undated()`, and the marks that place the review page's rendered blocks in the source |
 | `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 

@@ -6,9 +6,12 @@
 // Of every place: name; at, the word before it in "Open on GitHub", "Open in Google Docs"; who(author),
 // how one who wrote there is called.
 // Of a forge, where a review's change is (by the review's delivery, review.py's Review.delivery()), and
-// its comments are drafts for: change, what a change is called there; pushes, whether the drafts are sent
-// from here (a PR's to GitHub as your pending review, which you submit there: Push, Submit) or go by hand
-// alone, copied out (a CL's to Gerrit: Copy drafts); send, sent and submitted, the words for that; goes(inText),
+// its comments are drafts for: change, what a change is called there; pushes, whether the drafts go as a
+// review of their own, with its text, submitted from here (a PR's to GitHub as your pending review: Push,
+// Submit) or each as a draft of its own that the user sends there (a CL's to Gerrit: Push, or by hand,
+// Copy drafts); held, where a pushed draft waits, pushTitle, what Push does, pushNeeds, what it needs where
+// the server cannot (the listing's canPush), and thenWay, the toast's way there after it; send, sent and
+// submitted, the words for that; goes(inText),
 // what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
 // for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
 // settled(resolved), what it did: {said, undo: the word of the way back, where there is one}.
@@ -16,6 +19,10 @@ export const forges = {
   github: {
     name: 'GitHub', change: 'PR', at: 'on', pushes: true, send: 'push', sent: 'pushed', submitted: 'submitted',
     who: author => `@${author}`,
+    held: 'your pending review on GitHub', thenWay: 'Submit it there ↗',
+    pushTitle: 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there',
+    pushNeeds: 'Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen\'s server',
+    pushed: inText => `In your pending review${inText ? '\'s text' : ''} on GitHub: submit it there`,
     goes: inText => `A draft until Push sends it to your pending review on GitHub${!inText ? ''
       : `, in the review's text: ${inText === 'lines' ? 'no hunk of the PR\'s diff has these lines' : 'it is on no lines of the PR\'s diff'}`}`,
     ranged: 'drag over their numbers',
@@ -25,7 +32,11 @@ export const forges = {
   gerrit: {
     name: 'Gerrit', change: 'CL', at: 'on', pushes: false, send: 'post', sent: 'posted', submitted: 'sent',
     who: author => author,
-    goes: () => 'A draft for Gerrit until you post it there: Copy takes it',
+    held: 'your drafts on Gerrit', thenWay: 'Send them there ↗',
+    pushTitle: 'Save your comments on the CL as drafts of yours, which Gerrit shows you alone until you send them there (Reply)',
+    pushNeeds: 'Push, which saves them as your drafts on the CL, needs depot_tools\' sign-in to Gerrit (git-credential-luci), which redpen\'s server did not find',
+    pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
+    goes: () => 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it',
     ranged: 'select them',
     settleTitle: isResolved => `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on Gerrit`,
     settled: resolved => ({ said: `Drafted the reply that ${resolved ? 'resolves' : 'reopens'} the thread: it does once you post it on Gerrit` }),

@@ -4043,9 +4043,9 @@ def elsewhere(h, session, what, body):
     if review.source.kind != kind or kind == 'revisions' and not forge:
         raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
                                                               else 'a review of Google Docs publishes to them.'))
-    if kind == 'revisions' and not forge.pushes and not (what == 'github-resolve' and forge.settles_by_reply):
-        # A CL's: nothing goes to Gerrit from here; its thread is resolved by a reply drafted here, posted there by hand.
-        raise Refusal(400, forge.push_needs)
+    if kind == 'revisions' and not forge.submits and what in ('github-submit', 'github-catch-up'):
+        # A CL's: its drafts are pushed to Gerrit, and sent there by the user's own hand.
+        raise Refusal(400, forge.submit_needs)
     if what == 'github-push':
         return review.source.push(lock)
     if what == 'github-submit':

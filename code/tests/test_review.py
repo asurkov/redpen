@@ -2348,12 +2348,16 @@ class Revisions(unittest.TestCase):
 
 class GerritChange(unittest.TestCase):
     """A review of a CL on Gerrit: the CL's commit against its parent with the description as a file, its
-    threads on Gerrit at their lines, a reply in one a draft that is copied out, and nothing pushed."""
+    threads on Gerrit at their lines, a reply in one a draft that is copied out, or pushed there as a draft
+    of the user's with their sign-in, which no test has: depot_tools' helper is not looked for."""
 
     described = 'Parent:     0123abcd (base)\nAuthor:     me\nAuthorDate: 2026-12-01\nCommit:     me\nCommitDate: 2026-12-01\n\nAdd things\n\nBody line.\n'
 
     def setUp(self):
         self.gerrit = review.shared('gerrit')
+        no_helper = mock.patch.object(self.gerrit, 'helper', return_value=None)
+        no_helper.start()
+        self.addCleanup(no_helper.stop)
         self.top = repo({'a.cc': 'one\ntwo\nthree\nfour\n', 'b.cc': 'b1\n'})
         self.base = git(self.top, 'rev-parse', 'HEAD').strip()
         git(self.top, 'checkout', '-q', '-b', 'cl')
@@ -2590,14 +2594,97 @@ class GerritChange(unittest.TestCase):
         self.assertIn('Thread gr-c5 · unresolved · a.cc:2 (base) · ', said)
         self.assertIn('rick (AI), 2026-12-02T10:00:01Z:', said)
 
-    def test_nothing_is_pushed_to_gerrit_and_the_refusal_says_what_a_push_would_need(self):
+    def test_with_no_sign_in_nothing_is_pushed_to_gerrit_and_nothing_is_ever_submitted_there(self):
         self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
-        for pushed in (lambda: self.rv.source.push(threading.Lock()), lambda: self.rv.source.submit('COMMENT', threading.Lock()),
-                       lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-push', {})):
+        self.assertFalse(self.rv.listing()['canPush'])
+        got = self.rv.source.push(threading.Lock())
+        self.assertEqual(got['pushed'], 0)
+        self.assertIn('no Gerrit credential for gerrit.example.com', got['error'])
+        # depot_tools' sign-in is Google's hosts' alone: its token goes to no other host.
+        with mock.patch.object(self.gerrit, 'helper', return_value='/bin/echo'):
+            self.assertEqual((self.gerrit.can_push('gerrit.example.com'), self.gerrit.can_push('chromium-review.googlesource.com')), (False, True))
+            with self.assertRaises(self.gerrit.Refused):
+                self.gerrit.token('gerrit.example.com')
+        for sent in (lambda: self.rv.source.submit('COMMENT', threading.Lock()),
+                     lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-submit', {})):
             with self.assertRaises(review.Refusal) as refused:
-                pushed()
-            self.assertIn('Nothing is posted to Gerrit from here', str(refused.exception))
-            self.assertIn('credential', str(refused.exception))
+                sent()
+            self.assertIn('Nothing is sent on Gerrit from here', str(refused.exception))
+
+    def test_push_saves_the_drafts_as_your_drafts_on_the_cl_a_reply_in_its_thread_never_sent(self):
+        files = listed(self.rv)
+        reply = self.rv.comment({'key': files['a.cc']['key'], 'side': 'disk', 'start': 4, 'end': 4, 'text': 'Kept.', 'thread': 'gr-c4'})
+        done = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-resolve', {'id': 'gr-c1', 'resolved': True})
+        ranged = self.rv.comment({'key': files['a.cc']['key'], 'side': 'disk', 'start': 2, 'end': 3, 'quote': 'TWO\nnew', 'text': 'Both?'})
+        whole = self.rv.comment({'key': files['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': '', 'isFile': True, 'text': 'Why this file?'})
+        on_text = self.rv.comment({'key': files['COMMIT_MSG']['key'], 'side': 'disk', 'start': 9, 'end': 9, 'quote': 'Body line.', 'text': 'Say more.'})
+        calls, there = [], {}
+
+        def asked(host, path, is_json=True, method='GET', data=None, token=None):
+            calls.append((method, path, data, token))
+            if method == 'GET':
+                return there
+            return {'id': f'd{len(calls)}'}
+        signed = mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'})
+        with signed, mock.patch.object(self.gerrit, 'asked', asked):
+            self.assertTrue(self.rv.listing()['canPush'])
+            got = self.rv.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['left'], got['error'], got['url']), (5, [], None, 'https://gerrit.example.com/c/proj/src/+/77'))
+        self.assertEqual({call[3] for call in calls}, {'test'})
+        self.assertEqual(calls[0][:2], ('GET', '/changes/77/drafts'))
+        sent = {data['message']: (path, data) for method, path, data, _ in calls if method == 'PUT'}
+        # A reply: on its thread's patch set and line, under the thread's last comment, the thread left as it was.
+        self.assertEqual(sent['Kept.'], ('/changes/77/revisions/2/drafts', {'path': 'a.cc', 'message': 'Kept.', 'unresolved': True, 'line': 3, 'in_reply_to': 'c4'}))
+        # The reply that resolves a thread says so, under its last comment.
+        self.assertEqual(sent['Done'], ('/changes/77/revisions/3/drafts', {'path': 'a.cc', 'message': 'Done', 'unresolved': False, 'line': 2, 'in_reply_to': 'c1r2'}))
+        # Lines of the latest patch set, as a range; a whole file, with no line; the description by Gerrit's name of it.
+        self.assertEqual(sent['Both?'][1], {'path': 'a.cc', 'message': 'Both?', 'unresolved': True, 'line': 3,
+                                            'range': {'start_line': 2, 'start_character': 0, 'end_line': 3, 'end_character': 3}})
+        self.assertEqual(sent['Why this file?'][1], {'path': 'b.cc', 'message': 'Why this file?', 'unresolved': True})
+        self.assertEqual(sent['Say more.'], ('/changes/77/revisions/3/drafts', {'path': '/COMMIT_MSG', 'message': 'Say more.', 'unresolved': True, 'line': 9}))
+        listing = self.rv.listing()
+        self.assertEqual(listing['toPush'], 0)
+        states = {thread['id']: thread['entries'][0]['state'] for thread in listing['threads'] if thread.get('goesTo')}
+        self.assertEqual(set(states.values()), {'pushed'})
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.uncomment(whole['id'])
+        self.assertIn('among your drafts on Gerrit', str(refused.exception))
+        # Reworded here, it is rewritten there; one edited on Gerrit since is left as it reads there.
+        kept = {c['id']: c['pushed'] for c in self.rv.source.drafts()['comments']}
+        there.update({'a.cc': [{'id': kept[reply['id']]['review'], 'message': 'Kept.'}, {'id': kept[ranged['id']]['review'], 'message': 'Both of them?'},
+                               {'id': kept[done['drafted']]['review'], 'message': 'Done'}],
+                      'b.cc': [{'id': kept[whole['id']]['review'], 'message': 'Why this file?'}],
+                      '/COMMIT_MSG': [{'id': kept[on_text['id']]['review'], 'message': 'Say more.'}]})
+        self.rv.source.edit_comment(reply['id'], 'Kept as it is.')
+        self.rv.source.edit_comment(ranged['id'], 'Both lines?')
+        del calls[:]
+        with signed, mock.patch.object(self.gerrit, 'asked', asked):
+            got = self.rv.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['left']), (4, ['edited on Gerrit since it was pushed: left as it reads there']))
+        [(_, path, data, _)] = [call for call in calls if call[0] == 'PUT']
+        self.assertEqual((path, data['message']), (f"/changes/77/revisions/2/drafts/{kept[reply['id']]['review']}", 'Kept as it is.'))
+        # Sent on Gerrit, it is one of the CL's comments there: Gerrit's thread now, no draft here.
+        told = self.told()
+        told['data']['comments'].append({**told['data']['comments'][0], 'id': kept[whole['id']]['review'], 'path': 'b.cc', 'text': 'Why this file?', 'replies': None})
+        write(self.rv.folder, {'gerrit.json': json.dumps(told)})
+        self.assertNotIn(whole['id'], [thread['id'] for thread in self.rv.listing()['threads']])
+
+    def test_a_draft_made_on_the_work_trees_lines_is_not_pushed_a_reply_made_there_is(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nthree\nfour\n'})
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            tree = review.Review(review.KINDS['revisions'].revisions_review(
+                str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True))
+        key = listed(tree)['a.cc']['key']
+        tree.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'zero', 'text': 'New line.'})
+        tree.comment({'key': key, 'side': 'disk', 'start': 3, 'end': 3, 'text': 'Louder.', 'thread': 'gr-c1'})
+        puts = []
+        asked = lambda host, path, is_json=True, method='GET', data=None, token=None: puts.append(data) or {'id': 'd1'} if method == 'PUT' else {}
+        with mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'}), mock.patch.object(self.gerrit, 'asked', asked):
+            got = tree.source.push(threading.Lock())
+        self.assertEqual([data['message'] for data in puts], ['Louder.'])
+        self.assertEqual(got['pushed'], 1)
+        self.assertIn("made on the work tree's lines", got['left'][0])
 
     def test_resolving_a_gerrit_thread_drafts_the_reply_that_does_it_once_for_the_thread(self):
         got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-resolve', {'id': 'gr-c4', 'resolved': True})
@@ -2652,7 +2739,7 @@ class GerritChange(unittest.TestCase):
         with mock.patch.object(self.gerrit, 'asked', answer):
             got = self.gerrit.fetch('gerrit.example.com', 77, {})
         self.assertEqual(got['data']['change'], {'project': 'proj/src', 'number': 77, 'title': 'Add things', 'state': 'open', 'author': 'me',
-                                                 'patchSet': 2, 'unresolved': 1})
+                                                 'patchSet': 2, 'revision': 'r2', 'unresolved': 1})
         self.assertEqual(got['data']['message'], 'Parent: x\n\nAdd things')
         by_id = {c['id']: c for c in got['data']['comments']}
         self.assertEqual([(c['start'], c['end'], c['side'], c['replies'], c['unresolved'], c['isAi'], c['time']) for c in (by_id['c1'], by_id['c3'])],

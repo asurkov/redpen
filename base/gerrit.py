@@ -2,9 +2,11 @@
 comments as threads (threads()), each with the lines it was made on as its patch set read them (placed()),
 the change's description as Gerrit numbers its lines (message()), and the change's addresses there
 (change_url(), files_url(), line_url(), comment_url()). All of it read with no credential, as a public
-change is; nothing is written there: what the user has to say goes there by their own hand.
-REDPEN_GERRIT_API sends every call to a stand-in for a Gerrit host instead, a test's."""
-import base64, json, os, re, time, urllib.error, urllib.parse, urllib.request
+change is. One thing is written there, on the user's click alone: their comments as drafts of theirs on
+the change (push()), which Gerrit shows them alone until they send them there; with the credential
+depot_tools keeps (token(): git-credential-luci), never kept here. REDPEN_GERRIT_API sends every call to
+a stand-in for a Gerrit host instead, a test's."""
+import base64, functools, json, os, re, shutil, subprocess, time, urllib.error, urllib.parse, urllib.request
 
 # The host a change named by its number alone, or by crrev.com/c/N, is on.
 HOST = 'chromium-review.googlesource.com'
@@ -33,17 +35,24 @@ def named(text):
     return (long.group(1), int(long.group(2))) if long else None
 
 
-def asked(host, path, is_json=True):
+def asked(host, path, is_json=True, method='GET', data=None, token=None):
     """What the host answers at a path of its REST API: JSON, less the line Gerrit puts before it, or the
-    bytes as they come. Refused where it says no or is not reached."""
-    url = (os.environ.get('REDPEN_GERRIT_API') or f'https://{host}') + path
+    bytes as they come. With a token, as the user it is of (Gerrit's /a/ paths), data sent as JSON.
+    Refused where it says no or is not reached."""
+    url = (os.environ.get('REDPEN_GERRIT_API') or f'https://{host}') + ('/a' if token else '') + path
     try:
         # A file's content comes as base64 when not asked for as JSON.
-        headers = {'User-Agent': AGENT, **({'Accept': 'application/json'} if is_json else {})}
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as r:
+        headers = {'User-Agent': AGENT, **({'Accept': 'application/json'} if is_json else {}),
+                   **({'Authorization': f'Bearer {token}'} if token else {}),
+                   **({'Content-Type': 'application/json; charset=UTF-8'} if data is not None else {})}
+        request = urllib.request.Request(url, headers=headers, method=method, data=None if data is None else json.dumps(data).encode())
+        with urllib.request.urlopen(request, timeout=20) as r:
             body = r.read()
-        return json.loads(body.split(b'\n', 1)[1] if body.startswith(b")]}'") else body) if is_json else body
+        return json.loads(body.split(b'\n', 1)[1] if body.startswith(b")]}'") else body or b'null') if is_json else body
     except urllib.error.HTTPError as e:
+        if token:
+            said = e.read().decode('utf-8', 'replace').strip()[:200]
+            raise Refused(f'Gerrit answered {e.code}' + (f': {said}' if said else ''))
         raise Refused(f'Gerrit answered {e.code}' + (': no such change, or not a public one' if e.code in (401, 403, 404) else ''))
     except (urllib.error.URLError, OSError, ValueError):
         raise Refused('Gerrit not reached (offline?)')
@@ -77,11 +86,13 @@ def fetch(host, n, cache):
 
 def facts(detail):
     """What the page says of a change, of what Gerrit tells of it: {project, number, title, state, author,
-    patchSet, unresolved}: state one of open, wip, merged and abandoned; patchSet its latest one's number."""
+    patchSet, revision, unresolved}: state one of open, wip, merged and abandoned; patchSet its latest one's
+    number, revision that one's commit."""
     state = {'MERGED': 'merged', 'ABANDONED': 'abandoned'}.get(detail.get('status'), 'wip' if detail.get('work_in_progress') else 'open')
     owner = detail.get('owner') or {}
     current = (detail.get('revisions') or {}).get(detail.get('current_revision')) or {}
     return {'project': detail.get('project'), 'number': detail.get('_number'), 'title': detail.get('subject'), 'state': state,
+            'revision': detail.get('current_revision'),
             'author': owner.get('name') or owner.get('display_name') or owner.get('email'),
             'patchSet': current.get('_number') or max([r.get('_number') or 0 for r in (detail.get('revisions') or {}).values()], default=0),
             'unresolved': detail.get('unresolved_comment_count')}
@@ -199,3 +210,99 @@ def line_url(host, project, n, patch_set, name, side=None, start=None):
 def comment_url(host, project, n, comment):
     """Where a comment of the change is, in its thread."""
     return f'{change_url(host, project, n)}/comment/{comment}/'
+
+
+@functools.cache
+def helper():
+    """depot_tools' git-credential-luci, which hands out the user's sign-in to Gerrit (gclient's, made with
+    `git credential-luci login`): on the server's PATH, else on the one the user's own shell has, an
+    interactive one, as depot_tools is put on the PATH where such a shell alone reads (.zshrc). None
+    where there is none."""
+    found = shutil.which('git-credential-luci')
+    if not found:
+        try:
+            said = subprocess.run([os.environ.get('SHELL') or '/bin/sh', '-ilc', 'command -v git-credential-luci'],
+                                  capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout.strip().splitlines()
+            found = said[-1] if said and os.path.isabs(said[-1]) and os.access(said[-1], os.X_OK) else None
+        except (OSError, subprocess.TimeoutExpired):
+            found = None
+    return found
+
+
+def is_signed_host(host):
+    """Whether depot_tools' sign-in is for the host: Google's Gerrit hosts alone, so that its token goes
+    to no other, whatever host a change is named on."""
+    return host.endswith('.googlesource.com')
+
+
+def can_push(host):
+    """Whether a push to the host has a credential to ask for: REDPEN_GERRIT_TOKEN, or depot_tools' helper
+    for a host of Google's."""
+    return bool(os.environ.get('REDPEN_GERRIT_TOKEN') or is_signed_host(host) and helper())
+
+
+def token(host):
+    """The user's access token for the host, asked of depot_tools' helper each time, as git asks it, and
+    kept nowhere; REDPEN_GERRIT_TOKEN instead where the environment gives one. Refused with none."""
+    given = os.environ.get('REDPEN_GERRIT_TOKEN')
+    if given:
+        return given
+    if not is_signed_host(host) or not helper():
+        raise Refused(f"no Gerrit credential for {host}: depot_tools' git-credential-luci was not found, or is not for it")
+    try:
+        ran = subprocess.run([helper(), 'get'], input=f'protocol=https\nhost={host}\n\n', capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Refused('git-credential-luci did not answer')
+    said = dict(line.split('=', 1) for line in ran.stdout.splitlines() if '=' in line)
+    if ran.returncode or not said.get('password'):
+        raise Refused('git-credential-luci gave no token: sign in with `git credential-luci login`')
+    return said['password']
+
+
+def push(host, n, cs, dry=False):
+    """Your comments cs as drafts of yours on the change n, never sent: Gerrit shows them to you alone,
+    with the change's other comments, until you send them there (Reply). cs [{id, body, pushed, why, and
+    Gerrit's own of a draft: path, patchSet, side, line, range, replyTo, unresolved}]: pushed, what an
+    earlier push made of it, {review: the draft's id on Gerrit, body, patchSet}; why, said of one that
+    cannot go (the caller's to tell), which is left. One new to Gerrit is added (PUT
+    .../revisions/<patch set>/drafts), one there and edited here since is rewritten, unless edited on
+    Gerrit since, which is left as it reads there; one deleted there is added anew. With dry, only what
+    it would do. Returns {plan: [{id, act, why}], pushed: {comment id: pushed}, error}, act one of add,
+    update, same and leave."""
+    norm = lambda t: ' '.join((t or '').split())
+    out = {'plan': [], 'pushed': {}, 'error': None}
+    try:
+        key = token(host)
+        there = {d['id']: d.get('message') or '' for said in (asked(host, f'/changes/{n}/drafts', token=key) or {}).values() for d in said}
+    except Refused as e:
+        return {**out, 'error': str(e)}
+
+    def draft(c):
+        return {'path': c['path'], 'message': c['body'], 'unresolved': bool(c.get('unresolved')),
+                **({'side': 'PARENT'} if c.get('side') == 'PARENT' else {}),
+                **{name: c[said] for name, said in (('line', 'line'), ('range', 'range'), ('in_reply_to', 'replyTo')) if c.get(said)}}
+    steps = []
+    for c in cs:
+        p = c.get('pushed') or {}
+        act, why = 'add', None
+        if c.get('why'):
+            act, why = 'leave', c['why']
+        elif p.get('review') in there:
+            act, why = (('same', None) if c['body'] == p.get('body') else ('update', None) if norm(there[p['review']]) == norm(p.get('body'))
+                        else ('leave', 'edited on Gerrit since it was pushed: left as it reads there'))
+        out['plan'].append({'id': c['id'], 'act': act, 'why': why})
+        steps.append((c, act))
+    if dry:
+        return out
+    try:
+        for c, act in steps:
+            if act == 'add':
+                made = asked(host, f"/changes/{n}/revisions/{c['patchSet']}/drafts", method='PUT', data=draft(c), token=key)
+                out['pushed'][c['id']] = {'review': made['id'], 'body': c['body'], 'patchSet': c['patchSet']}
+            elif act == 'update':
+                at = c['pushed'].get('patchSet') or c['patchSet']
+                asked(host, f"/changes/{n}/revisions/{at}/drafts/{c['pushed']['review']}", method='PUT', data=draft(c), token=key)
+                out['pushed'][c['id']] = {**c['pushed'], 'body': c['body']}
+    except Refused as e:
+        out['error'] = str(e)
+    return out
