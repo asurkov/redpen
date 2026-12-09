@@ -2156,6 +2156,13 @@ class Revisions(unittest.TestCase):
                           left[draft['id']].get('goesTo'), left[draft['id']].get('underRemovedDraft')),
                          ({mine['id'], draft['id']}, [ask['id'], again['id']], None, True))
         self.assertNotIn('underRemovedDraft', left[mine['id']])
+        # Each reply resolved by its own id, as each was a thread once, the conversation is resolved too; not while one is not.
+        resolved = lambda comment_id: review.shared('channel').add_line(rv.folder / 'answers.jsonl',
+                                                                        {'comment': comment_id, 'time': review.now(), 'resolved': True})
+        resolved(ask['id'])
+        self.assertIn(draft['id'], {thread['id'] for thread in rv.listing()['threads']})
+        resolved(again['id'])
+        self.assertEqual({thread['id'] for thread in rv.listing()['threads']}, {mine['id']})
 
     def test_a_comment_asked_of_the_agent_on_a_pr_is_a_conversation_that_turns_into_a_draft(self):
         who = scratch.session()

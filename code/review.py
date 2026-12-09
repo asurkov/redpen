@@ -1543,7 +1543,10 @@ class Review:
             thread['entries'].sort(key=lambda entry: str(entry.get('time')))
             if first not in added and not any(entry['id'] == first for entry in thread['entries'] if entry['by'] == 'user'):
                 thread['underRemovedDraft'] = True
-        return [thread for first, thread in threads.items() if first not in resolved]
+        # Resolved by its id, or, under a removed draft, each reply resolved by its own, as each was its own thread once.
+        is_resolved = lambda first, thread: first in resolved or thread.get('underRemovedDraft') and \
+            all(entry['id'] in resolved for entry in thread['entries'] if entry['by'] == 'user')
+        return [thread for first, thread in threads.items() if not is_resolved(first, thread)]
 
     def answered_here(self):
         """The threads its kind adds that take replies here, by their ids: a PR's drafts for GitHub, a reply
