@@ -85,8 +85,9 @@
           <button id="nextChange" class="quiet" title="Next change (n)">↓</button>
         </span>
         <button id="copyButton" class="quiet" title="Copy the doc, to share it: its text as Markdown or formatted, its path, its link elsewhere" aria-haspopup="menu">Copy</button>
-        <!-- On the doc page, which has no header: the review's own buttons, moved here from it (layPage()),
-             and what else a patch's page has in its bars. -->
+        <!-- On the doc page, which has no header, the bar's end: ⋯, which holds what else a patch's page has
+             in its bars, and before it a PR review's Review (layReviewButton()); the review's other buttons,
+             moved here from the header (layPage()), go before them. -->
         <span id="reviewButtons">
           <button id="moreButton" class="quiet" title="More: the source, the whole doc's Revise and actions, the overview, History" aria-haspopup="menu">⋯</button>
         </span>

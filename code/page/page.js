@@ -956,7 +956,8 @@ function layPage() {
   // The drawer's button in the header, where the others go before it, before layReviewButton() places it.
   byId('historyButton').before(byId('overviewButton'));
   if (isDoc) {
-    byId('moreButton').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+    // Before the bar's end, Review and ⋯, which stay together and in sight where the others wrap (page.css).
+    byId('reviewButtons').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
     byId('views').before(byId('threadSteps'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
