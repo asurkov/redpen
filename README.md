@@ -755,7 +755,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
   one's number, the nearest lines over and under them) in `review/gerrit.json`. A page load asks again
-  once that is older than five minutes, behind the page. Nothing is written to Gerrit but your own drafts, on your click (Push, below).
+  once that is older than five minutes, behind the page. Nothing is written to Gerrit: a push of your drafts is parked (below).
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
 - Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,
@@ -784,7 +784,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   instead, a conversation under it that stays on the page, and **Draft this** on an answer makes that
   the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
   files, so none goes into a review's text for want of a hunk.
-- **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
+- A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: the page offers
+  **Copy N drafts**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
+  (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
   `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and

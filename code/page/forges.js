@@ -34,7 +34,7 @@ export const forges = {
     who: author => author,
     held: 'your drafts on Gerrit', thenWay: 'Send them there ↗',
     pushTitle: 'Save your comments on the CL as drafts of yours, which Gerrit shows you alone until you send them there (Reply)',
-    pushNeeds: 'Push, which saves them as your drafts on the CL, needs depot_tools\' sign-in to Gerrit (git-credential-luci), which redpen\'s server did not find',
+    pushNeeds: 'Push, which saves them as your drafts on the CL, is parked: it needs REDPEN_GERRIT_PUSH in the environment of redpen\'s server, and depot_tools\' sign-in to Gerrit (git-credential-luci)',
     pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
     goes: () => 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it',
     ranged: 'select them',

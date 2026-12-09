@@ -2601,7 +2601,10 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(got['pushed'], 0)
         self.assertIn('no Gerrit credential for gerrit.example.com', got['error'])
         # depot_tools' sign-in is Google's hosts' alone: its token goes to no other host.
+        # The push is parked: the helper is asked only by a server started with REDPEN_GERRIT_PUSH.
         with mock.patch.object(self.gerrit, 'helper', return_value='/bin/echo'):
+            self.assertFalse(self.gerrit.can_push('chromium-review.googlesource.com'))
+        with mock.patch.object(self.gerrit, 'helper', return_value='/bin/echo'), mock.patch.dict(os.environ, {'REDPEN_GERRIT_PUSH': '1'}):
             self.assertEqual((self.gerrit.can_push('gerrit.example.com'), self.gerrit.can_push('chromium-review.googlesource.com')), (False, True))
             with self.assertRaises(self.gerrit.Refused):
                 self.gerrit.token('gerrit.example.com')

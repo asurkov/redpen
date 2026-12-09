@@ -235,10 +235,17 @@ def is_signed_host(host):
     return host.endswith('.googlesource.com')
 
 
+def is_helper_asked(host):
+    """Whether depot_tools' helper is asked for the host's token. The push is parked, as GitHub's is
+    with no GITHUB_TOKEN: only a server started with REDPEN_GERRIT_PUSH in its environment asks, and
+    without it the drafts leave by Copy drafts alone."""
+    return bool(os.environ.get('REDPEN_GERRIT_PUSH') and is_signed_host(host) and helper())
+
+
 def can_push(host):
     """Whether a push to the host has a credential to ask for: REDPEN_GERRIT_TOKEN, or depot_tools' helper
-    for a host of Google's."""
-    return bool(os.environ.get('REDPEN_GERRIT_TOKEN') or is_signed_host(host) and helper())
+    for a host of Google's where the server was started to push (REDPEN_GERRIT_PUSH)."""
+    return bool(os.environ.get('REDPEN_GERRIT_TOKEN') or is_helper_asked(host))
 
 
 def token(host):
@@ -247,8 +254,9 @@ def token(host):
     given = os.environ.get('REDPEN_GERRIT_TOKEN')
     if given:
         return given
-    if not is_signed_host(host) or not helper():
-        raise Refused(f"no Gerrit credential for {host}: depot_tools' git-credential-luci was not found, or is not for it")
+    if not is_helper_asked(host):
+        raise Refused(f"no Gerrit credential for {host}: redpen's server was not started with REDPEN_GERRIT_PUSH, "
+                      "or depot_tools' git-credential-luci was not found, or is not for it")
     try:
         ran = subprocess.run([helper(), 'get'], input=f'protocol=https\nhost={host}\n\n', capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):

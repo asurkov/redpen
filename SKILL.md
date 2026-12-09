@@ -329,15 +329,12 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - **Resolve** on a thread (**Reopen** on a resolved one) drafts the reply that does it, "Done" or
   "Reopened", said to resolve or reopen the thread; a second click's draft takes the first's place. The
   thread is resolved once the user posts it on Gerrit, with **Resolved** ticked there.
-- **Push N to Gerrit** saves the drafts on the CL as drafts of the user's own, a reply in its thread,
-  which Gerrit shows them alone until they send them there (**Reply**, **Send**): nothing is sent from
-  here. It asks depot_tools' `git-credential-luci` for the user's sign-in at each push, for a
-  `*.googlesource.com` host alone, and keeps no token; where the server finds no such helper the page
-  offers **Copy N drafts** instead, the drafts as Markdown, each with the link to the thread it answers
-  or to its lines in the latest patch set, to post by hand. A draft pushed and reworded here is
-  rewritten there at the next push; one sent there is Gerrit's own thread from then on. Left out of a
-  push, each saying why: a draft made on the work tree's lines (`--tree`) that is no reply, one on a
-  folder or an item of the overview, and the review's text, which Gerrit keeps no draft of.
+- Nothing is posted to Gerrit from here: **Copy N drafts** takes the drafts as Markdown, each with the
+  link to the thread it answers or to its lines in the latest patch set, to post by hand. A push is
+  parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: only a server started with
+  `REDPEN_GERRIT_PUSH` in its environment offers **Push N to Gerrit**, which saves the drafts on the CL
+  as drafts of the user's own, a reply in its thread, for them to send there (**Reply**), with
+  depot_tools' `git-credential-luci` sign-in asked at each push for a `*.googlesource.com` host alone.
 
 To answer the CL's threads for the user, read them, with their ids and places, and under each the
 drafts that answer it already (reword one by its id rather than draft a second):
