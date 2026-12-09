@@ -128,6 +128,13 @@
   user-select: none;
 }
 
+/* Where a comment is, over it ("On lines 71–74"): the one part of the page's own words around it that
+   selects and copies, so the place can be pasted elsewhere. */
+.head .place {
+  user-select: text;
+  cursor: text;
+}
+
 .thread .head b {
   color: var(--ink);
 }

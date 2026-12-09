@@ -880,7 +880,7 @@ export function threadBox(thread, writing, on) {
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
     head.className = 'head';
-    head.append(on.head, spring());
+    head.append(Object.assign(document.createElement('span'), { className: 'place', textContent: on.head }), spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
   // What became of the lines it quotes, where they read otherwise now (on.since, {was, now}): the two, word

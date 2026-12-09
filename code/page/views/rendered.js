@@ -1249,14 +1249,15 @@ function drawRenderedThreads(isForced = false) {
     // One on the whole of a spec's other file says which: the open file's are said by the file bar.
     const other = thread.isFile && state.files.find(file => file.path === otherPath(thread));
     if (other) {
-      box.prepend(Object.assign(document.createElement('div'), { className: 'head', textContent: `On ${shortened(other, workRoot())}, the whole file` }));
+      const head = box.insertBefore(Object.assign(document.createElement('div'), { className: 'head' }), box.firstChild);
+      head.append(span('place', `On ${shortened(other, workRoot())}, the whole file`));
     } else if (!thread.isFile) {
       // What it is on, the words underlined in the doc, and the way to put the panel away.
       const [first, last] = thread.key === state.key ? threadLines(thread) : [thread.start, thread.end];
       const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
-      head.append(thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on, span('spring', ''));
+      head.append(span('place', thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on), span('spring', ''));
       // One Close for them all, on the first: it puts every one of them away.
       if (thread === threads.find(other => !other.isFile)) {
         button(head, 'Close', () => {
