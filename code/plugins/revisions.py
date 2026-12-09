@@ -1336,6 +1336,8 @@ class Gerrit:
                 texts[place] = None if read is None else read.decode('utf-8', 'replace').split('\n')
             return texts[place]
         message = str(pathlib.Path(self.of['repo']) / self.message_file)
+        # The file a file the review has not was renamed to, asked once a listing.
+        renamed_to = functools.cache(self.renamed_to)
         out = []
         for thread in gerrit.threads(data.get('comments') or []):
             root = thread['comments'][0]
@@ -1348,6 +1350,11 @@ class Gerrit:
             if root['path'] == gerrit.PATCH_SET:
                 notes.append('on the patch set')
                 place = {}
+            elif not (record / 'files' / f'{k}.json').exists() and (moved := renamed_to(root['path'])):
+                # A file the work tree renamed: on the file as it is named now, its note naming the one it was made on.
+                notes.append(f"made on {root['path']}")
+                path = str(pathlib.Path(self.of['repo']) / moved)
+                k = redpen.key(path)
             elif not (record / 'files' / f'{k}.json').exists():
                 # A file the review has not: one the patch set of that time changed and the head does not.
                 notes.append(f"on {root['path']}" + (f":{root['start']}" if root.get('start') else '') + ', not in this review')
@@ -1373,6 +1380,39 @@ class Gerrit:
                                      'time': c['time'], 'text': c['text'], 'url': gerrit.comment_url(*self.at(), c['id'])}
                                     for c in thread['comments']]})
         return out
+
+    def renamed_to(self, old):
+        """Of a work tree's review, the file the work tree renamed old to, by its path in the repository: old
+        a file of the CL's commit that the work tree has not, the new one a file of the review the commit has
+        not, of old's kind, whose text is most like old's there, as git finds a rename (half alike at least).
+        None where there is none, and in the CL's own review, whose files are its commit's."""
+        if not self.of.get('tree'):
+            return None
+        top, head = pathlib.Path(self.of['repo']), self.of['head']
+        was = redpen.git(top, 'show', f'{head}:{old}')
+        if was is None or (top / old).exists():
+            return None
+        record = self.source.review.record
+        named = {}
+        for listed in (record / 'files').glob('*.json'):
+            path = (redpen.read_json(listed, {}) or {}).get('path') or ''
+            relative = os.path.relpath(path, top) if path else '..'
+            if not relative.startswith('..') and relative != self.message_file and pathlib.PurePath(relative).suffix == pathlib.PurePath(old).suffix:
+                named[relative] = listed.stem
+        if not named:
+            return None
+        committed = redpen.git(top, 'ls-tree', '-z', '--name-only', head, '--', *named) or b''
+        committed = {os.fsdecode(name) for name in committed.split(b'\0') if name}
+        was_lines = was.decode('utf-8', 'replace').splitlines()
+        best, best_ratio = None, 0.5
+        for relative, k in sorted(named.items()):
+            text = relative not in committed and redpen.read_bytes(record / 'head' / k)
+            if not text:
+                continue
+            likeness = difflib.SequenceMatcher(None, was_lines, text.decode('utf-8', 'replace').splitlines(), autojunk=False)
+            if likeness.quick_ratio() >= best_ratio and likeness.ratio() >= best_ratio:
+                best, best_ratio = relative, likeness.ratio()
+        return best
 
 
 def remote_of(repo, slug):

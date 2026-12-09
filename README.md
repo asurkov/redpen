@@ -759,7 +759,10 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   around it, else the nearest); where none read so now, on the line it was at, **outdated**, with the
   lines as they were. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
   patch set as a whole (`/PATCHSET_LEVEL`), or on a file the review has not (one an older patch set
-  changed), is on `COMMIT_MSG`, whole, its note saying what it is on.
+  changed), is on `COMMIT_MSG`, whole, its note saying what it is on. Of a work tree's review, one on a
+  file of the CL's commit that the work tree renamed is on the renamed file (`Gerrit.renamed_to()`: a file
+  of the review the commit has not, of the same kind, whose text is most like the commit's, half alike at
+  least), its note saying the name it was made on.
 - **Resolve** and **Reopen** on a CL's thread are the buttons a PR's thread has (`elsewhereFoot()` in
   `editor.js`, by the thread's `canSettle`), but draft the reply that does it (`Source.settled_draft()`:
   "Done" or "Reopened", `settles`), one for a thread, which the user posts on Gerrit.

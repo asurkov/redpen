@@ -318,7 +318,9 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
   the line it was at, marked **outdated**, with the lines as they were, and so in its line in the
   Comments drawer: an open one there is likely what an edit answered, still to resolve on Gerrit. A thread on the patch set as a
-  whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on.
+  whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on; with
+  `--tree`, one on a file of the CL that the work tree renamed is on the file as named now, at its lines,
+  its note saying the name it was made on.
 - **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
   ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.
   A comment on any line or file of the CL is a draft too.

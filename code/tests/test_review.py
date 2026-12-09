@@ -2491,6 +2491,34 @@ class GerritChange(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
 
+    def test_a_work_tree_review_has_a_thread_on_a_file_the_work_tree_renamed_on_the_file_as_named_now(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        test_text = ''.join(f't{n}\n' for n in range(1, 9))
+        write(self.top, {'t.html': test_text, 'u.html': 'other\n'})
+        git(self.top, 'add', 't.html', 'u.html')
+        git(self.top, 'commit', '-qm', 'Add tests')
+        # Uncommitted: t.html renamed and a line of it edited; another file of its kind, unlike it.
+        os.rename(self.top / 't.html', self.top / 't.https.html')
+        write(self.top, {'t.https.html': test_text.replace('t2\n', 'T2\n'), 'v.html': 'v1\n'})
+        told = self.told()
+        told['data']['comments'] += [
+            {'id': 'c9', 'path': 't.html', 'replies': None, 'patchSet': 3, 'side': 'REVISION', 'start': 5, 'end': 5, 'unresolved': True,
+             'author': 'rick', 'time': '2026-12-09T10:00:09Z', 'text': 'Rename it.', 'isAi': False},
+            {'id': 'c10', 'path': 't.html', 'replies': None, 'patchSet': 3, 'side': 'REVISION', 'start': 2, 'end': 2, 'unresolved': True,
+             'author': 'rick', 'time': '2026-12-09T10:00:10Z', 'text': 'Why t2?', 'isAi': False}]
+        told['places'].update({'c9': {'quote': 't5', 'line': 5, 'before': 't4', 'after': 't6'},
+                               'c10': {'quote': 't2', 'line': 2, 'before': 't1', 'after': 't3'}})
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True))
+        files = listed(rv)
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        on = lambda id: tuple(threads[id].get(name) for name in ('key', 'start', 'quote', 'isOutdated', 'note'))
+        # At its line in the renamed file; one on the line edited since, outdated there.
+        self.assertEqual(on('gr-c9'), (files['t.https.html']['key'], 5, 't5', None, 'unresolved · made on t.html'))
+        self.assertEqual(on('gr-c10'), (files['t.https.html']['key'], 2, 't2', True, 'unresolved · made on t.html'))
+        # A file no file of the review is like stays on the description's.
+        self.assertEqual(threads['gr-c8']['key'], files['COMMIT_MSG']['key'])
+
     def test_the_threads_print_with_their_ids_for_the_agent(self):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
