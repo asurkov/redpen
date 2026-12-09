@@ -1851,14 +1851,11 @@ function acceptAll() {
   });
 }
 
-// How far the review is, in the work's own files: how many have nothing pending, of those the
-// review has; and the threads, with how many Claude answered last and how many wait for its answer.
+// Whether the page still looks for changed files; and the threads, with how many Claude answered last
+// and how many wait for its answer. How far the review is the tabs say, Pending against All: a count
+// of the reviewed files here as well said it twice, and read as a place for review comments.
 function drawProgress() {
-  const files = state.files.filter(file => !file.isOther && !file.isGenerated && (file.pending || file.accepted));
-  const done = files.filter(file => !file.pending).length;
-  const counted = state.isReadOnly ? '' : files.length ? `${done} of ${files.length} reviewed` : '';
-  byId('progress').title = `${counted}: the files with nothing pending, of those the review has`;
-  byId('progress').textContent = [counted, state.isScanning ? 'looking for changed files…' : ''].filter(Boolean).join(' · ');
+  byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
   const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
   const count = state.threads.length;
   byId('threadSteps').hidden = !count;

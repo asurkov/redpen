@@ -470,8 +470,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   keeps its word. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
   Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
   desktop app's Browser pane shows no tooltip of the browser's.
-- The header says how many files are reviewed (nothing of them pending) of those the review has; in
-  the list such a file has ✓, and one accepted in part ◐. In Pending a reviewed file stays where it
+- How far the review is the tabs say: **Pending N**, the files with changes still to accept, against
+  **All N**; the header gives no count of its own beside them. A file reviewed (nothing of it
+  pending) has ✓ in the list, and one accepted in part ◐. In Pending a reviewed file stays where it
   was, dimmed, with ✓ and its lines added and removed faded; `n` and `p` pass it, and a click opens
   it in Accepted. **Reviewed**, in the header, leaves such files out; the browser keeps the choice.
   Unchanged files are lighter still, with no counts.
