@@ -2148,11 +2148,14 @@ class Revisions(unittest.TestCase):
         with self.assertRaises(review.Refusal) as refused:
             rv.comment({**place, 'text': 'Say why.', 'thread': 'of-github'})
         self.assertEqual(refused.exception.status, 409)
-        # The draft deleted, what was asked under it stays, a thread of its own.
+        # The draft deleted, what was asked under it stays, one thread under its id, said to be under a removed draft.
+        again = rv.comment({**place, 'text': 'And the title?', 'thread': draft['id']})
         rv.uncomment(draft['id'])
         left = {thread['id']: thread for thread in rv.listing()['threads']}
-        self.assertEqual((set(left), [entry['text'] for entry in left[ask['id']]['entries']], left[ask['id']].get('goesTo')),
-                         ({mine['id'], ask['id']}, ['Say why.', 'The others are lower case.'], None))
+        self.assertEqual((set(left), [entry['id'] for entry in left[draft['id']]['entries'] if entry['by'] == 'user'],
+                          left[draft['id']].get('goesTo'), left[draft['id']].get('underRemovedDraft')),
+                         ({mine['id'], draft['id']}, [ask['id'], again['id']], None, True))
+        self.assertNotIn('underRemovedDraft', left[mine['id']])
 
     def test_a_comment_asked_of_the_agent_on_a_pr_is_a_conversation_that_turns_into_a_draft(self):
         who = scratch.session()

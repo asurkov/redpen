@@ -1523,10 +1523,11 @@ class Review:
         notes = channel.records(self.folder / 'answers.jsonl')
         threads, firsts = {}, {}
         # The threads its kind adds that take replies here (a PR's drafts for GitHub): a reply under one
-        # is of that thread, which listed_threads() then gives it to.
+        # is of that thread, which listed_threads() then gives it to. The replies under one deleted since
+        # stay one thread, by its id, said to be under a removed draft (underRemovedDraft).
         added = self.answered_here()
         for comment in said:
-            first = comment.get('thread') if comment.get('thread') in threads or comment.get('thread') in added else comment.get('id')
+            first = comment.get('thread') or comment.get('id')
             firsts[comment.get('id')] = first
             where = {name: comment.get(name) for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after', 'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')}
             thread = threads.setdefault(first, {**where, 'id': first, 'entries': []})
@@ -1538,8 +1539,10 @@ class Review:
                 thread['entries'].append({'by': 'claude', 'time': note.get('time'), 'text': note['text'],
                                           'change': note.get('change')})
         resolved = {note.get('comment') for note in notes if note.get('resolved')}
-        for thread in threads.values():
+        for first, thread in threads.items():
             thread['entries'].sort(key=lambda entry: str(entry.get('time')))
+            if first not in added and not any(entry['id'] == first for entry in thread['entries'] if entry['by'] == 'user'):
+                thread['underRemovedDraft'] = True
         return [thread for first, thread in threads.items() if first not in resolved]
 
     def answered_here(self):

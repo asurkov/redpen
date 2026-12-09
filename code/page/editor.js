@@ -926,6 +926,12 @@ export function threadBox(thread, writing, on) {
       }
     }
   }
+  // What was asked under a draft deleted since: one conversation still, said to be so.
+  if (!draft && thread?.underRemovedDraft) {
+    box.appendChild(Object.assign(document.createElement('div'), {
+      className: 'caption', textContent: `Discussion with ${on.agent} · under a draft you removed`,
+    }));
+  }
   for (const entry of draft ? thread.asked || [] : [...(thread?.entries || []), ...(thread?.asked || [])]) {
     const row = discussion.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
