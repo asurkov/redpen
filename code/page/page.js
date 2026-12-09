@@ -1590,17 +1590,33 @@ function threadFromPlace(threads, direction) {
 }
 
 // Steps to the next or previous thread, through every file's, round the ends: from the one last stepped
-// to; with none, from the reader's place, to the first thread at or after it, or the last before it.
-function stepThread(direction) {
+// to, or from the thread whose ‹ or › was pressed (from, its id); with none, from the reader's place, to
+// the first thread at or after it, or the last before it.
+function stepThread(direction, from = state.thread) {
   return queued(async () => {
     const threads = orderedThreads();
     if (!threads.length) {
       return toast('No thread is open.');
     }
-    const index = threads.findIndex(thread => thread.id === state.thread);
+    const index = threads.findIndex(thread => thread.id === from);
     const turn = direction === 'next' ? 1 : threads.length - 1;
     await showThread(index < 0 ? threadFromPlace(threads, direction) : threads[(index + turn) % threads.length]);
   });
+}
+
+// An open thread's ‹ and ›, beside its Close: to the previous and the next thread from this one, as the
+// bar's ‹ and › step (stepThread()), its place among them between the two ("2/3"). None while it is the
+// only one.
+function threadStepsOf(thread) {
+  const threads = orderedThreads();
+  const steps = document.createElement('span');
+  steps.className = 'threadSteps';
+  if (threads.length > 1) {
+    button(steps, '‹', () => stepThread('previous', thread.id), 'quiet').title = `Previous ${threadWord(1)} (Shift+t)`;
+    steps.append(span('stepPlace', `${threads.findIndex(other => other.id === thread.id) + 1}/${threads.length}`));
+    button(steps, '›', () => stepThread('next', thread.id), 'quiet').title = `Next ${threadWord(1)} (t)`;
+  }
+  return steps;
 }
 
 // The page's keys: n or j and p or k step through the changes, as Alt+↓ and Alt+↑ do; a carries out
@@ -3589,7 +3605,7 @@ async function main() {
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadLines, shortened, workRoot,
+    state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),

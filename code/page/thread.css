@@ -144,6 +144,20 @@
   color: var(--ink);
 }
 
+/* An open thread's ‹ and › beside its Close, its place between them: close together, as the bar's. */
+.thread .threadSteps {
+  display: flex;
+  align-items: center;
+}
+
+.thread .threadSteps button {
+  padding: 0 4px;
+}
+
+.thread .stepPlace {
+  font-variant-numeric: tabular-nums;
+}
+
 .thread .entry.claude .head b {
   color: var(--accent);
 }

@@ -1224,7 +1224,7 @@ function drawRenderedThreads(isForced = false) {
   // that block: one of another block is another place's, and its icon there shows it.
   const stepped = !renderedView.block && all.find(thread => thread.id === state.thread);
   const threads = stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all;
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt()]);
+  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), state.threads.length]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }
@@ -1258,8 +1258,10 @@ function drawRenderedThreads(isForced = false) {
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
       head.append(span('place', thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on), span('spring', ''));
-      // One Close for them all, on the first: it puts every one of them away.
+      // One Close for them all, on the first: it puts every one of them away. Beside it ‹ and ›, from the
+      // thread stepped to, else this one.
       if (thread === threads.find(other => !other.isFile)) {
+        head.append(shell.threadSteps(stepped || thread));
         button(head, 'Close', () => {
           shutAt = currentAt();
           drawRenderedThreads(true);
