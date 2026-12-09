@@ -39,8 +39,9 @@ export const goesWords = (agent, delivery, inText) =>
 // comment for GitHub, which revises nothing here, Comment; any other is for the agent to revise by, Revise.
 // verb, its button's word; title(of), what the button says it does, and placeholder(of), what its box asks
 // for, of: 'change', 'selection' (the text selected in a rendered doc), 'text' (text no change is in),
-// 'file', 'folder' or 'item' (of the overview); head(place), what a box at its lines says it is on.
-export function commentWords(agent, delivery) {
+// 'file', 'folder' or 'item' (of the overview); head(place), what a box at its lines says it is on. canAsk:
+// a session made the PR's review, so its box asks the agent by default, and drafts for GitHub beside that.
+export function commentWords(agent, delivery, canAsk) {
   const isForGitHub = delivery === 'github';
   const titles = {
     change: ['on this change in the PR', `this change with ${agent}: what to change, or what to ask before you accept`],
@@ -58,7 +59,8 @@ export function commentWords(agent, delivery) {
   };
   return {
     verb: isForGitHub ? 'Comment' : 'Revise',
-    title: of => (isForGitHub ? `Comment ${titles[of][0]}: a draft until you push it` : `Revise ${titles[of][1]}`),
+    title: of => (isForGitHub ? `Comment ${titles[of][0]}: ${canAsk ? `ask ${agent} about it, or draft a comment for GitHub` : 'a draft until you push it'}`
+      : `Revise ${titles[of][1]}`),
     placeholder: of => (isForGitHub ? 'Your comment on the PR, a draft until you push it' : asks[of]),
     head: place => (isForGitHub ? `Comment on ${place} in the PR` : `Revise ${place} with ${agent}`),
   };
@@ -622,7 +624,7 @@ export class DiffView {
     this.actionButtons(bar, spans(change), true);
     // Revise: what to change, or what to ask before accepting, for the agent; with Accept, what a change's
     // review comes to. In a PR's review, whose comments are drafts for GitHub, it is Comment.
-    const words = commentWords(this.agent, this.delivery);
+    const words = commentWords(this.agent, this.delivery, this.canAsk);
     commentButton(bar, words, `${words.title('change')} (r)`, () => this.openBox(this.changeTarget(change)));
     // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
     // githubUrl()); lines taken away, by the line of the text shown they stood at.
@@ -708,7 +710,7 @@ export class DiffView {
     const node = document.createElement('div');
     node.className = 'commentWidget';
     const lines = target.start === target.end ? `line ${target.start}` : `lines ${target.start}–${target.end}`;
-    const words = commentWords(this.agent, this.delivery);
+    const words = commentWords(this.agent, this.delivery, this.canAsk);
     // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text
     // (the page's inTextWhy()): its box says so.
     const inText = this.handlers.inTextWhy?.(target);

@@ -560,7 +560,7 @@ function renderedNotes() {
 // GitHub, Revise is Comment.
 function fillChip(chip) {
   const change = renderedChange();
-  const words = commentWords(state.agent, state.delivery);
+  const words = commentWords(state.agent, state.delivery, state.canAsk);
   // One button leads, filled: what the chip is there for. Accept, on a change to review; with nothing to
   // accept, what is said of the text (isLead), or the way to where the change is accepted.
   const revise = (title, isOff, isLead = false) => {

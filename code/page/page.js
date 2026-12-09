@@ -2883,7 +2883,7 @@ function sinceOf(thread) {
 
 // What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR
 // review's for GitHub, else Revise.
-const pageWords = () => commentWords(state.agent, state.delivery);
+const pageWords = () => commentWords(state.agent, state.delivery, state.canAsk);
 
 // Opens the box under an overview item, to comment on it or reply in its thread.
 function openItemBox(item) {
