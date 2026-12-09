@@ -771,6 +771,33 @@ class CurrentReview(unittest.TestCase):
         self.assertEqual(review.current_review(who, [d]), who)
 
 
+    def test_a_pr_review_a_session_made_is_its_current_one_and_its_page(self):
+        top, who = repo({'a.md': 'a1\n'}), scratch.session()
+        base = git(top, 'rev-parse', 'HEAD').strip()
+        write(top, {'a.md': 'a2\n'})
+        git(top, 'commit', '-qam', 'pr')
+        head = git(top, 'rev-parse', 'HEAD').strip()
+        made = review.KINDS['revisions'].revisions_review(str(top), base, head, 'me/docs#7', who)
+        # The session edited no file: the PR's review is the one to show, to the mod (--current) and to
+        # review.py with no arguments, and its comments reach the session (--wait).
+        self.assertEqual(review.current_review(who, []), made)
+        self.assertEqual([r.session for r in review.waited_reviews(who)], [made])
+        printed = io.StringIO()
+        with mock.patch('sys.argv', ['review.py', '--session', who]), \
+                mock.patch.object(review.shared('server'), 'running', return_value=True), contextlib.redirect_stdout(printed):
+            review.main()
+        self.assertTrue(printed.getvalue().strip().endswith(f'/s/{made}/'), printed.getvalue())
+        # Left long untouched, the mod's row leaves it out; review.py with no arguments still opens it.
+        old = time.time() - review.active_seconds - 60
+        os.utime(review.store / made / 'revisions.json', (old, old))
+        self.assertIsNone(review.current_review(who, []))
+        printed = io.StringIO()
+        with mock.patch('sys.argv', ['review.py', '--session', who]), \
+                mock.patch.object(review.shared('server'), 'running', return_value=True), contextlib.redirect_stdout(printed):
+            review.main()
+        self.assertTrue(printed.getvalue().strip().endswith(f'/s/{made}/'), printed.getvalue())
+
+
 class AcceptAll(unittest.TestCase):
     def test_everything_pending_is_accepted_as_one_entry_and_undone_at_once(self):
         top = repo({'a.py': 'a\n', 'src/b.py': 'b\n'})

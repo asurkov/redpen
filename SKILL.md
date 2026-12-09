@@ -21,7 +21,8 @@ python3 ~/.claude/skills/redpen/code/review.py
 ```
 
 The script starts redpen's server unless it runs, and prints the page's URL for this session,
-`http://127.0.0.1:7878/code/s/<session>/`. Open that URL in the Browser pane (`preview_start` with
+`http://127.0.0.1:7878/code/s/<session>/`; for a session that edited no file, the page of the git review
+or the PR's (or CL's) review it made last. Open that URL in the Browser pane (`preview_start` with
 `url`, or `navigate`) and tell the user it is open. Do not click Accept or Unaccept there
 yourself, nor press `a`: those are the user's. `--session <id>` prints another session's page; the
 server's index, http://127.0.0.1:7878/, lists every review.

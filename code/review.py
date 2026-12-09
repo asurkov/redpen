@@ -2593,18 +2593,7 @@ def current_review(session, paths):
         own = Review(session)
     except Refusal:
         own = None
-    made = []
-    for name in owned(session) if session else []:
-        try:
-            review = Review(name)
-        except Refusal:
-            continue
-        info = review.source.info()
-        updated = str(info.get('updated') or '')
-        marks = [review.record / 'git.json', review.folder / 'journal.json', review.folder / 'sent.jsonl']
-        last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
-        if review.source.kind == 'git' and time.time() - last < active_seconds:
-            made.append((updated, review))
+    made = [(updated, review) for updated, review, last in made_reviews(session) if time.time() - last < active_seconds]
     if not made:
         return own.session if own else None
     updated, review = max(made, key=lambda found: found[0])
@@ -2616,6 +2605,24 @@ def current_review(session, paths):
     else:
         is_made = own is None or updated > str(own.source.info().get('updated') or '')
     return review.session if is_made or own is None else own.session
+
+
+def made_reviews(session):
+    """The git reviews the session made (review.py --git) and its reviews of two revisions (a PR's, a CL's,
+    --git --head), each as (when it was made, the review, when anything was last done in it: made again,
+    commented, drafted)."""
+    made = []
+    for name in owned(session) if session else []:
+        try:
+            review = Review(name)
+        except Refusal:
+            continue
+        if review.source.kind not in ('git', 'revisions'):
+            continue
+        marks = [review.record / f'{review.source.kind}.json', review.folder / 'journal.json', review.folder / 'sent.jsonl']
+        last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)
+        made.append((str(review.source.info().get('updated') or ''), review, last))
+    return made
 
 
 def wait(session):
@@ -4210,6 +4217,12 @@ def main():
             sys.exit(str(e))
         if args.scope is not None or args.docs:
             scoped(session, args.scope or [], args.docs)
+    elif args.session and not (store / args.session / 'files').is_dir():
+        # A session that edited no file, which made a git review or a PR's (or a CL's): the one it made last,
+        # however long ago.
+        made = made_reviews(args.session)
+        if made:
+            session = max(made, key=lambda found: found[0])[1].session
     if session and (store / session / 'files').is_dir():
         print(f'http://127.0.0.1:{port}{server.mounts["code"]}/s/{session}/')
     else:
