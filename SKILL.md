@@ -186,6 +186,15 @@ EOF
 
 Change no file of the PR for such an ask, and send nothing to GitHub.
 
+**Asked about a PR.** Where a session made a PR's review, a new comment there is **Ask Claude** by
+default, a conversation with you that stays on the page, and **Draft for GitHub** beside it makes it a
+draft instead. Such a comment reaches you as a comment does, with "Ask:" before it: answer it with
+`review.py --answer`, change no file of the PR, and send nothing to GitHub. The user turns the
+conversation into a draft with one click: **Draft for GitHub** at its foot takes your last answer (or
+their comment, with none yet), **Draft this** on an answer takes that one; the draft is then yours, for
+them to accept or edit, the conversation under it. So where they ask you for a comment, answer with the
+comment as it should read, two to four sentences.
+
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
 `{"<work tree>": "<message>"}` on stdin, `--commit-message-failed <why>` says none came); the page waits
@@ -264,7 +273,8 @@ link on the page does that on a click. With `--pr`, the page links the PR on Git
 page **PR #N ↗** in its bar and in **⋯**), and each change its lines among the PR's files (**GitHub
 ↗**); the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
-drafts for GitHub, which reach no session: **Push N to GitHub** sends them as the user's pending review,
+asks of the session that made the review (**Ask Claude**, above) or drafts for GitHub, which reach no
+session: **Push N to GitHub** sends them as the user's pending review,
 never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the server's environment the
 page offers **Copy N drafts** instead: the drafts as Markdown, in the docs' order, each with a link to
 its lines in the PR, to post there by hand. **N comments** in the bar opens their list, and **‹** **›**

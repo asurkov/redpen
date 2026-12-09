@@ -2154,6 +2154,52 @@ class Revisions(unittest.TestCase):
         self.assertEqual((set(left), [entry['text'] for entry in left[ask['id']]['entries']], left[ask['id']].get('goesTo')),
                          ({mine['id'], ask['id']}, ['Say why.', 'The others are lower case.'], None))
 
+    def test_a_comment_asked_of_the_agent_on_a_pr_is_a_conversation_that_turns_into_a_draft(self):
+        who = scratch.session()
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#7', who))
+        place = {'key': listed(rv)['a.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1'}
+        ask = rv.comment({**place, 'text': 'Is upper case the spec style?', 'ask': True})
+        # No draft for GitHub: it waits for the session that made the review, a thread of its own.
+        listing = rv.listing()
+        [thread] = listing['threads']
+        self.assertEqual((listing['canAsk'], listing['toPush'], [c['id'] for c in listing['comments']], thread['id'], thread.get('goesTo')),
+                         (True, 0, [ask['id']], ask['id'], None))
+        # The agent is told it as a question about the PR, to answer and not to change.
+        told = review.described(rv.comments(), rv)
+        self.assertIn(f"(comment {ask['id']}):", told)
+        self.assertIn('Ask: Is upper case the spec style?', told)
+        self.assertIn('change no file of the PR', told)
+        self.assertNotIn('Make the changes asked for', told)
+        rv.post(review.shared('channel'))
+        self.assertTrue(rv.answer(ask['id'], 'It is not: headings are lower case.'))
+        reply = rv.comment({**place, 'text': 'Then draft it.', 'thread': ask['id']})
+        rv.post(review.shared('channel'))
+        self.assertTrue(rv.answer(reply['id'], 'Headings are lower case in the spec: "a1".'))
+        first = next(entry['time'] for entry in rv.listing()['threads'][0]['entries'] if entry['by'] == 'claude')
+        # Turned into a draft: by default the last answer, the agent's draft, the conversation under it.
+        draft = rv.draft_thread(ask['id'])
+        self.assertEqual((draft['id'], draft['text'], draft['draftedBy'], draft['start'], draft['quote']),
+                         (ask['id'], 'Headings are lower case in the spec: "a1".', 'Claude', 1, 'A1'))
+        listing = rv.listing()
+        [thread] = listing['threads']
+        self.assertEqual((thread['goesTo'], listing['toPush'], [e['text'] for e in thread['entries']], len(thread['asked'])),
+                         ('GitHub', 1, ['Headings are lower case in the spec: "a1".'], 4))
+        self.assertIn('Headings are lower case in the spec', rv.source.drafts_text()['text'])
+        with self.assertRaises(review.Refusal) as refused:
+            rv.draft_thread(ask['id'])
+        self.assertEqual(refused.exception.status, 409)
+        # Deleted, the conversation is its own again; an answer named turns into the draft, and with no
+        # answer, the comment itself, the user's own.
+        rv.uncomment(ask['id'])
+        self.assertEqual(rv.draft_thread(ask['id'], first)['text'], 'It is not: headings are lower case.')
+        other = rv.comment({**place, 'text': 'Lower case, please.', 'ask': True})
+        self.assertNotIn('draftedBy', rv.draft_thread(other['id']))
+        # A review no session made has no one to ask.
+        unowned = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#8', ''))
+        with self.assertRaises(review.Refusal) as refused:
+            unowned.comment({**place, 'key': listed(unowned)['a.md']['key'], 'text': 'Why?', 'ask': True})
+        self.assertEqual((refused.exception.status, unowned.listing()['canAsk']), (409, False))
+
     def test_submit_pushes_the_drafts_and_the_text_then_submits_the_review_as_the_event_chosen(self):
         github, source = review.shared('github'), review.KINDS['revisions'].Source
         self.drafted('a.md', 'Lower case.')

@@ -511,6 +511,8 @@ async function refresh() {
   // When what is asked of the agent under a draft for GitHub reaches it.
   state.askDelivery = listing.askDelivery;
   diffView.askDelivery = listing.askDelivery;
+  state.canAsk = listing.canAsk;
+  diffView.canAsk = listing.canAsk;
   // The doc page's ⋯ says what it holds: a PR review's whole doc takes a comment for GitHub.
   byId('moreButton').title = `More: the source, the whole doc's ${commentWords(listing.agent, listing.delivery).verb} and actions, the overview, History`;
   state.agent = listing.agent || 'Claude';
@@ -2022,7 +2024,7 @@ function drawList() {
         placeholder: pageWords().placeholder('folder'),
         // A PR's goes into the review's text, a folder having no line.
         inText: state.delivery === 'github' ? 'place' : null,
-        send: text => commentFolder(folder.path, text, thread?.id),
+        send: (text, asked) => commentFolder(folder.path, text, thread?.id, asked),
         cancel: () => {
           state.folderReply = null;
           drawList();
@@ -2800,7 +2802,7 @@ function itemThread(item, index) {
     placeholder: pageWords().placeholder('item'),
     // A PR's goes into the review's text, an item having no line.
     inText: state.delivery === 'github' ? 'place' : null,
-    send: text => commentItem(index, item, text, thread?.id),
+    send: (text, asked) => commentItem(index, item, text, thread?.id, asked),
     cancel: () => {
       state.itemReply = null;
       renderOverview();
@@ -2824,6 +2826,7 @@ function pageThread(thread, writing, on) {
     uncomment,
     editComment,
     acceptDraft,
+    draftThread,
     redraw: drawThreads,
     resolve,
     settle,
@@ -2831,6 +2834,7 @@ function pageThread(thread, writing, on) {
     openable: state.files.map(file => file.key),
     since: sinceOf(thread),
     askDelivery: state.askDelivery,
+    canAsk: state.canAsk,
     copy: copyDraft,
     ...on,
   });
@@ -2888,8 +2892,8 @@ function openItemBox(item) {
 }
 
 // Sends a comment on an overview item, or a reply in its thread, the way a line's comment goes.
-function commentItem(index, item, text, thread) {
-  return posted('/comment', { item: index, title: item.title, text, thread }, { taken: () => (state.itemReply = null), drawn: drawOverview });
+function commentItem(index, item, text, thread, asked) {
+  return posted('/comment', { item: index, title: item.title, text, thread, ...asked }, { taken: () => (state.itemReply = null), drawn: drawOverview });
 }
 
 // A button's icon and its word: the word alone, or, where the room is short, the icon alone, the word
@@ -3140,8 +3144,8 @@ function openFolderBox(path) {
 }
 
 // Sends a comment on a folder, or a reply in its thread, the way a line's comment goes.
-function commentFolder(path, text, thread) {
-  return posted('/comment', { folder: path, text, thread }, { taken: () => (state.folderReply = null), drawn: drawList });
+function commentFolder(path, text, thread, asked) {
+  return posted('/comment', { folder: path, text, thread, ...asked }, { taken: () => (state.folderReply = null), drawn: drawList });
 }
 
 // Opens a block of the overview, by its place among all of them: its file at its lines.
@@ -3408,6 +3412,12 @@ function acceptDraft(id) {
   return posted('/accept-draft', { id });
 }
 
+// Turns a conversation with the agent on a PR's page into a draft for GitHub (threadBox()'s Draft for GitHub
+// and Draft this): answer, the time of the agent's answer it takes, else its last, else the comment.
+function draftThread(id, answer) {
+  return posted('/draft-thread', { id, ...(answer ? { answer } : {}) });
+}
+
 // Draws the threads anew wherever they show, after what the page alone knows of one changed: a draft
 // opened to reword, or closed.
 function drawThreads() {
@@ -3559,7 +3569,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

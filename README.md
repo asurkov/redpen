@@ -618,8 +618,15 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   resolved threads are not known). With a token, **Resolve** resolves a thread on GitHub, and the toast's
   **Reopen** reopens it.
 - With `--pr`, Revise is **Comment**, on a change, a selection and the whole file, in the source as in
-  the rendered doc, and on a folder and an item of the overview: it drafts a comment for GitHub, which
-  reaches no session
+  the rendered doc, and on a folder and an item of the overview. Where a session made the review (the
+  listing's `canAsk`), its box sends it with **Ask Claude**, first and Enter's: no draft, but a
+  conversation with the agent, which reaches the session as a git review's comment does (`ask` in the
+  POST, "Ask:" in what `--wait` prints) and is answered under it, and stays on the page; its foot's
+  **Draft for GitHub** turns it into a draft (`Source.draft_thread()`, the page's POST `/draft-thread`),
+  on its place and under its id, so the conversation stands under the draft as its discussion: its text
+  the agent's last answer, the agent's draft to Accept or Edit, or, with no answer yet, the comment, the
+  user's; **Draft this** on an answer takes that one. **Draft for GitHub** in the box, and every comment
+  of a review no session made, drafts a comment for GitHub, which reaches no session
   (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
   lines as they read, to edit: in the source, and in the rendered doc's box, where they are the
   source's lines of the text selected or of the change. A draft stands in its thread as a block of its

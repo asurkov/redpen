@@ -1272,7 +1272,7 @@ function drawRenderedThreads(isForced = false) {
     boxes.push(threadBox(null, writing, {
       // On a change, it may come before accepting it; on text shown unchanged, there is nothing to accept.
       placeholder: commentWords(state.agent, state.delivery).placeholder(writing.target.isFile ? 'file' : renderedChange() ? 'change' : 'text'),
-      send: text => commentRendered({ ...writing.target, text }),
+      send: (text, asked) => commentRendered({ ...writing.target, text, ...asked }),
       cancel,
       // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text:
       // the box says so.

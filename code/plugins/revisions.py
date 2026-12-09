@@ -8,7 +8,8 @@ with no files checked out.
 Accept marks a change reviewed, the review's baseline as ever. There is nothing to reject into nor to
 commit: neither is offered. A PR's review: its threads on GitHub show read only, each resolved or reopened
 there on a click (with GITHUB_TOKEN); a comment made on it is a draft for GitHub, review/github-drafts.json,
-which reaches no session: Push sends the drafts as your pending review, which you submit on GitHub. The
+which reaches no session, or, asked of the agent (Ask Claude), a conversation with the session that made the
+review, which one action turns into such a draft (draft_thread()): Push sends the drafts as your pending review, which you submit on GitHub. The
 review's text, which GitHub shows over those comments, is kept with the drafts: Claude writes it when the
 page asks, you edit it there (review_text()), and a push sends it with them; Submit, in the page's drawer,
 pushes and then submits the review on GitHub as a comment, an approval or a request for changes (submit()). Run again with another head (the PR got commits), the head's texts are read
@@ -304,16 +305,23 @@ class Source:
 
     def keep_comment(self, comment, body):
         """A PR review keeps a comment as a draft for GitHub, which reaches no one until Push sends it: True.
-        A reply under a draft is no draft: it asks the agent about the draft, and goes to the session the
-        review's asks reach, as another review's comment does (False). GitHub's threads are answered on
-        GitHub. Another review of two revisions keeps none: False."""
+        One asked of the agent (ask) is no draft: it goes to the session the review's asks reach, as another
+        review's comment does, and is a conversation with the agent, which draft_thread() turns into a
+        draft (False). So is a reply under a draft, which asks the agent about it, and one in such a
+        conversation. GitHub's threads are answered on GitHub. Another review of two revisions keeps none:
+        False."""
         if not self.of.get('pr'):
             return False
         if body.get('thread'):
-            if not any(c.get('id') == body['thread'] for c, _ in self.drafted()):
+            if not any(c.get('id') == body['thread'] for c, _ in self.drafted()) \
+                    and not any(thread['id'] == body['thread'] for thread in self.review.threads()):
                 raise redpen.Refusal(409, "A PR's thread is answered on GitHub: Open on GitHub.")
             if not self.reached_session():
                 raise redpen.Refusal(409, 'No session made this review: there is no one to ask about the draft.')
+            return False
+        if body.get('ask') is True:
+            if not self.reached_session():
+                raise redpen.Refusal(409, 'No session made this review: there is no one to ask. Draft it for GitHub.')
             return False
         drafts = self.drafts()
         drafts['comments'].append(comment)
@@ -365,6 +373,34 @@ class Source:
         del found['draftedBy']
         found['accepted'] = redpen.now()
         self.keep_drafts(drafts)
+
+    def draft_thread(self, thread_id, answer=None):
+        """Turns a conversation with the agent on the PR's page (one the user opened with ask) into a draft
+        for GitHub, on the same place and under the same id, so what was said in it stays under the draft
+        as its discussion: its text the agent's answer of that time (answer), else its last answer, the
+        agent's draft then, to accept or reword; with no answer yet, the user's comment that opened it,
+        theirs. Returns the draft."""
+        if not self.of.get('pr'):
+            raise redpen.Refusal(400, 'Only a PR review keeps drafts for GitHub.')
+        drafts = self.drafts()
+        if any(c.get('id') == thread_id for c in drafts['comments']):
+            raise redpen.Refusal(409, 'It is a draft for GitHub already.')
+        thread = next((t for t in self.review.threads() if t['id'] == thread_id), None)
+        if not thread:
+            raise redpen.Refusal(404, 'No such thread.')
+        answers = [entry for entry in thread['entries'] if entry['by'] == 'claude']
+        said = next((entry for entry in answers if entry.get('time') == answer), None) if answer is not None \
+            else (answers[-1] if answers else None)
+        if answer is not None and not said:
+            raise redpen.Refusal(404, 'The thread has no such answer.')
+        where = {name: thread[name] for name in ('key', 'path', 'side', 'start', 'end', 'quote', 'nth', 'before', 'after',
+                                                 'anchor', 'anchorSide', 'isFile', 'item', 'folder', 'shown')
+                 if thread.get(name) is not None}
+        draft = {**where, 'id': thread_id, 'time': redpen.now(), 'text': (said or thread['entries'][0])['text'].strip()[:4000],
+                 **({'draftedBy': self.review.agent()} if said else {})}
+        drafts['comments'].append(draft)
+        self.keep_drafts(drafts)
+        return draft
 
     # The text of the user's review of a PR, which GitHub shows over the review's line comments: Claude
     # writes it when the page asks (review.py --outline, {"body"}), the user edits it there. Kept with the

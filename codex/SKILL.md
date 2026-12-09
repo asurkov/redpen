@@ -144,7 +144,11 @@ GitHub, so changes that landed on main since do not show as reverted. Accept mar
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
 what was accepted stays. With `--pr`, the PR's comments on GitHub show as threads of their own, read
 only, each with **Open on GitHub ↗**. Its comments reach the session that ran the command last, as a
-git review's.
+git review's. With `--pr`, a new comment is **Ask Claude** by default, a conversation that stays on the
+page, or **Draft for GitHub**: the ask reaches you with "Ask:" before it; answer it with `review.py
+--answer`, change no file of the PR, and send nothing to GitHub. The user turns the conversation into a
+draft with one click, its text your last answer (or the answer they pick), so where they ask for a
+comment, answer with the comment as it should read, two to four sentences.
 
 ## In Cursor
 

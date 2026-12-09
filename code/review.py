@@ -894,6 +894,9 @@ class Review:
                 # When what is asked of the agent now reaches it, where the review's comments go elsewhere (a
                 # PR's, to GitHub): a reply under a draft there.
                 'askDelivery': channel.delivery(self.sent, self.reached_session()),
+                # Whether a session made the review, which can be asked: a PR review's comment may then be a
+                # conversation with it, Ask Claude, beside a draft for GitHub.
+                'canAsk': bool(self.reached_session()),
                 # Whether a git review's files are still being found.
                 'isScanning': is_scanning,
                 # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
@@ -1474,6 +1477,14 @@ class Review:
         if not accept:
             raise Refusal(404, 'The page has no such draft.')
         accept(comment_id)
+
+    def draft_thread(self, thread_id, answer=None):
+        """Turns a conversation with the agent into a draft for GitHub, where the review's kind keeps such (a
+        PR review's, the source's draft_thread())."""
+        turn = getattr(self.source, 'draft_thread', None)
+        if not turn:
+            raise Refusal(400, 'Only a PR review keeps drafts for GitHub.')
+        return turn(thread_id, answer)
 
     def send_now(self):
         """Sends the waiting comments to the command Claude keeps waiting for them (review.py --wait);
@@ -2342,13 +2353,20 @@ def described(comments, review):
                 *([''] * bool(told)), *told]
     if not comments:
         return '\n'.join(told)
-    # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread.
-    out = [f'The user, reviewing {changes} on the redpen review page, revises them here: each note quotes '
+    # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread. A
+    # PR review's, Ask Claude: a conversation about the PR, which changes none of it.
+    is_pr = review.source.delivery() == 'github'
+    out = [f'The user, reviewing {changes} on the redpen review page, asks you about it here: each note quotes '
+           'the lines it is on as they saw them. Answer what is asked; change no file of the PR, and send nothing '
+           'to GitHub. They may turn the conversation into a draft of a comment for GitHub, its text your answer, so '
+           f"where they ask for a comment, answer with it as it should read; `python3 {here / 'review.py'} --draft "
+           f"{review.session}` drafts one apart from it."] if is_pr else \
+          [f'The user, reviewing {changes} on the redpen review page, revises them here: each note quotes '
            'the lines it is on as they saw them, and says what to change there, or asks what they want to '
            'know before they accept it. Make the changes asked for; answer what is asked.']
     for comment in comments:
         reply = f", a reply in the thread of comment {comment['thread']}" if comment.get('thread') else ''
-        said = 'Reply' if comment.get('thread') else 'Revise'
+        said = 'Reply' if comment.get('thread') else 'Ask' if is_pr else 'Revise'
         if comment.get('item') is not None:
             # On an item of the overview: it quotes the item, its text and its blocks.
             out += ['', f"The overview's item \"{comment['item']}\" (comment {comment.get('id')}{reply}):"]
@@ -2375,7 +2393,9 @@ def described(comments, review):
         if comment.get('quote'):
             out.append(fenced(comment['quote']))
         out.append(f"{said}: {comment['text']}")
-    out += ['', 'Besides what you say or do about each, put a short answer under it on the page '
+    out += ['', 'Answer each under it on the page (its Markdown is drawn: fenced code, lists, `code`, **bold**): '
+            f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin."] if is_pr else \
+           ['', 'Besides what you say or do about each, put a short answer under it on the page '
             '(its Markdown is drawn: fenced code, lists, `code`, **bold**): '
             f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin; after a change made "
             'in answer, add `--change <file>:<line>`, and the answer links to it.']
@@ -3963,7 +3983,7 @@ def page_commit(h, session, body):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4015,6 +4035,8 @@ def post(h, path, body):
     if found.group(2) == 'accept-draft':
         review.accept_draft(body.get('id'))
         return send_json(h, {})
+    if found.group(2) == 'draft-thread':
+        return send_json(h, review.draft_thread(body.get('id'), body.get('answer')))
     review.uncomment(body.get('id'))
     send_json(h, {})
 
