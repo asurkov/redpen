@@ -666,7 +666,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   hunk of the diff has, GitHub opens the file's diff), and on a draft its own **Copy** and **✕**; under
   them its kind, by the colour of its bar and its word (Your draft, Claude's draft, Discussion, GitHub),
   where it stands (not pushed, pending on GitHub, the author on GitHub) and its last word's first line.
-  The drawer's head counts each kind in its colour. A row goes to its comment wherever it is clicked; an
+  The drawer's head counts each kind in its colour. The comment's thread on the page takes the same
+  colour (`threadKind()`): on its edge, on a draft's title (Your draft, Claude's draft), and on the words
+  Discussion with Claude over what stays here, under a draft or on its own. A row goes to its comment wherever it is clicked; an
   overview item's comment, which has no lines, opens under its row there, as under the item in Review.
   **Copy N drafts**, under the Review drawer's text, copies the drafts your pending review has not as they read, to
   post by hand: Markdown in the order they are stepped through, each its place linked to its lines,

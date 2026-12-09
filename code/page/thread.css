@@ -64,6 +64,54 @@
   border-left-color: var(--dim);
 }
 
+/* A PR review's comment, its kind by its colour (threadKind() in editor.js), as in the Comments drawer
+   (page.css): your draft for GitHub, the agent's draft not accepted yet, a discussion with the agent, which
+   stays here, and a thread on GitHub. On the thread's edge, on a draft's title, and on a discussion's rule
+   and the words that name it. */
+:root {
+  --mine: var(--changed);
+  --drafted: var(--accent);
+  --talk: var(--amber);
+  --github: var(--added);
+}
+
+.thread[data-kind] {
+  border-left-color: var(--hue);
+}
+
+.thread[data-kind='mine'] {
+  --hue: var(--mine);
+}
+
+.thread[data-kind='drafted'] {
+  --hue: var(--drafted);
+}
+
+.thread[data-kind='talk'] {
+  --hue: var(--talk);
+}
+
+.thread[data-kind='github'] {
+  --hue: var(--github);
+}
+
+.thread[data-kind].current {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue) 55%, transparent);
+}
+
+.thread[data-kind] .draftCard .head b {
+  color: var(--hue);
+}
+
+.thread[data-kind] .discussion {
+  border-left-color: color-mix(in srgb, var(--talk) 45%, transparent);
+}
+
+.thread .caption .talkWord {
+  color: var(--talk);
+  font-weight: 600;
+}
+
 /* The thread stepped to. */
 .thread.current {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent);

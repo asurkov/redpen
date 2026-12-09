@@ -1384,15 +1384,8 @@ button.commitFile.out:hover:not(:disabled) {
   color: var(--link);
 }
 
-/* A PR's comments (renderComments()): each kind its colour, on a bar at the row's left, on its word, and on
-   its count in the drawer's head. */
-#comments {
-  --mine: var(--changed);
-  --drafted: var(--accent);
-  --talk: var(--amber);
-  --github: var(--added);
-}
-
+/* A PR's comments (renderComments()): each kind its colour (thread.css), on a bar at the row's left, on its
+   word, and on its count in the drawer's head. */
 #commentKinds {
   display: flex;
   gap: 4px;

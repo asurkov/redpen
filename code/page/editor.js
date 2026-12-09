@@ -877,6 +877,10 @@ export function threadBox(thread, writing, on) {
   const box = document.createElement('div');
   box.className = on.head ? 'commentBox'
     : `thread${lastSaid(thread)?.by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
+  // A PR review's comment says its kind by its colour (thread.css).
+  if (thread && on.delivery === 'github') {
+    box.dataset.kind = threadKind(thread);
+  }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
     head.className = 'head';
@@ -908,7 +912,7 @@ export function threadBox(thread, writing, on) {
     if (thread.asked?.length || writing) {
       discussion = box.appendChild(document.createElement('div'));
       discussion.className = 'discussion';
-      const caption = `Discussion with ${on.agent} · stays here, not sent to ${thread.goesTo}`;
+      const caption = `stays here, not sent to ${thread.goesTo}`;
       // The agent's draft accepted, as it reads or reworded (draft.accepted, when), what was said of it till then is folded under it,
       // a line that opens it; a reply being written, or a word said since, shows it open again.
       if (draft.accepted && !draft.draftedBy && !writing && thread.asked.every(entry => !(entry.time > draft.accepted))) {
@@ -916,21 +920,18 @@ export function threadBox(thread, writing, on) {
         fold.open = shownDiscussions.has(thread.id);
         fold.addEventListener('toggle', () => shownDiscussions[fold.open ? 'add' : 'delete'](thread.id));
         const count = thread.asked.length;
-        fold.appendChild(Object.assign(document.createElement('summary'), {
-          className: 'caption', textContent: caption.replace(' · ', ` · ${count} message${count === 1 ? '' : 's'} · `),
-        }));
+        fold.appendChild(discussionCaption('summary', on.agent, `${count} message${count === 1 ? '' : 's'} · ${caption}`));
         discussion = fold.appendChild(document.createElement('div'));
         discussion.className = 'folded';
       } else {
-        discussion.appendChild(Object.assign(document.createElement('div'), { className: 'caption', textContent: caption }));
+        discussion.appendChild(discussionCaption('div', on.agent, caption));
       }
     }
   }
-  // What was asked under a draft deleted since: one conversation still, said to be so.
-  if (!draft && thread?.underRemovedDraft) {
-    box.appendChild(Object.assign(document.createElement('div'), {
-      className: 'caption', textContent: `Discussion with ${on.agent} · under a draft you removed`,
-    }));
+  // A conversation with the agent on a PR's page, said to be one, as the discussion under a draft is: one
+  // asked under a draft deleted since, said to be so.
+  if (isConversation) {
+    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : 'stays here, not sent to GitHub'));
   }
   for (const entry of draft ? thread.asked || [] : [...(thread?.entries || []), ...(thread?.asked || [])]) {
     const row = discussion.appendChild(document.createElement('div'));
@@ -1044,6 +1045,20 @@ export function threadBox(thread, writing, on) {
     discussion.appendChild(foot);
   }
   return box;
+}
+
+// What a PR review's comment is, at a glance, by its colour (thread.css), here and in the Comments drawer:
+// your draft for GitHub, the agent's draft made for you (review.py --draft), a discussion with the agent
+// that goes nowhere else, or a thread on GitHub.
+export const threadKind = thread => (thread.origin ? 'github' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine');
+
+// A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
+// it; tag, div or a fold's summary.
+function discussionCaption(tag, agent, rest) {
+  const caption = document.createElement(tag);
+  caption.className = 'caption';
+  caption.append(Object.assign(document.createElement('span'), { className: 'talkWord', textContent: `Discussion with ${agent}` }), ` · ${rest}`);
+  return caption;
 }
 
 // The drafts for elsewhere whose folded discussion the user opened, by their threads' ids: open through the

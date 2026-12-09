@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, threadBox, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { headingLine, placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
@@ -3309,12 +3309,9 @@ function threadState(thread) {
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
-// What a PR review's comment is, at a glance, by its colour and its word in the Comments drawer: your draft
-// for GitHub, the agent's draft made for you (review.py --draft), a discussion with the agent that goes
-// nowhere else, or a thread on GitHub.
-function commentKind(thread) {
-  return thread.origin ? 'github' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine';
-}
+// What a PR review's comment is, at a glance, by its colour and its word in the Comments drawer, as in its
+// thread (threadKind() in editor.js).
+const commentKind = threadKind;
 const commentKindWords = {
   mine: () => ['Your draft', 'Your drafts'],
   drafted: () => [`${state.agent}'s draft`, `${state.agent}'s drafts`],
