@@ -68,12 +68,17 @@ const comparedLines = 20000;
 const toldRebase = `redpenRebase:${session}`;
 const steps = { n: 'next', j: 'next', 'Alt+ArrowDown': 'next', p: 'previous', k: 'previous', 'Alt+ArrowUp': 'previous' };
 
+// Whether the threads resolved on a PR's or a CL's forge show, for every review.
+const keptResolvedShown = 'redpen.resolvedShown';
 const state = {
   view: 'pending',
   files: [],
   comments: [],
   // The comments with what followed them, Claude's answers too: what the editor and the strip show.
   threads: [],
+  // All the review's threads, those resolved on the forge too; threads is those the page shows (shownThreads()).
+  allThreads: [],
+  showResolved: localStorage.getItem(keptResolvedShown) === 'yes',
   // When a comment made now reaches Claude: 'now', 'turn' or 'message' (goesWords()).
   delivery: 'message',
   // The one the review's comments go to and its answers come from, by name: Claude or Codex.
@@ -505,7 +510,8 @@ async function refresh() {
     state.committedId = entry?.id ?? null;
   }
   state.comments = listing.comments;
-  state.threads = listing.threads;
+  state.allThreads = listing.threads;
+  state.threads = shownThreads();
   state.goneFolders = new Set((listing.goneFolders || []).map(path => `${path}/`));
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
@@ -3419,7 +3425,26 @@ function renderComments() {
 
 // Draws the Comments drawer anew once its comments changed (one made, deleted or pushed, GitHub's read
 // again), where it is open; and the Review drawer's To GitHub, what goes with the text, once that changed.
+// The threads the page shows, of all the review has (state.allThreads): one resolved on its forge, GitHub
+// or Gerrit, only while the Comments drawer's Resolved shows them (state.showResolved, kept), or while a
+// draft of yours answers it. The count, ‹ › and the drawer's list go by these alone.
+function shownThreads() {
+  const answered = new Set(state.allThreads.map(thread => thread.replyTo).filter(Boolean));
+  return state.allThreads.filter(thread => !thread.isResolved || state.showResolved || answered.has(thread.id));
+}
+
+// The Comments drawer's Resolved: how many threads are resolved on the forge, which it shows or hides.
+function drawResolvedButton() {
+  const count = state.allThreads.filter(thread => thread.isResolved).length;
+  const toggle = byId('resolvedButton');
+  toggle.hidden = !count;
+  toggle.textContent = `Resolved · ${count}`;
+  toggle.setAttribute('aria-pressed', String(state.showResolved));
+  toggle.title = state.showResolved ? `Hide the ${count} threads resolved on ${forge().name}` : `Show the ${count} threads resolved on ${forge().name}`;
+}
+
 function drawComments() {
+  drawResolvedButton();
   if (!byId('comments').hidden && JSON.stringify([orderedThreads(), state.agent]) !== commentsDrawn) {
     renderComments();
   }
@@ -3767,6 +3792,11 @@ async function main() {
   });
   // The count of threads is a way to their list; ‹ and › beside it step through them, as Shift+t and t do.
   byId('threadsButton').addEventListener('click', toggleThreadsList);
+  byId('resolvedButton').addEventListener('click', () => {
+    state.showResolved = !state.showResolved;
+    localStorage.setItem(keptResolvedShown, state.showResolved ? 'yes' : '');
+    queued(() => refresh().catch(() => {}));
+  });
   byId('previousThread').addEventListener('click', () => stepThread('previous'));
   byId('nextThread').addEventListener('click', () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {

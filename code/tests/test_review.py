@@ -1679,7 +1679,8 @@ class Revisions(unittest.TestCase):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
                                                           'threads': [{'id': 'T15', 'root': 15, 'resolved': True, 'by': 'ana'}]})})
         threads = {thread['id']: thread for thread in self.rv.listing()['threads']}
-        self.assertEqual(set(threads), {'gh-11', 'gh-13'})
+        # The resolved one too, said so, which the page hides till asked; not the pending review's.
+        self.assertEqual({id: thread['isResolved'] for id, thread in threads.items()}, {'gh-11': False, 'gh-13': False, 'gh-15': True})
         on_a, on_gone = threads['gh-11'], threads['gh-13']
         self.assertEqual((on_a['side'], on_a['start'], on_a['end'], on_a['quote'], on_a['origin']), ('disk', 1, 1, 'A1', 'GitHub'))
         self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in on_a['entries']],
@@ -2301,11 +2302,13 @@ class Revisions(unittest.TestCase):
         with patches[0], patches[1]:
             self.assertEqual(self.rv.source.settle('gh-11', True, threading.Lock()), {'resolved': True, 'by': 'me'})
         self.assertEqual(self.calls[0][2]['variables'], {'t': 'T11'})
-        self.assertNotIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+        resolved = lambda: {thread['id']: thread.get('isResolved') for thread in self.rv.listing()['threads']}['gh-11']
+        # Resolved, it is still listed, said so: the page hides it till its Resolved shows them.
+        self.assertIs(resolved(), True)
         patches = self.stand_in(settled('unresolveReviewThread', False))
         with patches[0], patches[1]:
             self.rv.source.settle('gh-11', False, threading.Lock())
-        self.assertIn('gh-11', {thread['id'] for thread in self.rv.listing()['threads']})
+        self.assertIs(resolved(), False)
         # One GitHub has not named (no token when it was read) is not resolved from here.
         with self.assertRaises(review.Refusal):
             self.rv.source.settle('gh-13', True, threading.Lock())

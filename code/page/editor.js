@@ -1272,7 +1272,9 @@ export function elsewhereFoot(foot, thread, settle) {
     foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
   }
   if (thread.canSettle) {
-    button(foot, 'Resolve', () => settle(thread.id, true), 'quiet').title = `Resolve the conversation on ${thread.origin}`;
+    const isResolved = Boolean(thread.isResolved);
+    button(foot, isResolved ? 'Reopen' : 'Resolve', () => settle(thread.id, !isResolved), 'quiet').title
+      = `${isResolved ? 'Reopen' : 'Resolve'} the conversation on ${thread.origin}`;
   }
 }
 

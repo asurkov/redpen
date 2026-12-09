@@ -1071,8 +1071,9 @@ class GitHub:
         head (a comment on GitHub's right side) or the base (its left) it is on, found again by the lines it
         quotes where the text moved; its comments, the oldest first, each its author's; whether it can be
         resolved from here (canSettle: GitHub named it, which it does with a token). Not the pending
-        review's (GitHub shows them to its author alone, and they are the drafts here), nor a resolved
-        thread. From the record's review/github.json, which on_page_load() brings up to date."""
+        review's (GitHub shows them to its author alone, and they are the drafts here). A resolved one is
+        said to be (isResolved), which the page hides till asked. From the record's review/github.json,
+        which on_page_load() brings up to date."""
         cache = self.source.forge_cache()
         data = cache.get('data') or {}
         pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
@@ -1084,10 +1085,10 @@ class GitHub:
         out = []
         for root_id, said in roots.items():
             root = next((c for c in said if c.get('id') == root_id), said[0])
-            if (named.get(root_id) or {}).get('resolved') or not root.get('path'):
+            if not root.get('path'):
                 continue
             out.append({**self.commented_lines(root), 'id': f'gh-{root_id}', 'origin': self.name, 'url': root.get('html_url'),
-                        'canSettle': root_id in named,
+                        'canSettle': root_id in named, 'isResolved': bool((named.get(root_id) or {}).get('resolved')),
                         'entries': [{'id': f"gh-{c.get('id')}", 'by': self.key, 'author': (c.get('user') or {}).get('login') or '?',
                                      'time': c.get('created_at'), 'text': c.get('body') or '', 'url': c.get('html_url')} for c in said]})
         return out

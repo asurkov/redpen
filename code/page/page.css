@@ -1425,6 +1425,12 @@ button.commitFile.out:hover:not(:disabled) {
   --hue: var(--theirs);
 }
 
+/* The drawer's Resolved, shown: pressed. */
+#resolvedButton[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--hover);
+}
+
 /* A thread resolved on its forge, among the comments: quieter. */
 #comments .settled {
   opacity: 0.6;

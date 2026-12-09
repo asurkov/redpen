@@ -753,8 +753,12 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   lines as they were. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
   patch set as a whole (`/PATCHSET_LEVEL`), or on a file the review has not (one an older patch set
   changed), is on `COMMIT_MSG`, whole, its note saying what it is on.
-- A resolved thread is one line, "Resolved on Gerrit · who · N said · its first words", which opens it
-  (`settledFold` in `threadBox()`); stepped to, it is open. The Comments drawer lists it dimmed.
+- A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
+  `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
+  shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,
+  it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
+  in `threadBox()`); stepped to, it is open; the drawer lists it dimmed. A PR's, with a token, has
+  **Reopen** where an open one has **Resolve**.
 - A thread takes a reply from here: **Reply** at its foot opens the box, **Draft reply** keeps what is
   written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown under
   the thread ("Your draft of a reply to … for Gerrit"); **Ask Claude** asks the session about the thread

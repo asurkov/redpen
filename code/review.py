@@ -2791,7 +2791,7 @@ def forge_threads(name):
           + (': a reply is drafted with --draft, {"comments": [{"thread": "<id>", "text": "<the reply>"}]}.' if forge.takes_replies else '.'))
     for thread in threads:
         lines = '' if thread.get('isFile') else f":{thread['start']}" + (f"-{thread['end']}" if thread['end'] != thread['start'] else '')
-        said = [thread.get('note') or 'unresolved', 'outdated' if thread.get('isOutdated') else '',
+        said = [thread.get('note') or ('resolved' if thread.get('isResolved') else 'unresolved'), 'outdated' if thread.get('isOutdated') else '',
                 f"{os.path.relpath(thread['path'], top) if top else thread['path']}{lines}{' (base)' if thread.get('side') == 'orig' else ''}",
                 thread.get('url') or '']
         print(f"\nThread {thread['id']} · " + ' · '.join(part for part in said if part))
