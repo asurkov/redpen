@@ -97,8 +97,9 @@ item of the overview names the item and quotes it, its text and its blocks; one 
 the folder and lists its changed files. Answer them the same way.
 
 **Answering on the page.** Besides what you say in the chat or change in the files, put a short answer
-under each comment, so the user reads it where they asked; the page draws its Markdown (fenced code,
-lists, `code`, **bold**, web links):
+under each comment, so the user reads it where they asked: two or three sentences, the answer and at most
+the one reason it holds, and no list unless its parts are truly separate. The page draws its Markdown
+(fenced code, lists, `code`, **bold**, web links):
 
 ```bash
 python3 ~/.claude/skills/redpen/code/review.py --answer <comment id> <<'EOF'
@@ -162,10 +163,11 @@ python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'
 EOF
 ```
 
-`path` absolute or from the repository's top; lines from 1 in the file as the PR's head has it, or with
-`"side": "orig"` as it was at the base commit; no start and end for the whole file. The command refuses
-them all if one names a file the PR does not change (GitHub takes a comment there alone) or lines its
-file does not have, and says which go in the review's text, their lines being in no hunk of the diff.
+Each draft's `text` is two to four sentences. `path` absolute or from the repository's top; lines from 1
+in the file as the PR's head has it, or with `"side": "orig"` as it was at the base commit; no start and
+end for the whole file. The command refuses them all if one names a file the PR does not change (GitHub
+takes a comment there alone) or lines its file does not have, and says which go in the review's text,
+their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, and nothing reaches GitHub until they push or submit. Write the review's text from them
 (above) once they stand.
@@ -173,7 +175,8 @@ your draft, and nothing reaches GitHub until they push or submit. Write the revi
 **Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
 quotes the draft as it reads and gives the draft's id. Answer under it with `review.py --answer
 <comment id>`. Where they want the draft itself to read otherwise (shorter, with the reason added),
-reword it by its id, and it stays a draft of yours for them to post:
+reword it by its id, still in two to four sentences even where the rewording adds a proposal or a reason,
+and it stays a draft of yours for them to post:
 
 ```bash
 python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'

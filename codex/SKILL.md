@@ -66,8 +66,11 @@ item of the overview names the item and quotes it, its text and its blocks; one 
 the folder and lists its changed files. Answer them the same way.
 
 **Answering on the page.** Besides what you say in the chat or change in the files, put a short answer
-under each comment, so the user reads it where they asked; the page draws its Markdown (fenced code,
-lists, `code`, **bold**, web links):
+under each comment, so the user reads it where they asked: two or three sentences, the answer and at most
+the one reason it holds, and no list unless its parts are truly separate. A draft comment for a PR
+(`review.py --draft`), one reworded when the user asks about it included, is two to four sentences, even
+where the rewording adds a proposal or a reason. The page draws its Markdown (fenced code, lists, `code`,
+**bold**, web links):
 
 ```bash
 python3 ~/.claude/skills/redpen/code/review.py --answer <comment id> <<'EOF'
