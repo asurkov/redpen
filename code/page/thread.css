@@ -257,12 +257,14 @@
   border-top: 1px solid var(--line);
 }
 
-/* What becomes of the draft (a push sends it to GitHub): its state, said quietly at the foot's left, the
-   foot's buttons after it, on a row of their own where the two do not fit one. */
+/* What becomes of the draft (a push sends it to GitHub): its state in a word or two, said quietly at the
+   foot's left, a hint whose longer words show on hover; the foot's buttons after it, on one row with it. */
 .thread .foot .status {
-  flex: 1 1 180px;
+  flex: 1 1 auto;
   font-size: 11px;
   font-style: italic;
+  white-space: nowrap;
+  cursor: help;
 }
 
 /* What was said of a draft with the agent, under it: set in behind a rule, as what hangs from the draft, under
