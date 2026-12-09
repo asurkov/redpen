@@ -1809,6 +1809,18 @@ body:not(.docPage) #prLink,
   display: none;
 }
 
+/* How many of the drafts Push or Copy takes are the agent's, not accepted (drawPush() in page.js): said in
+   the doc page's bar while it has the room, as the Review drawer says it over its comments at any width. */
+#pushButton .unaccepted {
+  display: none;
+}
+
+@container fileBar (min-width: 1100px) {
+  #pushButton .unaccepted {
+    display: inline;
+  }
+}
+
 @container fileBar (max-width: 1000px) {
   #prLink .repo {
     display: none;

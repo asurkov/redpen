@@ -696,7 +696,12 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   at its foot (`Source.accept_draft()`, the page's POST `/accept-draft`), or reword it with **Edit**: it is
   yours then. Accepted either way, what was said of it with the agent till then folds under it into one line that
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
-  written, or a word said since, shows it open again. A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
+  written, or a word said since, shows it open again. One not accepted leaves with the others all the
+  same, and where they leave says how many such there are: **Copy drafts (N)** over the drawer's
+  comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
+  the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
+  **Submit…**'s second question says how many of the comments are the
+  agent's drafts you have not accepted (`unacceptedDrafts()` in `page.js`). A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
   stands, the agent's draft from then on, to accept anew. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.

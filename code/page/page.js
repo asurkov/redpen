@@ -2662,8 +2662,10 @@ function reviewFoot(review, count) {
   const event = reviewEvents[state.reviewEvent];
   const with_ = [review.body ? 'its text' : '', count ? `${count} comment${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
   if (state.isSubmitAsked) {
+    const unaccepted = unacceptedDrafts(false);
+    const whose = unaccepted ? ` ${unaccepted} of the comments ${unaccepted === 1 ? `is ${state.agent}'s draft` : `are ${state.agent}'s drafts`} you have not accepted.` : '';
     foot.prepend(Object.assign(document.createElement('p'), {
-      textContent: `Submit the review on GitHub ${event.as}${with_ ? `, with ${with_}` : ', with no word'}? Everyone on the PR sees it from then on, and it is not taken back from here.`,
+      textContent: `Submit the review on GitHub ${event.as}${with_ ? `, with ${with_}` : ', with no word'}?${whose} Everyone on the PR sees it from then on, and it is not taken back from here.`,
     }));
     row.append(span('spring', ''));
     button(row, 'Cancel', () => askSubmit(false), 'quiet');
@@ -2722,6 +2724,14 @@ async function copyReviewText(body) {
 
 // A PR review's drafts for GitHub, in the order the threads are stepped through.
 const draftThreads = () => orderedThreads().filter(thread => thread.goesTo);
+
+// How many of a PR review's drafts for GitHub the agent made and the user has not accepted (Accept or Edit
+// at the draft's foot): of all of them, which a submit makes public, or of those your pending review has not
+// as they read (isUnpushedOnly), which Push sends and Copy drafts copies. They leave with the others, and
+// where they leave says how many they are (unacceptedNote()).
+const unacceptedDrafts = isUnpushedOnly => state.threads.filter(thread => thread.goesTo && thread.entries[0].draftedBy
+  && (!isUnpushedOnly || thread.entries[0].state === 'draft')).length;
+const unacceptedNote = () => (count => (count ? ` · ${count} not accepted` : ''))(unacceptedDrafts(true));
 
 // Marks the comment last stepped to among the Review drawer's.
 function markComment() {
@@ -3222,7 +3232,7 @@ function commentsSection() {
   if (state.toPush) {
     // Asked for as the drafts change, so that the copy on its click need not wait.
     draftsText();
-    button(head, `Copy drafts (${state.toPush})`, copyDrafts, 'quiet').title = copyDraftsTitle;
+    button(head, `Copy drafts (${state.toPush})${unacceptedNote()}`, copyDrafts, 'quiet').title = copyDraftsTitle;
   }
   if (!threads.length) {
     section.append(Object.assign(document.createElement('p'), { className: 'none', textContent: 'No comment on the PR yet.' }));
@@ -3318,6 +3328,9 @@ function drawPush() {
   const pushing = byId('pushButton');
   pushing.hidden = !state.toPush;
   pushing.textContent = state.canPush ? `Push ${state.toPush} to GitHub` : `Copy ${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
+  // With how many of them are the agent's, not accepted, as they go with the others: where the doc page's
+  // bar has the room (page.css).
+  pushing.append(span('unaccepted', unacceptedNote()));
   pushing.title = state.canPush ? 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there'
     : `${copyDraftsTitle}. Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen's server`;
 }
@@ -3348,7 +3361,7 @@ async function copyDrafts() {
     // A suggestion replaces the lines its comment is made on, and GitHub's + makes a comment on one line.
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
     const said = [`Copied ${count} draft${count === 1 ? '' : 's'}, each with the link to its lines`,
-      left ? `left out ${left} your pending review has` : '',
+      left ?`left out ${left} your pending review has` : '',
       isRanged ? 'for a suggestion on several lines, drag over their numbers on GitHub before you comment' : ''];
     const filesUrl = state.pr?.filesUrl;
     toast(said.filter(Boolean).join(' · '), filesUrl ? 'Open the PR ↗' : null, () => window.open(filesUrl, '_blank', 'noopener'));
