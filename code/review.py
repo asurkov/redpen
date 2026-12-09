@@ -110,6 +110,9 @@ other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/privat
                f'{home}/Library/Application Support/Claude/')
 # A text past this is not sent to the page.
 shown_bytes = 16 << 20
+# A comment's quote is kept whole up to this, a quarter of what the page may post: the agent is told the lines
+# it quotes, and a draft pushes them.
+quoted_at_most = 1 << 18
 # The files the page also shows rendered, their changes marked block by block: Markdown, and the
 # .html files of a ReSpec spec (spec_index()), which the page renders in a frame (rendered_spec()).
 rendered_endings = ('.md',)
@@ -1345,7 +1348,7 @@ class Review:
             'side': body['side'] if plain is None and body.get('side') in sides else 'disk',
             'start': start,
             'end': end,
-            'quote': str(body.get('quote') or '')[:4000],
+            'quote': str(body.get('quote') or '')[:quoted_at_most],
             'text': text.strip()[:4000],
         }
         # Which copy of its quote's first line in its text the comment is on, so the page finds its lines
@@ -1391,7 +1394,7 @@ class Review:
             note = ' — ' + block['note'] if block.get('note') else ''
             blocks.append(block['path'] + lines + side + note)
         return {'id': f'{time.time_ns():x}', 'time': now(), 'item': item['title'],
-                'quote': '\n'.join([item.get('text') or '', *blocks]).strip()[:4000], 'text': text}
+                'quote': '\n'.join([item.get('text') or '', *blocks]).strip()[:quoted_at_most], 'text': text}
 
     def folder_comment(self, body, text):
         """A comment on a folder of the list, by its path with the closing slash. It quotes the
@@ -1410,7 +1413,7 @@ class Review:
             lines.append(listed['path'][len(folder):] + (f" ({', '.join(marks)})" if marks else ''))
         if not lines:
             raise Refusal(409, 'The folder has no changes now.')
-        return {'id': f'{time.time_ns():x}', 'time': now(), 'folder': folder, 'quote': '\n'.join(lines)[:4000],
+        return {'id': f'{time.time_ns():x}', 'time': now(), 'folder': folder, 'quote': '\n'.join(lines)[:quoted_at_most],
                 'text': text}
 
     def kept_comment(self, comment, body):
