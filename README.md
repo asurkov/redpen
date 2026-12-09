@@ -306,9 +306,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
   rendered until `v` there. The bar is one row: the open doc's name (with several docs, its place
   among them, "operations.md · 2 of 3 docs", and a click on it lists them, each with what waits of
-  it), **Before**, **Diff** and **After**, ↑ and ↓ with the current change's place between them ("2 of
+  it), **Rendered** (an icon, pressed while the doc shows rendered; off, its source, as `v`), **Before**,
+  **Diff** and **After**, ↑ and ↓ with the current change's place between them ("2 of
   6": among those to review; the tooltip has the count of the accepted too), **Copy**, the review's own
-  buttons (the threads, Commit, Push, Publish) and **⋯**: the source (`v`), the whole doc's Revise,
+  buttons (the threads, Commit, Push, Publish) and **⋯**: the whole doc's Revise,
   Show the accepted changes (their diffs, `n` and `p` stopping at them too), Accept all of this doc,
   Unaccept, Accept all the docs, the list of docs, Overview, History, and the way out of the
   scope. Where the bar is short the name gives way, its folder first and then its end, and short of

@@ -913,9 +913,9 @@ async function show(key, place) {
   // none of that to copy.
   byId('copyButton').hidden = !renderedView.isFor(file);
   // The switch: each view offered, pressed where the file shows in it; then the shown view's own modes, those
-  // of one choice among several as one control. The doc page keeps its one bar to those, and to the way
-  // back from the source: the switch, the whole file's Revise and its actions are behind its ⋯ (docMenu()).
-  for (const offer of state.isDocPage ? offered.filter(other => other !== shown) : offered) {
+  // of one choice among several as one control. The doc page keeps its one bar to those: the whole file's
+  // Revise and its actions are behind its ⋯ (docMenu()).
+  for (const offer of offered) {
     const made = iconed(button(byId('fileActions'), offer.label, () => toggleView(offer), `quiet iconOnly${shown === offer ? ' chosen' : ''}`), offer.icon);
     made.setAttribute('aria-pressed', shown === offer);
     made.title = offer.title;
@@ -1031,17 +1031,12 @@ function docSwitch() {
 }
 
 // What the doc page's ⋯ offers: what a patch's page has in its file bar and its header, and the doc page
-// keeps out of its one bar. The source, the whole doc's Revise, what the view shown adds (more(): a
-// rendered doc's accepted changes shown) and the doc's actions; all the docs' Accept; the list of docs,
-// the overview and History; and the way out of a scope.
+// keeps out of its one bar. The whole doc's Revise, what the view shown adds (more(): a rendered doc's
+// accepted changes shown) and the doc's actions; all the docs' Accept; the list of docs, the overview and
+// History; and the way out of a scope.
 function docMenu() {
   const file = state.files.find(candidate => candidate.key === state.key);
-  const items = state.offered.map(offer => ({
-    label: state.shown === offer ? 'Show the source' : `Show it ${offer.label.toLowerCase()}`,
-    note: 'v',
-    title: offer.title,
-    act: () => toggleView(offer),
-  }));
+  const items = [];
   if (file && state.isText) {
     items.push({
       label: forgeOf(state.delivery) ? 'Comment on the whole doc' : 'Revise the whole doc',
