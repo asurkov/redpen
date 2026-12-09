@@ -10,6 +10,7 @@
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, lastSaid } from '../editor.js';
+import { forgeOf } from '../forges.js';
 import { linesTarget, wordsLines } from '../places.js';
 import { byId, span } from '../ui.js';
 
@@ -574,11 +575,13 @@ function fillChip(chip) {
   const github = () => {
     if (shell.githubUrl(null)) {
       const target = renderedTarget();
-      githubButton(chip, () => shell.githubUrl(renderedTarget()),
-        !target ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: where this text is in the source is not known'
+      const forge = forgeOf(state.delivery);
+      const files = `among the ${forge.change}'s files on ${forge.name}`;
+      githubButton(chip, () => shell.githubUrl(renderedTarget()), forge,
+        !target ? `Open this doc ${files}, at its top: where this text is in the source is not known`
           : shell.isOffGitHubDiff(target)
-            ? 'Open this doc\'s diff among the PR\'s files on GitHub, at its top: these lines are unchanged and outside the diff GitHub shows'
-            : 'Open the lines of the source this comes from among the PR\'s files on GitHub');
+            ? `Open this doc's diff ${files}, at its top: these lines are unchanged and outside the diff ${forge.name} shows`
+            : `Open the lines of the source this comes from ${files}`);
     }
   };
   if (renderedView.block) {
@@ -1235,10 +1238,10 @@ function drawRenderedThreads(isForced = false) {
   };
   const boxes = threads.map(thread => {
     const box = threadBox(thread, writing?.thread === thread.id ? writing : null, {
-      send: text => {
+      send: (text, asked) => {
         // An answer goes to the thread's file: a spec's doc shows those of its other files too.
         const { key, side, start, end, quote, anchor, anchorSide } = thread;
-        return commentRendered({ key, side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+        return commentRendered({ key, side, start, end, quote, anchor, anchorSide, text, thread: thread.id, ...asked });
       },
       cancel,
       reply: () => {
@@ -1282,7 +1285,7 @@ function drawRenderedThreads(isForced = false) {
       inText: shell.inTextWhy(writing.target),
       // On GitHub, a suggested change, of the source's lines as they read: GitHub takes one on the newer
       // text's lines alone, in a comment on them.
-      suggested: state.delivery === 'github' && writing.target.side === 'disk' && !writing.target.isFile
+      suggested: forgeOf(state.delivery) && writing.target.side === 'disk' && !writing.target.isFile
         && !shell.inTextWhy(writing.target) ? writing.target.quote : undefined,
     }));
   }

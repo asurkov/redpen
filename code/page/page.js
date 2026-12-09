@@ -1,6 +1,7 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
+import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
 import { byId, copied, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
@@ -541,10 +542,10 @@ async function refresh() {
   const scopeName = !listing.isGit ? 'Patch' : listing.docs ? 'Docs' : 'Paths';
   byId('scopeButton').textContent = listing.scope ? `${scopeName} · ${listing.scope} file${listing.scope === 1 ? '' : 's'} · show all` : '';
   diffView.agent = state.agent;
-  byId('describeButton').title = state.isPrReview ? `Ask ${state.agent} to write the review's text, from your comments on the PR`
+  byId('describeButton').title = state.isPrReview ? `Ask ${state.agent} to write the review's text, from your comments on the ${forge().change}`
     : `Ask ${state.agent} to describe the changes`;
   byId('overviewButton').title = state.isPrReview
-    ? `Review: the text of your review of the PR, as ${state.agent} writes it and you edit it, what goes to GitHub with it and how, and the PR's changes by purpose`
+    ? `Review: the text of your review of the ${forge().change}, as ${state.agent} writes it and you edit it, what goes to ${forge().name} with it and how, and the ${forge().change}'s changes by purpose`
     : `Overview: the changes by purpose, as ${state.agent} describes them, each part a way to its code`;
   byId('scopeButton').title = !listing.isGit ? `The review shows a patch of the session's work: the files ${state.agent} named for it. Click to show all of it`
     : `The review shows the work tree's changes ${listing.docs ? 'to its docs, Markdown and specs' : 'in the paths named'} alone (review.py --git ${listing.docs ? '--docs' : '--scope'}). Click to show all of them`;
@@ -773,8 +774,8 @@ async function openPlain(path, place) {
   byId('fileActions').replaceChildren();
   byId('copyButton').hidden = true;
   // Nothing of it to accept; it can be asked about and revised, as a changed file can, where the review's
-  // comments reach the agent (a PR's go to GitHub, on its changed files alone).
-  const canComment = opened.text !== null && state.delivery !== 'github';
+  // comments reach the agent (a PR's go to GitHub, a CL's to Gerrit, on its changed files alone).
+  const canComment = opened.text !== null && !forgeOf(state.delivery);
   if (canComment) {
     button(byId('fileActions'), 'Revise', () => diffView.openBox(diffView.fileTarget()))
       .title = `Revise the whole file with ${state.agent}: what to change in it, or what to ask about it`;
@@ -1037,7 +1038,7 @@ function docMenu() {
   }));
   if (file && state.isText) {
     items.push({
-      label: state.delivery === 'github' ? 'Comment on the whole doc' : 'Revise the whole doc',
+      label: forgeOf(state.delivery) ? 'Comment on the whole doc' : 'Revise the whole doc',
       title: pageWords().title('file'),
       act: () => state.shown.reviseFile(diffView.fileTarget()),
     });
@@ -1060,9 +1061,9 @@ function docMenu() {
     { label: 'History', title: byId('historyButton').title, act: () => byId('historyButton').click() });
   // A PR's review: the PR on GitHub, and the open doc among its files there.
   if (state.pr) {
-    items.push(null, { label: 'Open the PR on GitHub ↗', note: state.pr.name, title: prWords(), act: () => openApart(state.pr.url) });
+    items.push(null, { label: `Open the ${forge().change} on ${forge().name} ↗`, note: state.pr.name, title: prWords(), act: () => openApart(state.pr.url) });
     if (githubUrl(null)) {
-      items.push({ label: 'This doc in the PR ↗', title: 'This doc\'s changes among the PR\'s files on GitHub', act: () => openApart(githubUrl(null)) });
+      items.push({ label: `This doc in the ${forge().change} ↗`, title: `This doc's changes among the ${forge().change}'s files on ${forge().name}`, act: () => openApart(githubUrl(null)) });
     }
   }
   // The header's way between the rounds, which the doc page has not.
@@ -1465,9 +1466,15 @@ function orderedThreads() {
   return [...state.threads].sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.start - b.start);
 }
 
+// The forge of the review's change (forges.js): GitHub for a PR's review, Gerrit for a CL's, as the
+// review's delivery says; GitHub's words in a review of neither, which shows none of them. What is said
+// below of a PR's review and of GitHub holds of a CL's and of Gerrit, in their words, but for what is
+// pushed: nothing is to Gerrit, whose drafts are copied out.
+const forge = () => forgeOf(state.delivery) || forges.github;
+
 // What the review's threads are called: a PR review's are comments, drafts for GitHub and GitHub's own.
 function threadWord(count) {
-  return `${state.delivery === 'github' ? 'comment' : 'thread'}${count === 1 ? '' : 's'}`;
+  return `${forgeOf(state.delivery) ? 'comment' : 'thread'}${count === 1 ? '' : 's'}`;
 }
 
 // The place of the thread last stepped to among the threads, in the order they are stepped through
@@ -2056,7 +2063,7 @@ function drawList() {
       const box = fold.appendChild(pageThread(thread, writing, {
         placeholder: pageWords().placeholder('folder'),
         // A PR's goes into the review's text, a folder having no line.
-        inText: state.delivery === 'github' ? 'place' : null,
+        inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
         send: (text, asked) => commentFolder(folder.path, text, thread?.id, asked),
         cancel: () => {
           state.folderReply = null;
@@ -2622,7 +2629,7 @@ function reviewParts(review) {
   const editing = state.textEdit;
   if (!editing) {
     if (review.body) {
-      button(head, 'Copy', () => copyReviewText(review.body), 'quiet').title = 'Copy the review\'s text as written, to paste on GitHub';
+      button(head, 'Copy', () => copyReviewText(review.body), 'quiet').title = `Copy the review's text as written, to paste on ${forge().name}`;
     }
     button(head, 'Edit', () => editReviewText(review.body), 'quiet').title = review.body ? 'Edit the review\'s text' : 'Write the review\'s text yourself';
   }
@@ -2631,7 +2638,7 @@ function reviewParts(review) {
   }
   if (editing) {
     const input = text.appendChild(document.createElement('textarea'));
-    input.placeholder = 'The text of your review, which GitHub shows over its comments: Markdown';
+    input.placeholder = `The text of your review, which ${forge().name} shows over its comments: Markdown`;
     input.value = editing.text;
     input.addEventListener('input', () => (editing.text = input.value));
     input.addEventListener('keydown', event => {
@@ -2661,7 +2668,7 @@ function reviewParts(review) {
     const since = review.changed ? ` · ${review.changed} comment${review.changed === 1 ? '' : 's'} changed since: Write again asks for one that has them` : '';
     text.append(Object.assign(document.createElement('p'), { className: 'written', textContent: written + since }));
   } else if (!review.asked) {
-    const from = review.drafts ? `from your ${review.drafts} comment${review.drafts === 1 ? '' : 's'} and the PR's changes` : 'from the PR\'s changes';
+    const from = review.drafts ? `from your ${review.drafts} comment${review.drafts === 1 ? '' : 's'} and the ${forge().change}'s changes` : `from the ${forge().change}'s changes`;
     text.append(Object.assign(document.createElement('p'), { className: 'none', textContent: `No review text yet. Write asks ${state.agent} for one, ${from}.` }));
   }
   return [text, reviewFoot(review, draftThreads().length)];
@@ -2686,7 +2693,7 @@ function reviewFoot(review, count) {
   foot.className = 'item reviewFoot';
   const head = foot.appendChild(document.createElement('div'));
   head.className = 'itemHead';
-  head.append(span('title', 'To GitHub'));
+  head.append(span('title', `To ${forge().name}`));
   if (state.toPush) {
     // Asked for as the drafts change, so that the copy on its click need not wait.
     draftsText();
@@ -2695,12 +2702,12 @@ function reviewFoot(review, count) {
   const going = foot.appendChild(document.createElement('p'));
   going.className = 'going';
   const pending = count - state.toPush;
-  going.append(!count ? 'No draft for GitHub yet: the text goes alone. '
-    : `${count} draft${count === 1 ? '' : 's'} for GitHub${state.toPush ? `, ${state.toPush} not pushed` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
+  going.append(!count ? `No draft for ${forge().name} yet: the text goes alone. `
+    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} not ${forge().pushes ? 'pushed' : 'posted'}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
   const listing = going.appendChild(document.createElement('a'));
   listing.href = '#';
   listing.textContent = 'Comments';
-  listing.title = 'The list of the PR\'s comments, each a way to its lines';
+  listing.title = `The list of the ${forge().change}'s comments, each a way to its lines`;
   listing.addEventListener('click', event => {
     event.preventDefault();
     queued(() => showDrawer('comments'));
@@ -2711,11 +2718,13 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     row.before(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text and its comments together with Copy text + drafts above, and submit it on the PR.',
+      textContent: forge().pushes
+        ? 'Push and Submit need a GITHUB_TOKEN in the environment of redpen\'s server. To post the review by hand, copy its text and its comments together with Copy text + drafts above, and submit it on the PR.'
+        : `Nothing is posted to ${forge().name} from here. Copy the text and the drafts together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`,
     }));
     row.append(span('spring', ''));
     if (state.pr) {
-      button(row, 'Open the PR ↗', () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = 'The PR\'s files on GitHub, where a review is written and submitted';
+      button(row, `Open the ${forge().change} ↗`, () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = `The ${forge().change}'s files on ${forge().name}, where a review is written and ${forge().pushes ? 'submitted' : 'sent'}`;
     }
     return foot;
   }
@@ -2779,7 +2788,7 @@ function submitReview() {
 async function copyReviewText(body) {
   const isCopied = await copied(body);
   toast(isCopied ? 'Copied the review\'s text' : 'Copying failed: the page could not reach the clipboard',
-    isCopied && state.pr ? 'Open the PR ↗' : null, () => openApart(state.pr.filesUrl || state.pr.url));
+    isCopied && state.pr ? `Open the ${forge().change} ↗` : null, () => openApart(state.pr.filesUrl || state.pr.url));
 }
 
 // A PR review's drafts for GitHub, in the order the threads are stepped through.
@@ -2843,10 +2852,10 @@ function purposeFold(parts, count, askedState) {
       state.isPurposeOpen = !fold.open;
     }
   });
-  head.append(span('title', `The PR's changes by purpose${count ? ` · ${count}` : ''}`), span('spring', ''));
+  head.append(span('title', `The ${forge().change}'s changes by purpose${count ? ` · ${count}` : ''}`), span('spring', ''));
   const made = button(head, count ? 'Describe again' : 'Describe', () => describe(), 'quiet');
   made.disabled = Boolean(askedState);
-  made.title = `Ask ${state.agent} to describe the PR's changes`;
+  made.title = `Ask ${state.agent} to describe the ${forge().change}'s changes`;
   fold.append(...parts);
   return fold;
 }
@@ -2862,7 +2871,7 @@ function itemThread(item, index) {
   return [pageThread(thread, writing, {
     placeholder: pageWords().placeholder('item'),
     // A PR's goes into the review's text, an item having no line.
-    inText: state.delivery === 'github' ? 'place' : null,
+    inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
     send: (text, asked) => commentItem(index, item, text, thread?.id, asked),
     cancel: () => {
       state.itemReply = null;
@@ -3071,7 +3080,7 @@ function drawPr(listing) {
     return words;
   };
   // The link names the PR's repository where it has the room, else the PR by its number alone.
-  const link = () => linked(span('repo', repo), span('short', 'PR '), `#${number} ↗`);
+  const link = () => linked(span('repo', repo), span('short', `${forge().change} `), `#${number} ↗`);
   byId('title').replaceChildren(link(), ...stateWord(), ...(pr.title ? [span('prTitle', pr.title)] : []));
   byId('prLink').replaceChildren(link(), ...stateWord());
 }
@@ -3103,7 +3112,7 @@ function prWords() {
   const { name, title, state: stateWord, author, isBehind } = state.pr;
   const facts = [stateWord, author && `by ${author}`].filter(Boolean).join(', ');
   const behind = isBehind && 'Behind: the PR has commits this review has not';
-  return [title, facts, behind, `Open ${name} on GitHub`].filter(Boolean).join('\n');
+  return [title, facts, behind, `Open ${name} on ${forge().name}`].filter(Boolean).join('\n');
 }
 
 // Where the open file, or the file target names (key: a rendered spec's other file), is among the PR's
@@ -3116,13 +3125,18 @@ function prWords() {
 // head's), moved by what the hunks before them added and took away, as on_head() in
 // ../plugins/revisions.py does it. Of the base's lines the diff takes away in part, the first run taken
 // away is linked, one hunk's, as GitHub finds a range of them by such lines alone (taken_away() there).
-// The file alone with no such lines; none in a review of no PR.
+// The file alone with no such lines; none in a review of no PR. A CL's file on Gerrit: in the CL's latest
+// patch set (prFilesUrl), by its path there (prAnchor), at the first of the lines, the base's with a b
+// before it, as line_url() in ../../base/gerrit.py makes them.
 function githubUrl(target) {
   const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
   if (!state.pr?.filesUrl || !file?.prAnchor) {
     return null;
   }
   const [letter, start, end] = githubLines(file, target) || [];
+  if (!forge().pushes) {
+    return `${state.pr.filesUrl}/${file.prAnchor}${letter ? `#${letter === 'L' ? 'b' : ''}${start}` : ''}`;
+  }
   const lines = letter ? `${letter}${start}${end > start ? `-${letter}${end}` : ''}` : '';
   return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
 }
@@ -3130,8 +3144,9 @@ function githubUrl(target) {
 // The lines githubUrl() names of a place in a file, [L or R, first, last]; none for a place with no lines.
 function githubLines(file, target) {
   let { side, start, end } = target || {};
-  if (side === 'orig' && start) {
-    const hunks = file.prHunks || [];
+  // GitHub's alone, by the file's hunks: Gerrit goes to any line of the base's text.
+  if (side === 'orig' && start && file.prHunks) {
+    const hunks = file.prHunks;
     const gone = hunks.find(([first, count]) => count && first <= end && start <= first + count - 1);
     if (gone) {
       [start, end] = [Math.max(start, gone[0]), Math.min(end, gone[0] + gone[1] - 1)];
@@ -3164,7 +3179,8 @@ function isOffGitHubDiff(target) {
 // a review of no PR.
 function inTextWhy(target) {
   const hunks = state.files.find(file => file.key === (target?.key ?? state.key))?.prShownHunks;
-  if (state.delivery !== 'github' || !target) {
+  // Gerrit takes a comment on any line, and on a whole file.
+  if (!forgeOf(state.delivery)?.pushes || !target) {
     return null;
   }
   if (target.isFile) {
@@ -3304,8 +3320,8 @@ function threadWhere(thread) {
 // pushed or not, a comment for Claude sent or not.
 function threadState(thread) {
   const last = thread.entries.at(-1);
-  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}`
-    : thread.goesTo ? { draft: 'not pushed', pushed: `pending on ${thread.goesTo}` }[last.state]
+  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${thread.isResolved ? ' · resolved' : ''}`
+    : thread.goesTo ? { draft: `${thread.replyTo ? 'reply, ' : ''}not ${forge().pushes ? 'pushed' : 'posted'}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
@@ -3316,7 +3332,7 @@ const commentKindWords = {
   mine: () => ['Your draft', 'Your drafts'],
   drafted: () => [`${state.agent}'s draft`, `${state.agent}'s drafts`],
   talk: () => ['Discussion', 'Discussions'],
-  github: () => ['GitHub', 'GitHub'],
+  theirs: () => [forge().name, forge().name],
 };
 
 // A comment's place as a link into the page (openLinked()): its file and lines, from the review's top.
@@ -3351,14 +3367,14 @@ function renderComments() {
   if (!threads.length) {
     const none = document.createElement('li');
     none.className = 'none';
-    none.textContent = 'No comment on the PR yet. A line\'s Comment makes one.';
+    none.textContent = `No comment on the ${forge().change} yet. A line's Comment makes one.`;
     return byId('commentList').replaceChildren(none);
   }
   byId('commentList').replaceChildren(...threads.map(thread => {
     const row = document.createElement('li');
     const kind = commentKind(thread);
     row.dataset.thread = thread.id;
-    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}`;
+    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved ? ' settled' : ''}`;
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
     const head = row.appendChild(document.createElement('div'));
@@ -3376,10 +3392,10 @@ function renderComments() {
     head.append(span('spring', ''));
     if (thread.lineUrl) {
       head.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
-        textContent: 'GitHub ↗', title: `${where} among the PR's files on GitHub` }));
+        textContent: `${forge().name} ↗`, title: thread.replyTo ? `The thread it answers on ${forge().name}` : `${where} among the ${forge().change}'s files on ${forge().name}` }));
     }
     if (thread.goesTo && last.state === 'draft') {
-      button(head, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on GitHub`;
+      button(head, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on ${forge().name}`;
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     // Under it, its kind, where it stands, with how many words were said where more than one, and its last
@@ -3468,7 +3484,7 @@ function copyDraftsLabel() {
   return `Copy ${state.reviewTextStamp ? 'text + ' : ''}${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
 }
 function copyDraftsTitle() {
-  return `Copy ${state.reviewTextStamp ? 'the review\'s text, then ' : ''}your comments GitHub has not yet, in the order of the docs, each with its place linked to its lines in the PR, its quote and its text: to post on the PR by hand`;
+  return `Copy ${state.reviewTextStamp ? 'the review\'s text, then ' : ''}your comments ${forge().name} has not yet, in the order of the docs, each with its place linked to its lines in the ${forge().change}, or to the thread it answers, its quote and its text: to post on the ${forge().change} by hand`;
 }
 function drawPush() {
   const pushing = byId('pushButton');
@@ -3480,7 +3496,7 @@ function drawPush() {
   // bar has the room (page.css).
   pushing.append(span('unaccepted', unacceptedNote()));
   pushing.title = state.canPush ? 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there'
-    : `${copyDraftsTitle()}. Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen's server`;
+    : `${copyDraftsTitle()}. ${forge().pushes ? 'Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen\'s server' : `Nothing is posted to ${forge().name} from here`}`;
 }
 
 // The review's text and the drafts GitHub has not, as text to post by hand (the server's /drafts: {text,
@@ -3502,19 +3518,19 @@ async function copyDrafts() {
   try {
     const { text, count, left, hasText } = await draftsText();
     if (!count && !hasText) {
-      return toast('Your pending review on GitHub has every draft as it reads: nothing to copy.');
+      return toast(`Your pending review on ${forge().name} has every draft as it reads: nothing to copy.`);
     }
     if (!await copied(text)) {
       return toast('Copying failed: the page could not reach the clipboard');
     }
     // A suggestion replaces the lines its comment is made on, and GitHub's + makes a comment on one line.
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
-    const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines` : '';
+    const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines${forge().pushes ? '' : ' or its thread'}` : '';
     const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
       left ?`left out ${left} your pending review has` : '',
-      isRanged ? 'for a suggestion on several lines, drag over their numbers on GitHub before you comment' : ''];
+      isRanged ? `for a suggestion on several lines, ${forge().pushes ? 'drag over their numbers' : 'select them'} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
-    toast(said.filter(Boolean).join(' · '), filesUrl ? 'Open the PR ↗' : null, () => window.open(filesUrl, '_blank', 'noopener'));
+    toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => window.open(filesUrl, '_blank', 'noopener'));
   } catch (error) {
     toast(error.message);
   }
@@ -3523,8 +3539,8 @@ async function copyDrafts() {
 // A draft's own Copy: its text as written, to paste at its lines on GitHub, which the toast opens.
 async function copyDraft(thread, where = threadWhere(thread)) {
   const isCopied = await copied(thread.entries[0].text);
-  toast(isCopied ? `Copied the comment: paste it at ${where}` : 'Copying failed: the page could not reach the clipboard',
-    isCopied && thread.lineUrl ? 'Open its lines ↗' : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
+  toast(isCopied ? `Copied the ${thread.replyTo ? 'reply: paste it in its thread' : `comment: paste it at ${where}`}` : 'Copying failed: the page could not reach the clipboard',
+    isCopied && thread.lineUrl ? `Open its ${thread.replyTo ? 'thread' : 'lines'} ↗` : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
 }
 
 // What the user does to a comment or a thread, asked of the server (path, body) in turn with the page's

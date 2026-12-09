@@ -1421,8 +1421,13 @@ button.commitFile.out:hover:not(:disabled) {
   --hue: var(--talk);
 }
 
-#comments .github {
-  --hue: var(--github);
+#comments .theirs {
+  --hue: var(--theirs);
+}
+
+/* A thread resolved on its forge, among the comments: quieter. */
+#comments .settled {
+  opacity: 0.6;
 }
 
 /* A row: its place as its title, a link to its lines, GitHub ↗ and a draft's own buttons at its end; under

@@ -24,7 +24,10 @@ Usage: review.py [--session ID] [--port N]   start the server unless it runs; pr
                                              it leaves out; a PR review's, also the review's text
                                              ({"body"})
        review.py --draft REVIEW              keep the comments on stdin, JSON, as drafts for GitHub
-                                             on a PR review's page, the agent's for the user to post
+                                             or Gerrit on the page of a PR's or a CL's review, the
+                                             agent's for the user to post
+       review.py --threads REVIEW            print the threads a PR's or a CL's review has on its
+                                             forge, each with its id, its place and what was said
        review.py --prompt-hook               UserPromptSubmit hook: hands the session's comments to
                                              the model, those no waiting command took
        review.py --count-comments            print how many comments of the session's and its git
@@ -865,14 +868,10 @@ class Review:
             # for all its files).
             listed['isSpec'] = bool(specs[listed['key']])
             listed['spec'] = specs[listed['key']]
-            # A PR's file: its place on the page of the PR's files, which the PR's address there goes before
-            # (prFilesUrl) and a line may follow; and its diff's hunks, by which the page tells the base's
-            # lines that read the same in the head, linked by the head's (the source's hunks()), and, with
-            # their context as GitHub shows them, the lines it takes a comment on (shown_hunks()).
-            if extra.get('pr') and top:
-                listed['prAnchor'] = shared('github').file_anchor(os.path.relpath(listed['path'], top))
-                listed['prHunks'] = self.source.hunks(os.path.relpath(listed['path'], top))
-                listed['prShownHunks'] = self.source.shown_hunks(os.path.relpath(listed['path'], top))
+            # A PR's or a CL's file: its place among the change's files on its forge, and, of a PR's, its
+            # diff's hunks (the forge's file_listing() in plugins/revisions.py).
+            if extra.get('forge') and top:
+                listed.update(self.source.file_extra(os.path.relpath(listed['path'], top)))
         info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
@@ -1332,7 +1331,7 @@ class Review:
         plain = body.get('plain')
         if plain is not None:
             if self.source.delivery():
-                raise Refusal(409, "This review's comments go to GitHub, which takes them on the changed files alone.")
+                raise Refusal(409, f"This review's comments go to {self.source.forge.name}, which takes them on the changed files alone.")
             file, file_key = unchanged_text(self.top(), plain), key(plain)
         else:
             file, file_key = self.file(body.get('key')), body['key']
@@ -1486,7 +1485,7 @@ class Review:
         PR review's, the source's draft_thread())."""
         turn = getattr(self.source, 'draft_thread', None)
         if not turn:
-            raise Refusal(400, 'Only a PR review keeps drafts for GitHub.')
+            raise Refusal(400, 'Only a review of a PR or a CL keeps drafts.')
         return turn(thread_id, answer)
 
     def send_now(self):
@@ -2350,24 +2349,35 @@ def described(comments, review):
     draft_asked = getattr(review.source, 'draft_asked', lambda comment: None)
     drafted = [(comment, about) for comment in comments for about in [draft_asked(comment)] if about]
     comments = [comment for comment in comments if all(comment is not other for other, _ in drafted)]
+    # The forge of a PR's or a CL's review, GitHub or Gerrit (plugins/revisions.py); None of another review.
+    forge = getattr(review.source, 'forge', None)
     if drafted:
-        told = [f'The user, reviewing {changes} on the redpen review page, asks about drafts of comments for GitHub '
-                'that wait there for them to post: each reply quotes the draft it is under, as it reads now.',
+        # A CL's threads on Gerrit take a reply from here, and an ask under one is about that thread; the CL
+        # is the user's own, to change where they say so. A PR is another's: none of it is changed.
+        replies = forge.takes_replies
+        told = [f'The user, reviewing {changes} on the redpen review page, asks about drafts of comments for {forge.name} '
+                'that wait there for them to post' + (f", or about the {forge.change}'s threads on {forge.name}" if replies else '')
+                + f": each reply quotes the draft{' or the thread' if replies else ''} it is under, as it reads now.",
                 *(line for _, about in drafted for line in ('', about)), '',
                 'Answer each under it on the page (its Markdown is drawn: fenced code, lists, `code`, **bold**): '
                 f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin. Where they ask for the draft "
                 f"itself to read otherwise, reword it: `python3 {here / 'review.py'} --draft {review.session}` with "
                 '`{"comments": [{"id": "<draft id>", "text": "<the draft as it should read>"}]}` on stdin; it stays a '
-                'draft, yours, for them to read and to post. Change no file of the PR, and send nothing to GitHub.',
+                'draft, yours, for them to read and to post.'
+                + (' Where they ask for a reply in a thread, draft it the same way, with `{"comments": [{"thread": "<thread id>", '
+                   '"text": "<the reply>"}]}`: it shows under the thread, for them to read and to post there; an edit you propose in '
+                   'it is a ```suggestion block, the lines the thread is on as they should read. Change a file only where they '
+                   f'ask for the change, and send nothing to {forge.name}.' if replies else
+                   f' Change no file of the {forge.change}, and send nothing to {forge.name}.'),
                 *([''] * bool(told)), *told]
     if not comments:
         return '\n'.join(told)
     # The page's Revise: what to change, or what to ask before accepting; a reply goes on in its thread. A
-    # PR review's, Ask Claude: a conversation about the PR, which changes none of it.
-    is_pr = review.source.delivery() == 'github'
+    # PR's or a CL's review's, Ask Claude: a conversation about the change, which changes none of it.
+    is_pr = bool(forge)
     out = [f'The user, reviewing {changes} on the redpen review page, asks you about it here: each note quotes '
-           'the lines it is on as they saw them. Answer what is asked; change no file of the PR, and send nothing '
-           'to GitHub. They may turn the conversation into a draft of a comment for GitHub, its text your answer, so '
+           f'the lines it is on as they saw them. Answer what is asked; change no file of the {forge.change}, and send nothing '
+           f'to {forge.name}. They may turn the conversation into a draft of a comment for {forge.name}, its text your answer, so '
            f"where they ask for a comment, answer with it as it should read; `python3 {here / 'review.py'} --draft "
            f"{review.session}` drafts one apart from it."] if is_pr else \
           [f'The user, reviewing {changes} on the redpen review page, revises them here: each note quotes '
@@ -2737,8 +2747,9 @@ def commit_draft(session, is_kept, failed=None):
 
 
 def draft(name):
-    """Keeps the comments on stdin, JSON, as drafts for GitHub on a PR review's page, the agent's for the
-    user to read, delete and post (plugins/revisions.py's add_drafts()), and says where each goes."""
+    """Keeps the comments on stdin, JSON, as drafts for its forge (GitHub, Gerrit) on the page of a PR's or a
+    CL's review, the agent's for the user to read, delete and post (plugins/revisions.py's add_drafts()),
+    and says where each goes."""
     try:
         data = json.load(sys.stdin)
     except ValueError as e:
@@ -2747,14 +2758,48 @@ def draft(name):
         review = Review(name)
         add = getattr(review.source, 'add_drafts', None)
         if not add:
-            raise Refusal(400, 'Only a PR review takes drafts: what you have to say of another review, say in the chat.')
+            raise Refusal(400, 'Only a review of a PR or a CL takes drafts: what you have to say of another review, say in the chat.')
         kept = add(data)
     except Refusal as e:
         sys.exit(str(e))
     print(f"{len(kept)} draft{'s are' if len(kept) != 1 else ' is'} on the page of {name}, for the user to read and to post:")
     for comment, is_placed in kept:
         where = review.source.pushed_form(comment)['where']
-        print(f"  {where}" + ('' if is_placed else " (in no hunk of the PR's diff, or on a whole file: it goes in the review's text, by its place)"))
+        print(f"  {where}" + ('' if is_placed else f" (in no hunk of the {review.source.forge.change}'s diff, or on a whole file: it goes in the review's text, by its place)"))
+
+
+def forge_threads(name):
+    """Prints the threads a PR's or a CL's review has on its forge, as its page shows them (the forge's
+    threads() in plugins/revisions.py), asked of the forge again where what the record has is old: each
+    with its id, which a reply drafted in it names (--draft, {"thread"}), whether it is resolved, its place
+    in the review's files, its address there, and what was said in it, the oldest first."""
+    try:
+        review = Review(name)
+        forge = getattr(review.source, 'forge', None)
+        if not forge:
+            raise Refusal(400, 'Only a review of a PR or a CL has threads on a forge.')
+        if time.time() - (review.source.forge_cache().get('checked') or 0) > forge.api.FRESH:
+            review.source.ask_forge()
+        threads = forge.threads()
+    except Refusal as e:
+        sys.exit(str(e))
+    error = review.source.forge_cache().get('error')
+    if error:
+        print(f'{forge.name} was not reached ({error}): the threads as last read.\n')
+    top = review.top() or ''
+    print(f"{len(threads)} thread{'s' if len(threads) != 1 else ''} of {review.source.forge.label()} on {forge.name}"
+          + (': a reply is drafted with --draft, {"comments": [{"thread": "<id>", "text": "<the reply>"}]}.' if forge.takes_replies else '.'))
+    for thread in threads:
+        lines = '' if thread.get('isFile') else f":{thread['start']}" + (f"-{thread['end']}" if thread['end'] != thread['start'] else '')
+        said = [thread.get('note') or 'unresolved', 'outdated' if thread.get('isOutdated') else '',
+                f"{os.path.relpath(thread['path'], top) if top else thread['path']}{lines}{' (base)' if thread.get('side') == 'orig' else ''}",
+                thread.get('url') or '']
+        print(f"\nThread {thread['id']} · " + ' · '.join(part for part in said if part))
+        if thread.get('quote'):
+            print(fenced(thread['quote']))
+        for entry in thread['entries']:
+            print(f"{entry.get('author')}, {entry.get('time')}:")
+            print(fenced(entry.get('text') or ''))
 
 
 def outline(name):
@@ -3057,9 +3102,14 @@ def addresses(path, extra, memo):
     name = os.path.relpath(path, repo)
     found = []
     if extra.get('pr'):
-        slug, number = extra['pr'].split('#')
-        found.append({'id': 'pr', 'label': 'Link in the PR', 'place': 'the PR', 'hasAnchors': False, 'note': extra['pr'],
-                      'text': shared('github').line_url(slug, number, None, name)})
+        # A PR's file among its files on GitHub; a CL's in its patch set on Gerrit, whose address the path follows.
+        if extra.get('forge') == 'gerrit':
+            change, text = 'CL', f"{extra['prFilesUrl']}/{urllib.parse.quote(name)}"
+        else:
+            slug, number = extra['pr'].split('#')
+            change, text = 'PR', shared('github').line_url(slug, number, None, name)
+        found.append({'id': 'pr', 'label': f'Link in the {change}', 'place': f'the {change}', 'hasAnchors': False, 'note': extra['pr'],
+                      'text': text})
     elif extra.get('hasTree') is not False:
         if repo not in memo:
             memo[repo] = published(repo)
@@ -3948,9 +3998,9 @@ def get(h, path):
         if found.group(2) == 'commit':
             return send_json(h, review.commit_plan())
         if found.group(2) == 'drafts':
-            # A PR review's drafts for GitHub, as text to post there by hand (Copy drafts).
-            if review.delivery() != 'github':
-                raise Refusal(400, 'Not a PR review: it has no drafts for GitHub.')
+            # A PR's or a CL's review's drafts for its forge, as text to post there by hand (Copy drafts).
+            if not getattr(review.source, 'forge', None):
+                raise Refusal(400, 'Not a review of a PR or a CL: it has no drafts to copy.')
             return send_json(h, review.source.drafts_text())
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
         return send_json(h, review.opened(found.group(3), query.get('texts') == ['none']))
@@ -3973,9 +4023,13 @@ def elsewhere(h, session, what, body):
         review = Review(session)
     kind = {'github-push': 'revisions', 'github-submit': 'revisions', 'github-resolve': 'revisions',
             'github-catch-up': 'revisions', 'gdocs-publish': 'gdocs', 'gdocs-refresh': 'gdocs'}[what]
-    if review.source.kind != kind or kind == 'revisions' and review.delivery() != 'github':
+    forge = getattr(review.source, 'forge', None)
+    if review.source.kind != kind or kind == 'revisions' and not forge:
         raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
                                                               else 'a review of Google Docs publishes to them.'))
+    if kind == 'revisions' and not forge.pushes:
+        # A CL's: nothing goes to Gerrit from here.
+        raise Refusal(400, forge.push_needs)
     if what == 'github-push':
         return review.source.push(lock)
     if what == 'github-submit':
@@ -4110,7 +4164,9 @@ def main():
     parser.add_argument('--answer', metavar='ID')
     parser.add_argument('--outline', nargs='?', const='', metavar='REVIEW')
     parser.add_argument('--draft', metavar='REVIEW',
-                        help="keep the comments on stdin, JSON, as drafts for GitHub on a PR review's page")
+                        help="keep the comments on stdin, JSON, as drafts for GitHub or Gerrit on the page of a PR's or a CL's review")
+    parser.add_argument('--threads', metavar='REVIEW',
+                        help="print the threads a PR's or a CL's review has on GitHub or Gerrit, each with its id and its place")
     parser.add_argument('--generated', nargs='+', metavar='PATH')
     parser.add_argument('--accept-all', action='store_true', help="accept what is pending of every file of the session's review")
     # Not --describe, the flag of the mod that asked by a prompt in the chat: that mod, loaded until a
@@ -4141,6 +4197,9 @@ def main():
     parser.add_argument('--head', metavar='REV',
                         help='with --git: the review of base..head, two revisions, no work tree (plugins/revisions.py)')
     parser.add_argument('--pr', metavar='PR', help='with --head: the GitHub PR they are, its URL, owner/repo#N, or N'),
+    parser.add_argument('--cl', metavar='CL',
+                        help="with --git: the Gerrit CL the head is, its number, its URL or crrev.com/c/N; with no --head, the "
+                             "branch depot_tools keeps the CL on, else HEAD; with no --base, the head's parent")
     parser.add_argument('--docs', action='store_true',
                         help='with --git: scope the review to its Markdown files and ReSpec specs, shown rendered')
     parser.add_argument('--gdocs', metavar='EXPORT',
@@ -4163,6 +4222,8 @@ def main():
         return outline(args.outline or args.session)
     if args.draft:
         return draft(args.draft)
+    if args.threads:
+        return forge_threads(args.threads)
     if args.generated:
         return print('\n'.join(sorted(generated_paths([os.path.abspath(path) for path in args.generated]))))
     if args.ask_overview:
@@ -4211,8 +4272,9 @@ def main():
                               'title': info_of(store / session).get('title') or ''}))
     elif args.git:
         try:
-            session = (KINDS['revisions'].revisions_review(args.git, args.base or 'HEAD', args.head, args.pr, args.session)
-                       if args.head else git_review(args.git, args.base, args.session))
+            session = (KINDS['revisions'].revisions_review(args.git, args.base or (None if args.cl else 'HEAD'), args.head,
+                                                           args.pr, args.session, args.cl)
+                       if args.head or args.cl else git_review(args.git, args.base, args.session))
         except Refusal as e:
             sys.exit(str(e))
         if args.scope is not None or args.docs:

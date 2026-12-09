@@ -1,7 +1,7 @@
 ---
 name: redpen
-description: "Review Claude Code's file edits change by change: on a page in the desktop app's Browser pane (Accept per change and per file, undo, comments that reach Claude, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions). Use when the user invokes /redpen, or asks to review, accept or reject Claude's edits, to review a CL, or to see the edits in Cursor."
-argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV]] [--session ID] [--workspace ID] [--clear]"
+description: "Review Claude Code's file edits change by change: on a page in the desktop app's Browser pane (Accept per change and per file, undo, comments that reach Claude, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions), a GitHub PR with its comments there, and a Gerrit CL (chromium-review, crrev.com) with its review threads at their lines. Use when the user invokes /redpen, or asks to review, accept or reject Claude's edits, to review a CL, to see or answer a Gerrit CL's review comments, or to see the edits in Cursor."
+argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV] | --git REPO --cl CL] [--session ID] [--workspace ID] [--clear]"
 ---
 
 # redpen
@@ -9,7 +9,7 @@ argument-hint: "[@SESSION] [cursor | --git [REPO] [--base REV]] [--session ID] [
 Review of what Claude changed, change by change. `code/` reviews a session's file edits on the review
 page (`/redpen`) and in Cursor (`/redpen cursor`). `/docdiff` (`~/.claude/skills/docdiff`, a link to
 `prose/`, which holds its `SKILL.md` alone) opens a repo's doc changes here: a git review scoped to its
-docs, a PR's, or the Google Docs' (below).
+docs, a PR's, or the Google Docs' (below). A Gerrit CL's review, with its threads there, is `--cl` (below).
 
 How the page, Cursor's part and the Claude Code mod behave, the record and the server, is in
 `README.md` beside this file: read it to answer the user's questions about them.
@@ -155,7 +155,8 @@ the head of the pending review, and the drawer's **Submit…** (Comment, Approve
 needs `GITHUB_TOKEN` in the server's environment) pushes and submits the review on the user's second
 click. Pushing and submitting are the user's clicks alone: never do either for them.
 
-**Drafting a PR review's comments.** To propose comments on a PR, put them on its review page as drafts,
+**Drafting a PR review's comments.** To propose comments on a PR (or on a Gerrit CL, whose threads take
+replies too: "A review of a Gerrit CL" below), put them on its review page as drafts,
 JSON on stdin of
 
 ```bash
@@ -288,6 +289,49 @@ colour and word (your draft, Claude's draft, a discussion with Claude, GitHub's 
 and its first line. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
+
+### A review of a Gerrit CL
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --git REPO --cl CL [--head REV] [--base REV]
+```
+
+A CL's commit against its parent, with the CL's threads on Gerrit at their lines: `CL` is its number, its
+URL (`https://chromium-review.googlesource.com/c/chromium/src/+/<N>`) or `https://crrev.com/c/<N>`; a number
+alone is on the host depot_tools keeps for its branch, else on chromium-review. `REPO` is the checkout that
+has the CL's commit, never written: the head is the CL's branch there (the one `git cl` made the CL from),
+else `HEAD`, or `--head`; the base its parent, or `--base` for a CL of several commits. Gerrit is read with
+no credential, as a public change is. The review is the CL's, whatever its revisions: run again after an
+amend, what was accepted stays.
+
+The page is a PR's review in Gerrit's words (above), with these differences:
+
+- The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.
+- Every thread on Gerrit shows at its lines, read only, with **Open on Gerrit ↗** and whether it is
+  resolved: an unresolved one whole; a resolved one as one line that opens. A thread made on an older patch
+  set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
+  the line it was at, marked **outdated**, with the lines as they were. A thread on the patch set as a
+  whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on.
+- **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
+  ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.
+  A comment on any line or file of the CL is a draft too.
+- Nothing is posted to Gerrit from here: **Copy N drafts** copies the drafts as Markdown, each with the
+  link to the thread it answers or to its lines in the latest patch set, for the user to post on the CL.
+  Posting from here would need a Gerrit credential of the user's (`git credential-luci`, or
+  `.gitcookies`) in the server's environment, to write them as the user's drafts there (`PUT
+  /a/changes/<N>/revisions/<patch set>/drafts`): not built.
+
+To answer the CL's threads for the user, read them, with their ids and places:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --threads <review>
+```
+
+then draft a reply in each, `{"comments": [{"thread": "<thread id>", "text": "<the reply>"}]}` on `--draft`'s
+stdin (above), for the user to read, reword and post. A change of the code a thread asks for, make in the
+checkout as any edit: it is reviewed in the session's own review, and the CL's review shows it once it is
+amended into the CL's commit and the command is run again. A change to propose without making it goes in
+the reply as a suggested change (a fenced `suggestion` block, which **Suggest** in the box writes).
 
 ### A review of Google Docs against their Markdown
 

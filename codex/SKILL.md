@@ -1,6 +1,6 @@
 ---
 name: redpen
-description: "Review Codex's file edits change by change: on a local page (Accept per change and per file, undo, comments that reach Codex, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions). Use when the user invokes redpen, or asks to review, accept or reject Codex's edits, to review a CL, or to see the edits in Cursor."
+description: "Review Codex's file edits change by change: on a local page (Accept per change and per file, undo, comments that reach Codex, an overview of the changes by purpose), or in Cursor as its own inline diffs; the page also reviews a git work tree's whole change against a commit (a CL made over several sessions), a GitHub PR with its comments there, and a Gerrit CL (chromium-review, crrev.com) with its review threads at their lines. Use when the user invokes redpen, or asks to review, accept or reject Codex's edits, to review a CL, to see or answer a Gerrit CL's review comments, or to see the edits in Cursor."
 ---
 
 # redpen
@@ -149,6 +149,49 @@ page, or **Draft for GitHub**: the ask reaches you with "Ask:" before it; answer
 --answer`, change no file of the PR, and send nothing to GitHub. The user turns the conversation into a
 draft with one click, its text your last answer (or the answer they pick), so where they ask for a
 comment, answer with the comment as it should read, two to four sentences.
+
+### A review of a Gerrit CL
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --git REPO --cl CL [--head REV] [--base REV]
+```
+
+A CL's commit against its parent, with the CL's threads on Gerrit at their lines: `CL` is its number, its
+URL (`https://chromium-review.googlesource.com/c/chromium/src/+/<N>`) or `https://crrev.com/c/<N>`; a number
+alone is on the host depot_tools keeps for its branch, else on chromium-review. `REPO` is the checkout that
+has the CL's commit, never written: the head is the CL's branch there (the one `git cl` made the CL from),
+else `HEAD`, or `--head`; the base its parent, or `--base` for a CL of several commits. Gerrit is read with
+no credential, as a public change is. The review is the CL's, whatever its revisions: run again after an
+amend, what was accepted stays.
+
+The page is a PR's review in Gerrit's words (above), with these differences:
+
+- The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.
+- Every thread on Gerrit shows at its lines, read only, with **Open on Gerrit ↗** and whether it is
+  resolved: an unresolved one whole; a resolved one as one line that opens. A thread made on an older patch
+  set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
+  the line it was at, marked **outdated**, with the lines as they were. A thread on the patch set as a
+  whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on.
+- **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
+  ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.
+  A comment on any line or file of the CL is a draft too.
+- Nothing is posted to Gerrit from here: **Copy N drafts** copies the drafts as Markdown, each with the
+  link to the thread it answers or to its lines in the latest patch set, for the user to post on the CL.
+  Posting from here would need a Gerrit credential of the user's (`git credential-luci`, or
+  `.gitcookies`) in the server's environment, to write them as the user's drafts there (`PUT
+  /a/changes/<N>/revisions/<patch set>/drafts`): not built.
+
+To answer the CL's threads for the user, read them, with their ids and places:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --threads <review>
+```
+
+then draft a reply in each, `{"comments": [{"thread": "<thread id>", "text": "<the reply>"}]}` on `--draft`'s
+stdin (above), for the user to read, reword and post. A change of the code a thread asks for, make in the
+checkout as any edit: it is reviewed in the session's own review, and the CL's review shows it once it is
+amended into the CL's commit and the command is run again. A change to propose without making it goes in
+the reply as a suggested change (a fenced `suggestion` block, which **Suggest** in the box writes).
 
 ## In Cursor
 

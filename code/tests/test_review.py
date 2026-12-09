@@ -2317,6 +2317,238 @@ class Revisions(unittest.TestCase):
         self.assertIsNone(rv.side_text(str(self.top / 'img.txt'), 'orig'))
 
 
+class GerritChange(unittest.TestCase):
+    """A review of a CL on Gerrit: the CL's commit against its parent with the description as a file, its
+    threads on Gerrit at their lines, a reply in one a draft that is copied out, and nothing pushed."""
+
+    described = 'Parent:     0123abcd (base)\nAuthor:     me\nAuthorDate: 2026-12-01\nCommit:     me\nCommitDate: 2026-12-01\n\nAdd things\n\nBody line.\n'
+
+    def setUp(self):
+        self.gerrit = review.shared('gerrit')
+        self.top = repo({'a.cc': 'one\ntwo\nthree\nfour\n', 'b.cc': 'b1\n'})
+        self.base = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', '-b', 'cl')
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n', 'b.cc': 'B1\n'})
+        git(self.top, 'commit', '-qam', 'Add things')
+        self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', self.base)
+        self.rv = self.reviewed()
+
+    def told(self):
+        """What Gerrit says of the change, as fetch() leaves it: a thread on a line of the patch set (an AI's,
+        answered), one on lines an older patch set had and the head has not, one on a line that moved since
+        its patch set, one on the base's line, one on the description, one on the patch set as a whole and
+        one on a file the review has not."""
+        said = lambda id, path, text, patch_set=3, line=None, side='REVISION', replies=None, unresolved=True, ai=False: {
+            'id': id, 'path': path, 'replies': replies, 'patchSet': patch_set, 'side': side, 'start': line, 'end': line,
+            'unresolved': unresolved, 'author': 'rick', 'time': f'2026-12-0{len(id)}T10:00:0{id[-1]}Z', 'text': text, 'isAi': ai}
+        comments = [said('c1', 'a.cc', 'Why upper case?', line=2, ai=True),
+                    said('c1r2', 'a.cc', 'It reads louder.', line=2, replies='c1'),
+                    said('c3', 'a.cc', 'Drop this.', patch_set=1, line=3, unresolved=False),
+                    said('c4', 'a.cc', 'Keep three.', patch_set=2, line=3),
+                    said('c5', 'a.cc', 'It read fine.', line=2, side='PARENT'),
+                    said('c6', '/COMMIT_MSG', 'Say why.', line=9),
+                    said('c7', '/PATCHSET_LEVEL', 'Looks good.', unresolved=False),
+                    said('c8', 'gone.cc', 'Still needed?', patch_set=1, line=5)]
+        places = {'c1': {'quote': 'TWO', 'line': 2, 'before': 'one', 'after': 'new'},
+                  'c3': {'quote': 'old three', 'line': 3, 'before': 'TWO', 'after': 'four'},
+                  'c4': {'quote': 'three', 'line': 3, 'before': 'TWO', 'after': 'four'},
+                  'c5': {'quote': 'two', 'line': 2, 'before': 'one', 'after': 'three'},
+                  'c6': {'quote': 'Body line.', 'line': 9, 'before': 'Add things', 'after': ''},
+                  'c7': {}, 'c8': {'quote': 'g5', 'line': 5, 'before': 'g4', 'after': ''}}
+        change = {'project': 'proj/src', 'number': 77, 'title': 'Add things', 'state': 'open', 'author': 'me', 'patchSet': 3, 'unresolved': 6}
+        return {'data': {'change': change, 'comments': comments, 'message': self.described}, 'places': places,
+                'fetched': time.time(), 'checked': time.time(), 'error': None}
+
+    def reviewed(self, cl='https://gerrit.example.com/c/proj/src/+/77', head=None, base=None):
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()) as self.fetched:
+            return review.Review(review.KINDS['revisions'].revisions_review(str(self.top), base, head or self.head, None, '', cl))
+
+    def threads(self):
+        return {thread['id']: thread for thread in self.rv.listing()['threads']}
+
+    def test_a_change_is_named_by_its_number_its_address_or_crrev(self):
+        named = self.gerrit.named
+        self.assertEqual(named('8801574'), (None, 8801574))
+        self.assertEqual(named('https://crrev.com/c/8801574'), (self.gerrit.HOST, 8801574))
+        self.assertEqual(named('https://chromium-review.googlesource.com/c/chromium/src/+/8801574/11'), ('chromium-review.googlesource.com', 8801574))
+        self.assertEqual(named('gerrit.example.com/c/proj/src/+/77'), ('gerrit.example.com', 77))
+        self.assertIsNone(named('a branch'))
+
+    def test_a_number_alone_is_on_the_host_depot_tools_keeps_for_its_branch_which_is_its_head(self):
+        git(self.top, 'config', 'branch.cl.gerritissue', '77')
+        git(self.top, 'config', 'branch.cl.gerritserver', 'https://gerrit.example.com')
+        rv = self.reviewed(cl='77', head='')
+        self.assertEqual(rv.session, self.rv.session)
+        self.assertEqual(self.fetched.call_args.args[:2], ('gerrit.example.com', 77))
+        self.assertEqual((rv.source.of['head'], rv.source.of['base']), (self.head, self.base))
+        # No branch is another number's: Gerrit's default host.
+        self.assertEqual(review.KINDS['revisions'].cl_of(self.top, '78'), (self.gerrit.HOST, 78))
+        with self.assertRaises(review.Refusal):
+            review.KINDS['revisions'].revisions_review(str(self.top), None, self.head, 'me/docs#7', '', '77')
+
+    def test_its_review_is_the_commit_against_its_parent_with_the_description_as_a_file(self):
+        self.assertEqual(self.rv.session, f"cl-gerrit_example_com-77-{review.sha(str(self.top).encode())[:6]}")
+        files = listed(self.rv)
+        self.assertEqual(set(files), {'a.cc', 'b.cc', 'COMMIT_MSG'})
+        self.assertEqual(self.rv.opened(files['COMMIT_MSG']['key'])['texts']['disk']['text'], self.described)
+        self.assertEqual((files['COMMIT_MSG']['prAnchor'], files['a.cc']['prAnchor']), ('/COMMIT_MSG', 'a.cc'))
+        listing = self.rv.listing()
+        at = 'https://gerrit.example.com/c/proj/src/+/77'
+        self.assertEqual([listing[name] for name in ('title', 'delivery', 'forge', 'pr', 'prUrl', 'prFilesUrl', 'prTitle', 'prState', 'canPush')],
+                         ['proj/src#77', 'gerrit', 'gerrit', 'proj/src#77', at, f'{at}/3', 'Add things', 'open', False])
+        links = [option['text'] for option in review.copy_options(str(self.top / 'a.cc'), self.rv.source.listing_extra()) if option['id'] == 'pr']
+        self.assertEqual(links, [f'{at}/3/a.cc'])
+
+    def test_its_threads_on_gerrit_stand_at_their_lines_resolved_or_not(self):
+        threads = self.threads()
+        self.assertEqual(set(threads), {f'gr-c{n}' for n in (1, 3, 4, 5, 6, 7, 8)})
+        files = listed(self.rv)
+        on = lambda id: tuple(threads[id].get(name) for name in ('side', 'start', 'end', 'quote', 'isResolved', 'note'))
+        # On the patch set's line, as it reads; each comment its author's, an AI's said so, with its address.
+        self.assertEqual(on('gr-c1'), ('disk', 2, 2, 'TWO', False, 'unresolved'))
+        first = threads['gr-c1']
+        self.assertEqual((first['key'], first['origin'], first['canReply'], first['canSettle']), (files['a.cc']['key'], 'Gerrit', True, False))
+        self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in first['entries']],
+                         [('gerrit', 'rick (AI)', 'Why upper case?'), ('gerrit', 'rick', 'It reads louder.')])
+        self.assertEqual((first['entries'][0]['url'], first['url']), ('https://gerrit.example.com/c/proj/src/+/77/comment/c1/',
+                                                                      'https://gerrit.example.com/c/proj/src/+/77/comment/c1r2/'))
+        # Lines of an older patch set the head has not: on the line it was at, outdated, as they were.
+        self.assertEqual(on('gr-c3') + (threads['gr-c3'].get('isOutdated'),), ('disk', 3, 3, 'old three', True, 'resolved · patch set 1', True))
+        # A line that moved since its patch set: where it is now.
+        self.assertEqual(on('gr-c4') + (threads['gr-c4'].get('isOutdated'),), ('disk', 4, 4, 'three', False, 'unresolved · patch set 2', None))
+        # On the base's line, which the head changed.
+        self.assertEqual(on('gr-c5')[:4], ('orig', 2, 2, 'two'))
+        # On the description, by Gerrit's numbers of its lines.
+        self.assertEqual((threads['gr-c6']['key'],) + on('gr-c6')[:4], (files['COMMIT_MSG']['key'], 'disk', 9, 9, 'Body line.'))
+        # On the patch set as a whole, and on a file the review has not: on the description's file, whole.
+        for id, note in (('gr-c7', 'resolved · on the patch set'), ('gr-c8', 'unresolved · patch set 1 · on gone.cc:5, not in this review')):
+            self.assertEqual((threads[id]['key'], threads[id]['isFile'], threads[id]['note']), (files['COMMIT_MSG']['key'], True, note))
+
+    def test_a_reply_in_a_thread_is_a_draft_at_the_threads_lines_copied_out_with_the_threads_address(self):
+        thread = self.threads()['gr-c4']
+        # The page sends the thread's place as it had it: the draft takes the thread's own.
+        reply = self.rv.comment({'key': thread['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'one', 'text': 'Kept.', 'thread': 'gr-c4'})
+        listing = self.rv.listing()
+        ids = [each['id'] for each in listing['threads']]
+        # The draft follows the thread it answers.
+        self.assertEqual(ids.index(reply['id']), ids.index('gr-c4') + 1)
+        draft = next(each for each in listing['threads'] if each['id'] == reply['id'])
+        at = 'https://gerrit.example.com/c/proj/src/+/77'
+        self.assertEqual([draft.get(name) for name in ('start', 'end', 'quote', 'goesTo', 'replyTo', 'replyToAuthor', 'lineUrl')],
+                         [4, 4, 'three', 'Gerrit', 'gr-c4', 'rick', f'{at}/comment/c4/'])
+        self.assertEqual((listing['toPush'], listing['canPush']), (1, False))
+        on_line = self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
+        self.assertEqual(next(each for each in self.rv.listing()['threads'] if each['id'] == on_line['id'])['lineUrl'], f'{at}/3/b.cc#1')
+        got = self.rv.source.drafts_text()
+        self.assertEqual((got['count'], got['left']), (2, 0))
+        self.assertEqual(got['text'].split('\n\n---\n\n'), [
+            f'**[a.cc:4, a reply in its thread on Gerrit]({at}/comment/c4/)**\n\n> three\n\nKept.',
+            f'**[b.cc:1]({at}/3/b.cc#1)**\n\n> B1\n\nWhy?'])
+        # Asked of the agent instead, with no session to ask: refused, and no draft is made.
+        with self.assertRaises(review.Refusal):
+            self.rv.comment({'key': thread['key'], 'side': 'disk', 'start': 4, 'end': 4, 'text': 'What does it mean?', 'thread': 'gr-c4', 'ask': True})
+        self.assertEqual(self.rv.listing()['toPush'], 2)
+
+    def test_the_agent_drafts_a_reply_in_a_thread_by_its_id(self):
+        kept = self.rv.source.add_drafts({'comments': [{'thread': 'gr-c6', 'text': 'Reworded.'}, {'path': 'a.cc', 'start': 3, 'text': 'A note.'}]})
+        self.assertEqual([self.rv.source.pushed_form(comment)['where'] for comment, _ in kept],
+                         ['COMMIT_MSG:9, a reply in its thread on Gerrit', 'a.cc:3'])
+        self.assertEqual([is_placed for _, is_placed in kept], [True, True])
+        draft = next(each for each in self.rv.listing()['threads'] if each.get('replyTo') == 'gr-c6')
+        self.assertEqual((draft['start'], draft['quote'], draft['entries'][0]['text']), (9, 'Body line.', 'Reworded.'))
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.source.add_drafts({'comments': [{'thread': 'gr-none', 'text': 'Where?'}]})
+        self.assertIn('no thread gr-none', str(refused.exception))
+
+    def test_the_threads_print_with_their_ids_for_the_agent(self):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            review.forge_threads(self.rv.session)
+        said = said.getvalue()
+        self.assertIn('7 threads of proj/src#77 on Gerrit', said)
+        self.assertIn('Thread gr-c4 · unresolved · patch set 2 · a.cc:4 · https://gerrit.example.com/c/proj/src/+/77/comment/c4/', said)
+        self.assertIn('Thread gr-c3 · resolved · patch set 1 · outdated · a.cc:3 · ', said)
+        self.assertIn('Thread gr-c5 · unresolved · a.cc:2 (base) · ', said)
+        self.assertIn('rick (AI), 2026-12-02T10:00:01Z:', said)
+
+    def test_nothing_is_pushed_to_gerrit_and_the_refusal_says_what_a_push_would_need(self):
+        self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
+        for pushed in (lambda: self.rv.source.push(threading.Lock()), lambda: self.rv.source.submit('COMMENT', threading.Lock()),
+                       lambda: self.rv.source.settle('gr-c1', True, threading.Lock()),
+                       lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-push', {})):
+            with self.assertRaises(review.Refusal) as refused:
+                pushed()
+            self.assertIn('Nothing is posted to Gerrit from here', str(refused.exception))
+            self.assertIn('credential', str(refused.exception))
+
+    def test_the_page_loading_asks_gerrit_again_once_what_it_has_is_old(self):
+        told = self.told()
+        write(self.rv.folder, {'gerrit.json': json.dumps({**told, 'checked': time.time() - self.gerrit.FRESH - 1})})
+        answered = {**told, 'data': {**told['data'], 'comments': told['data']['comments'][:1]}}
+        with mock.patch.object(self.gerrit, 'fetch', return_value=answered) as fetched:
+            self.rv.source.on_page_load(None)
+            for _ in range(100):
+                if self.rv.session not in review.KINDS['revisions'].fetching:
+                    break
+                time.sleep(0.02)
+        self.assertEqual(fetched.call_args.args[:2], ('gerrit.example.com', 77))
+        self.assertEqual(set(self.threads()), {'gr-c1'})
+
+    def test_gerrit_is_asked_with_no_credential_and_each_thread_is_placed_by_its_patch_sets_text(self):
+        line = lambda id, at, text, **more: {'id': id, 'line': at, 'patch_set': 2, 'message': text, 'updated': '2026-12-01 10:00:00.000000000',
+                                              'author': {'name': 'rick'}, **more}
+        answers = {
+            '/changes/77/detail?o=ALL_REVISIONS': {'project': 'proj/src', '_number': 77, 'subject': 'Add things', 'status': 'NEW',
+                                                   'owner': {'name': 'me'}, 'current_revision': 'r2', 'unresolved_comment_count': 1,
+                                                   'revisions': {'r1': {'_number': 1}, 'r2': {'_number': 2}}},
+            '/changes/77/comments': {'a.cc': [line('c1', 3, 'Why?', unresolved=True, is_ai=True),
+                                              line('c2', 3, 'Done.', in_reply_to='c1'),
+                                              # A range ending before a line's first character has none of that line.
+                                              line('c3', 4, 'These.', side='PARENT', range={'start_line': 2, 'start_character': 0, 'end_line': 4, 'end_character': 0})],
+                                     '/PATCHSET_LEVEL': [{'id': 'c4', 'patch_set': 2, 'message': 'LGTM', 'updated': '2026-12-01 11:00:00.000000000',
+                                                          'author': {'_account_id': 5}}]},
+            '/changes/77/revisions/2/files/a.cc/content': base64.b64encode(b'one\n\nthree\nfour\n'),
+            '/changes/77/revisions/2/files/a.cc/content?parent=1': base64.b64encode(b'one\ntwo\nthree\nfour\n'),
+            '/changes/77/revisions/2/files/%2FCOMMIT_MSG/diff': {'content': [{'ab': ['Parent: x', '']}, {'a': ['Old'], 'b': ['Add things']}]},
+        }
+        asked = []
+
+        def answer(host, path, is_json=True):
+            asked.append((host, path, is_json))
+            return answers[path]
+        with mock.patch.object(self.gerrit, 'asked', answer):
+            got = self.gerrit.fetch('gerrit.example.com', 77, {})
+        self.assertEqual(got['data']['change'], {'project': 'proj/src', 'number': 77, 'title': 'Add things', 'state': 'open', 'author': 'me',
+                                                 'patchSet': 2, 'unresolved': 1})
+        self.assertEqual(got['data']['message'], 'Parent: x\n\nAdd things')
+        by_id = {c['id']: c for c in got['data']['comments']}
+        self.assertEqual([(c['start'], c['end'], c['side'], c['replies'], c['unresolved'], c['isAi'], c['time']) for c in (by_id['c1'], by_id['c3'])],
+                         [(3, 3, 'REVISION', None, True, True, '2026-12-01T10:00:00Z'), (2, 3, 'PARENT', None, False, False, '2026-12-01T10:00:00Z')])
+        self.assertEqual((by_id['c4']['author'], by_id['c4']['start']), ('account 5', None))
+        # A thread is placed by its first comment's lines in its patch set, the nearest lines that are not blank around them.
+        self.assertEqual(got['places'], {'c1': {'quote': 'three', 'line': 3, 'before': 'one', 'after': 'four'},
+                                         'c3': {'quote': 'two\nthree', 'line': 2, 'before': 'one', 'after': 'four'}, 'c4': {}})
+        self.assertEqual([thread['unresolved'] for thread in self.gerrit.threads(got['data']['comments'])], [False, False, False])
+        # Asked again, the texts of the threads it placed are not read again, nor a patch set's description.
+        asked.clear()
+        with mock.patch.object(self.gerrit, 'asked', answer):
+            self.gerrit.fetch('gerrit.example.com', 77, got)
+        self.assertEqual([path for _, path, _ in asked], ['/changes/77/detail?o=ALL_REVISIONS', '/changes/77/comments'])
+        # Not reached: what it had, and why.
+        with mock.patch.object(self.gerrit, 'asked', side_effect=self.gerrit.Refused('Gerrit not reached (offline?)')):
+            kept = self.gerrit.fetch('gerrit.example.com', 77, got)
+        self.assertEqual((kept['data'], kept['error']), (got['data'], 'Gerrit not reached (offline?)'))
+
+    def test_lines_are_found_again_where_they_read_the_same_nearest_to_where_they_were(self):
+        found = self.gerrit.found
+        place = {'quote': 'x', 'line': 2, 'before': 'a', 'after': 'b'}
+        self.assertEqual(found(place, ['x', 'c', 'a', 'x', 'b']), (4, 4, True))
+        self.assertEqual(found({**place, 'before': '?', 'after': '?'}, ['x', 'c', 'a', 'x', 'b']), (1, 1, True))
+        self.assertEqual(found(place, ['a', 'y']), (2, 2, False))
+        self.assertIsNone(found({}, ['a']))
+
+
 class GoogleDocs(unittest.TestCase):
     """A review of Google Docs against their Markdown, gdocsync's export: the Google Doc's text the older,
     the Markdown's the newer; the docs' comments as threads on what they quote; Publish running its command

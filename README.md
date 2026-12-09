@@ -42,7 +42,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
 | `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `round.py`, a round of them a commit closed, to read; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
-| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `forges.js` the forges a review's change may be on (GitHub, Gerrit), each by its name, what it calls a change and whether drafts are pushed to it; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
 | `find_session.py` | finds a Claude desktop session by the title its sidebar shows and prints its ids, the current one and those before each `/clear`, with which of them hold recorded edits: what `/redpen @title` opens another session's review by. It reads the app's own session files (`~/Library/Application Support/Claude/claude-code-sessions/`), an undocumented format |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
@@ -726,6 +726,59 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.
 
+### A review of a Gerrit CL
+
+`review.py --git REPO --cl CL [--head REV] [--base REV]` reviews a CL's commit against its parent as a
+review of two revisions, with Gerrit as its forge where a PR's has GitHub (`base/gerrit.py`; `class Gerrit`
+beside `class GitHub` in `code/plugins/revisions.py`). What is said above of a PR's review holds of a CL's,
+in Gerrit's words (`code/page/forges.js` names each forge to the page), but for what follows.
+
+- `CL` is the change's number, its URL on a Gerrit host or `crrev.com/c/N` (`named()`); a number alone is
+  on the host depot_tools keeps for its branch (`branch.<name>.gerritserver`), else on
+  `chromium-review.googlesource.com`. The head is `--head`, else the CL's branch in the checkout
+  (`branch.<name>.gerritissue`), else `HEAD`; the base `--base`, else the head's parent. The review is
+  named by the CL and the checkout (`cl-<host>-<N>-<hash>`), so an amended head keeps what was accepted.
+- Gerrit is read with no credential, as a public change is, by its REST API: the change
+  (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
+  file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
+  one's number, the nearest lines over and under them) in `review/gerrit.json`. A page load asks again
+  once that is older than five minutes, behind the page. Nothing is written to Gerrit.
+- The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
+  `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
+- Every thread on Gerrit is a thread on the page, read only (`Gerrit.threads()`), in the forge's colour,
+  each comment its author's (an AI reviewer's said so), with **Open on Gerrit ↗**, the thread's state
+  (unresolved, resolved) and its patch set where that is not the latest. It stands on the lines of the
+  review's text that read as its lines did in its patch set (`found()`: the copy with the same lines
+  around it, else the nearest); where none read so now, on the line it was at, **outdated**, with the
+  lines as they were. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
+  patch set as a whole (`/PATCHSET_LEVEL`), or on a file the review has not (one an older patch set
+  changed), is on `COMMIT_MSG`, whole, its note saying what it is on.
+- A resolved thread is one line, "Resolved on Gerrit · who · N said · its first words", which opens it
+  (`settledFold` in `threadBox()`); stepped to, it is open. The Comments drawer lists it dimmed.
+- A thread takes a reply from here: **Reply** at its foot opens the box, **Draft reply** keeps what is
+  written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown under
+  the thread ("Your draft of a reply to … for Gerrit"); **Ask Claude** asks the session about the thread
+  instead, a conversation under it that stays on the page, and **Draft this** on an answer makes that
+  the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
+  files, so none goes into a review's text for want of a hunk.
+- Nothing is pushed: the page offers **Copy N drafts** where a PR's has Push (GET `/drafts`,
+  `Source.drafts_text()`), each draft with a link to the thread it answers
+  (`…/+/N/comment/<id>/`) or to its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
+  `#b<line>` on the base), its quote and its text; the Review drawer's **To Gerrit** says the same, and
+  POST `/github-push`, `/github-submit` and `/github-resolve` are refused with what a push would need.
+  That is a Gerrit credential of yours in the server's environment (`git credential-luci`, or
+  `.gitcookies`), with which each draft would go as a draft of yours on the change (`PUT
+  /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` or `range`, `in_reply_to`, `message`,
+  `unresolved`), still yours to publish there. Not built.
+- `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
+  what was said; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one
+  (`Source.add_drafts()`), the agent's draft till you accept or reword it. Both serve a PR's review too,
+  whose threads take no reply from here.
+- Edits that answer a thread are made in the checkout and reviewed as any edits are, in the session's own
+  review; amended into the CL's commit and the command run again, they are in the CL's review, beside
+  the thread, what was accepted before still accepted. A change proposed without making it goes in the
+  reply as a suggested change (**Suggest**).
+
 ### A review of Google Docs against their Markdown
 
 `review.py --gdocs EXPORT [--publish CMD] [--refresh CMD]` reviews what a push would change in each
@@ -1034,6 +1087,7 @@ doc page). `~/.docdiff/<name>/` keeps what its reviews kept, and `~/.docdiff/clo
 | `server.py` | the server (127.0.0.1:7878): the index of every review, `/code/…` handed to `code/review.py`, run as it is on disk; `--restart`, `--stop`, and `--install-agent` for a LaunchAgent that keeps it running |
 | `channel.py` | the channel from a page to the agent: the asks a page sends, kept in a log (`code/`'s `sent.jsonl`), each handed over once, with `handed.jsonl` beside it saying by what |
 | `rendered_diff.py` | the diff of rendered Markdown: a doc rendered by pandoc, split into its blocks and diffed block by block, a lightly edited block word by word; texts in, HTML out, no repository read. The review page's Rendered view shows a `.md` file with it |
+| `gerrit.py` | Gerrit's REST API, read with no credential: a CL named, what the page says of it, its comments as threads, each with the lines it was made on, and its addresses there; nothing is written to Gerrit. `github.py` is GitHub's, for a PR |
 | `respec.py` | what a ReSpec spec's render needs on the review page: `RENDER`, the script its frame runs after the spec, `undated()`, and the marks that place the review page's rendered blocks in the source |
 | `tokens.css` | the colours of every page, light and dark, warm greys on Monaco's own grounds (white, `#1e1e1e`): the index reads it at each request, and the review page and its Rendered view's frame link it as their `page/tokens.css` |
 

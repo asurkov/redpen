@@ -72,7 +72,7 @@
   --mine: var(--changed);
   --drafted: var(--accent);
   --talk: var(--amber);
-  --github: var(--added);
+  --theirs: var(--added);
 }
 
 .thread[data-kind] {
@@ -91,8 +91,31 @@
   --hue: var(--talk);
 }
 
-.thread[data-kind='github'] {
-  --hue: var(--github);
+.thread[data-kind='theirs'] {
+  --hue: var(--theirs);
+}
+
+/* A thread resolved on its forge (a CL's on Gerrit, which shows those too): quieter than an open one, and one
+   line until opened (threadBox()'s fold), who began it and its first words. */
+.thread.settled {
+  --hue: var(--dim);
+}
+
+.thread .settledFold summary {
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.thread .settledFold .folded {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .thread[data-kind].current {

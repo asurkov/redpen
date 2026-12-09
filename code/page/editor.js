@@ -1,5 +1,6 @@
 // The diff editor: one file's two texts inline, a bar of buttons under each change, the comment
 // button and box, and under a commented line its thread: the comments and Claude's answers.
+import { forgeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
 
 const languageByEnding = {
@@ -25,30 +26,38 @@ export const awaitedWords = (agent, delivery, inText) => ({
 
 // Where a comment being written goes, by the review's delivery (review.py's Review.delivery()): 'now',
 // to the agent at once, by its waiting command or by the Claude Code mod of its idle session; 'turn', by
-// that mod once the session's turn ends; 'github', a PR review's, to GitHub once Push sends it; else with
+// that mod once the session's turn ends; a forge's (forges.js): 'github', a PR review's, to GitHub once Push
+// sends it; 'gerrit', a CL review's, to Gerrit once you post it there yourself; else with
 // the user's next message in the chat. inText: why a PR's comment has no line GitHub takes one on, so that
 // the push puts it in the review's text, by its place: 'lines', it is on lines no hunk of the diff has;
 // 'place', on none, a whole file, a folder or an item of the overview.
-export const goesWords = (agent, delivery, inText) =>
-  delivery === 'github' ? `A draft until Push sends it to your pending review on GitHub${!inText ? ''
-    : `, in the review's text: ${inText === 'lines' ? 'no hunk of the PR\'s diff has these lines' : 'it is on no lines of the PR\'s diff'}`}`
+export const goesWords = (agent, delivery, inText) => {
+  const forge = forgeOf(delivery);
+  if (forge && !forge.pushes) {
+    return `A draft for ${forge.name} until you post it there: Copy takes it`;
+  }
+  return forge ? `A draft until Push sends it to your pending review on ${forge.name}${!inText ? ''
+    : `, in the review's text: ${inText === 'lines' ? `no hunk of the ${forge.change}'s diff has these lines` : `it is on no lines of the ${forge.change}'s diff`}`}`
     : delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
       : `Goes to ${agent} with your next message in the chat`;
+};
 
-// What the page calls a comment on a part of the review, by the review's delivery: a PR review's is a
-// comment for GitHub, which revises nothing here, Comment; any other is for the agent to revise by, Revise.
+// What the page calls a comment on a part of the review, by the review's delivery: a PR's or a CL's review's
+// is a comment for its forge, which revises nothing here, Comment; any other is for the agent to revise by, Revise.
 // verb, its button's word; title(of), what the button says it does, and placeholder(of), what its box asks
 // for, of: 'change', 'selection' (the text selected in a rendered doc), 'text' (text no change is in),
 // 'file', 'folder' or 'item' (of the overview); head(place), what a box at its lines says it is on. canAsk:
 // a session made the PR's review, so its box asks the agent by default, and drafts for GitHub beside that.
 export function commentWords(agent, delivery, canAsk) {
-  const isForGitHub = delivery === 'github';
+  const forge = forgeOf(delivery);
+  const isForGitHub = Boolean(forge);
+  const untilSent = `a draft until you ${forge?.pushes ? 'push' : 'post'} it`;
   const titles = {
-    change: ['on this change in the PR', `this change with ${agent}: what to change, or what to ask before you accept`],
-    selection: ['on the text selected, in the PR', `the text selected with ${agent}: what to change in it, or what to ask`],
-    file: ['on the whole file in the PR', `the whole file with ${agent}: what to change, or what to ask before you accept`],
-    folder: ['on this folder in the PR', `this folder with ${agent}`],
-    item: ['on this item in the PR', `this item with ${agent}`],
+    change: [`on this change in the ${forge?.change}`, `this change with ${agent}: what to change, or what to ask before you accept`],
+    selection: [`on the text selected, in the ${forge?.change}`, `the text selected with ${agent}: what to change in it, or what to ask`],
+    file: [`on the whole file in the ${forge?.change}`, `the whole file with ${agent}: what to change, or what to ask before you accept`],
+    folder: [`on this folder in the ${forge?.change}`, `this folder with ${agent}`],
+    item: [`on this item in the ${forge?.change}`, `this item with ${agent}`],
   };
   const asks = {
     change: 'What to change, or what to ask before you accept',
@@ -59,10 +68,10 @@ export function commentWords(agent, delivery, canAsk) {
   };
   return {
     verb: isForGitHub ? 'Comment' : 'Revise',
-    title: of => (isForGitHub ? `Comment ${titles[of][0]}: ${canAsk ? `ask ${agent} about it, or draft a comment for GitHub` : 'a draft until you push it'}`
+    title: of => (isForGitHub ? `Comment ${titles[of][0]}: ${canAsk ? `ask ${agent} about it, or draft a comment for ${forge.name}` : untilSent}`
       : `Revise ${titles[of][1]}`),
-    placeholder: of => (isForGitHub ? 'Your comment on the PR, a draft until you push it' : asks[of]),
-    head: place => (isForGitHub ? `Comment on ${place} in the PR` : `Revise ${place} with ${agent}`),
+    placeholder: of => (isForGitHub ? `Your comment on the ${forge.change}, ${untilSent}` : asks[of]),
+    head: place => (isForGitHub ? `Comment on ${place} in the ${forge.change}` : `Revise ${place} with ${agent}`),
   };
 }
 
@@ -535,9 +544,9 @@ export class DiffView {
       agent: this.agent,
       delivery: this.delivery,
       isCurrent: thread.id === this.currentThread,
-      send: text => {
+        send: (text, asked) => {
         const { side, start, end, quote, anchor, anchorSide } = thread;
-        this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id });
+        this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id, ...asked });
         this.replyIn(null);
       },
       cancel: () => this.replyIn(null),
@@ -639,7 +648,7 @@ export class DiffView {
     // githubUrl()); lines taken away, by the line of the text shown they stood at.
     const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
     if (url) {
-      githubButton(bar, () => url, 'Open these lines among the PR\'s files on GitHub');
+      githubButton(bar, () => url, forgeOf(this.delivery));
     }
     return zone;
   }
@@ -723,10 +732,10 @@ export class DiffView {
     // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text
     // (the page's inTextWhy()): its box says so.
     const inText = this.handlers.inTextWhy?.(target);
-    // On GitHub, a suggested change: the lines as they read, to be edited into what they should read. GitHub
-    // takes one on the newer text's lines alone, in a comment on them.
+    // On GitHub and on Gerrit, a suggested change: the lines as they read, to be edited into what they should
+    // read. Each takes one on the newer text's lines alone, in a comment on them.
     const shown = this.shown.getModel();
-    const canSuggest = this.delivery === 'github' && target.side === this.sides.right && !target.isFile && !target.isRemoved && !inText;
+    const canSuggest = Boolean(forgeOf(this.delivery)) && target.side === this.sides.right && !target.isFile && !target.isRemoved && !inText;
     const box = node.appendChild(threadBox(null, { text: '' }, {
       agent: this.agent,
       delivery: this.delivery,
@@ -844,10 +853,10 @@ export function commentButton(parent, words, title, open, kind) {
   return made;
 }
 
-// In a PR's review, the way to lines among the PR's files on GitHub: url(), where they are there, asked as
-// the button is pressed.
-export function githubButton(parent, url, title) {
-  const made = button(parent, 'GitHub ↗', () => window.open(url(), '_blank', 'noopener'));
+// In a PR's or a CL's review, the way to lines among the change's files on its forge (forges.js): url(),
+// where they are there, asked as the button is pressed.
+export function githubButton(parent, url, forge, title = `Open these lines among the ${forge.change}'s files on ${forge.name}`) {
+  const made = button(parent, `${forge.name} ↗`, () => window.open(url(), '_blank', 'noopener'));
   made.title = title;
   return made;
 }
@@ -886,9 +895,12 @@ export function threadBox(thread, writing, on) {
   const box = document.createElement('div');
   box.className = on.head ? 'commentBox'
     : `thread${lastSaid(thread)?.by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
-  // A PR review's comment says its kind by its colour (thread.css).
-  if (thread && on.delivery === 'github') {
+  // A PR's or a CL's review's comment says its kind by its colour (thread.css); a thread on the forge that is
+  // resolved there, that it is (a CL's on Gerrit, which shows those too).
+  const forge = forgeOf(on.delivery);
+  if (thread && forge) {
     box.dataset.kind = threadKind(thread);
+    box.classList.toggle('settled', Boolean(thread.isResolved));
   }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
@@ -896,13 +908,28 @@ export function threadBox(thread, writing, on) {
     head.append(Object.assign(document.createElement('span'), { className: 'place', textContent: on.head }), spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
+  // A thread resolved on its forge is one line until opened, or stepped to: who began it, how many words it
+  // has and its first; opened, all of it, as an open one shows. Not while a reply is written in it, nor
+  // once the agent was asked about it.
+  let body = box;
+  if (thread?.isResolved && !writing && !thread.asked?.length) {
+    const fold = box.appendChild(document.createElement('details'));
+    fold.className = 'settledFold';
+    fold.open = Boolean(on.isCurrent) || shownSettled.has(thread.id);
+    fold.addEventListener('toggle', () => shownSettled[fold.open ? 'add' : 'delete'](thread.id));
+    const count = thread.entries.length;
+    fold.appendChild(document.createElement('summary')).textContent = `Resolved on ${thread.origin} · ${whoSaid(thread.entries[0], on.agent)}`
+      + `${count > 1 ? ` · ${count} said` : ''} · ${thread.entries[0].text.trim().split('\n')[0]}`;
+    body = fold.appendChild(document.createElement('div'));
+    body.className = 'folded';
+  }
   // What became of the lines it quotes, where they read otherwise now (on.since, {was, now}): the two, word
   // by word, in a fold that is open.
   if (thread && on.since) {
-    const fold = box.appendChild(document.createElement('details'));
+    const fold = body.appendChild(document.createElement('details'));
     fold.className = 'since';
     fold.open = true;
-    fold.appendChild(document.createElement('summary')).textContent = 'Changed since your comment';
+    fold.appendChild(document.createElement('summary')).textContent = thread.origin ? 'Changed since the comment' : 'Changed since your comment';
     fold.appendChild(wordsDiff(on.since.was, on.since.now));
   }
   // A draft for elsewhere is its thread's one entry; what was asked of the agent about it, and its answers
@@ -911,11 +938,14 @@ export function threadBox(thread, writing, on) {
   const canReply = Boolean(draft && thread.canAsk && on.reply && !writing);
   // A PR's page: what is not a draft for GitHub nor GitHub's own is said with the agent, and goes its way
   // (on.askDelivery); a new comment is asked of it by default where it can be asked (on.canAsk).
-  const isForGitHub = on.delivery === 'github';
+  const isForGitHub = Boolean(forge);
   const isConversation = isForGitHub && Boolean(thread && !draft && !thread.origin);
   const isAsking = isForGitHub && !thread && on.canAsk;
+  // A thread on the forge that takes a reply from here (a CL's on Gerrit): the reply is a draft for it, or,
+  // asked of the agent, a discussion under the thread, which stays here.
+  const isTheirs = Boolean(thread?.origin && thread.canReply);
   const talked = isConversation || isAsking ? on.askDelivery : on.delivery;
-  let discussion = box;
+  let discussion = body;
   if (draft) {
     box.appendChild(draftCard(thread, draft, { ...on, reply: canReply && on.reply }));
     if (thread.asked?.length || writing) {
@@ -940,9 +970,9 @@ export function threadBox(thread, writing, on) {
   // A conversation with the agent on a PR's page, said to be one, as the discussion under a draft is: one
   // asked under a draft deleted since, said to be so.
   if (isConversation) {
-    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : 'stays here, not sent to GitHub'));
+    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge.name}`));
   }
-  for (const entry of draft ? thread.asked || [] : [...(thread?.entries || []), ...(thread?.asked || [])]) {
+  const drawEntry = entry => {
     const row = discussion.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
@@ -956,10 +986,12 @@ export function threadBox(thread, writing, on) {
     if (canReply) {
       button(head, 'Reply', on.reply, 'quiet').title = `Reply to ${on.agent} about the draft`;
     }
-    // An answer in a conversation on a PR's page is a draft for GitHub at a click, the conversation under it.
-    if (isConversation && entry.by === 'claude' && on.draftThread) {
+    // An answer in a conversation on a PR's page is a draft for GitHub at a click, the conversation under it;
+    // one under a thread on Gerrit, a draft of a reply in that thread.
+    if ((isConversation || isTheirs) && entry.by === 'claude' && on.draftThread) {
       button(head, 'Draft this', () => on.draftThread(thread.id, entry.time), 'quiet')
-        .title = `Make this answer a draft for GitHub, ${on.agent}'s to accept or edit; the conversation stays under it`;
+        .title = isTheirs ? `Make this answer a draft of a reply in the thread on ${thread.origin}, ${on.agent}'s to accept or edit`
+          : `Make this answer a draft for ${forge.name}, ${on.agent}'s to accept or edit; the conversation stays under it`;
     }
     entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });
     leftWhy(row, entry);
@@ -975,10 +1007,18 @@ export function threadBox(thread, writing, on) {
         way.textContent = `Changed ${name}`;
       }
     }
+  };
+  (draft ? [] : thread?.entries || []).forEach(drawEntry);
+  // What was said with the agent under a thread from elsewhere, apart from the thread's own words.
+  if (thread?.origin && thread.asked?.length) {
+    discussion = box.appendChild(document.createElement('div'));
+    discussion.className = 'discussion';
+    discussion.appendChild(discussionCaption('div', on.agent, `stays here, not sent to ${thread.origin}`));
   }
+  (thread?.asked || []).forEach(drawEntry);
   const last = lastSaid(thread);
-  // What is asked of the agent under a draft for elsewhere goes its own way there (on.askDelivery).
-  const isAsked = Boolean(draft && thread.asked?.length);
+  // What is asked of the agent under a draft for elsewhere, or under a thread there, goes its own way (on.askDelivery).
+  const isAsked = Boolean((draft || thread?.origin) && thread.asked?.length);
   const awaited = draft && !isAsked ? null
     : awaitedWords(on.agent, isAsked ? on.askDelivery : talked, isAsked || isConversation ? null : thread?.inText)[last?.state];
   // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in its own
@@ -994,9 +1034,10 @@ export function threadBox(thread, writing, on) {
   foot.className = 'foot';
   if (writing) {
     const input = discussion.appendChild(document.createElement('textarea'));
-    input.placeholder = isAsked ? `Reply to ${on.agent} about the draft`
-      : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
-        : thread ? `Reply to ${on.agent}` : isAsking ? `Ask ${on.agent} about it, or draft a comment for GitHub` : on.placeholder;
+    input.placeholder = isTheirs ? `Your reply in the thread on ${thread.origin}, a draft until you post it${on.canAsk ? `; or ask ${on.agent} about the thread` : ''}`
+      : isAsked ? `Reply to ${on.agent} about the draft`
+        : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
+          : thread ? `Reply to ${on.agent}` : isAsking ? `Ask ${on.agent} about it, or draft a comment for ${forge.name}` : on.placeholder;
     input.value = writing.text;
     input.addEventListener('input', () => {
       writing.text = input.value;
@@ -1009,7 +1050,9 @@ export function threadBox(thread, writing, on) {
         writing.hasKeys = false;
       }
     }));
-    const send = (asked = isAsking ? { ask: true } : {}) => input.value.trim() && on.send(input.value, asked);
+    // In a thread on the forge, the agent is asked once it was asked there before; else the reply is drafted.
+    const isAskingThere = isTheirs && isAsked && on.canAsk;
+    const send = (asked = isAsking || isAskingThere ? { ask: true } : {}) => input.value.trim() && on.send(input.value, asked);
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -1018,7 +1061,7 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText), spring());
+    foot.append(goesWords(on.agent, draft || isAskingThere ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
@@ -1030,20 +1073,31 @@ export function threadBox(thread, writing, on) {
     }
     // Beside Ask, the comment drafted for GitHub, as a PR's page with no one to ask makes every one.
     if (isAsking) {
-      button(foot, 'Draft for GitHub', () => send({}), 'quiet').title = goesWords(on.agent, on.delivery, on.inText);
+      button(foot, `Draft for ${forge.name}`, () => send({}), 'quiet').title = goesWords(on.agent, on.delivery, on.inText);
     }
-    button(foot, isAsked ? 'Add reply' : draft ? `Ask ${on.agent}` : thread ? 'Add reply' : isAsking ? `Ask ${on.agent}`
-      : commentWords(on.agent, on.delivery).verb, () => send(), 'main');
+    // In a thread on the forge: the reply drafted for it, and the agent asked about the thread, the other
+    // one beside the one Enter sends.
+    if (isTheirs && on.canAsk) {
+      button(foot, isAskingThere ? 'Draft reply' : `Ask ${on.agent}`, () => send(isAskingThere ? {} : { ask: true }), 'quiet')
+        .title = isAskingThere ? goesWords(on.agent, on.delivery) : `Ask ${on.agent} about the thread, under it: it stays here, not sent to ${thread.origin}`;
+    }
+    button(foot, isTheirs ? (isAskingThere ? `Ask ${on.agent}` : 'Draft reply')
+      : isAsked ? 'Add reply' : draft ? `Ask ${on.agent}` : thread ? 'Add reply' : isAsking ? `Ask ${on.agent}`
+        : commentWords(on.agent, on.delivery).verb, () => send(), 'main');
     writing.input = input;
   } else if (thread.origin) {
     elsewhereFoot(foot, thread, on.settle);
+    // A thread that takes a reply from here: a draft for the forge, which shows after the thread.
+    if (isTheirs && on.reply) {
+      button(foot, 'Reply', on.reply, 'quiet').title = `Draft a reply in the thread, to post on ${thread.origin}${on.canAsk ? `, or ask ${on.agent} about it` : ''}`;
+    }
   } else {
     // A conversation on a PR's page, turned into a draft for GitHub: the agent's last answer, else the comment.
     if (isConversation && on.draftThread) {
       const hasAnswer = thread.entries.some(entry => entry.by === 'claude');
-      button(foot, 'Draft for GitHub', () => on.draftThread(thread.id), 'quiet').title = hasAnswer
-        ? `Make ${on.agent}'s last answer a draft for GitHub, to accept or edit; the conversation stays under it`
-        : 'Make your comment a draft for GitHub; the conversation stays under it';
+      button(foot, `Draft for ${forge.name}`, () => on.draftThread(thread.id), 'quiet').title = hasAnswer
+        ? `Make ${on.agent}'s last answer a draft for ${forge.name}, to accept or edit; the conversation stays under it`
+        : `Make your comment a draft for ${forge.name}; the conversation stays under it`;
     }
     if (!draft && thread.entries.some(entry => entry.state !== 'draft')) {
       button(foot, 'Reply', on.reply, 'quiet');
@@ -1056,10 +1110,10 @@ export function threadBox(thread, writing, on) {
   return box;
 }
 
-// What a PR review's comment is, at a glance, by its colour (thread.css), here and in the Comments drawer:
-// your draft for GitHub, the agent's draft made for you (review.py --draft), a discussion with the agent
-// that goes nowhere else, or a thread on GitHub.
-export const threadKind = thread => (thread.origin ? 'github' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine');
+// What a PR's or a CL's review's comment is, at a glance, by its colour (thread.css), here and in the
+// Comments drawer: your draft for the forge, the agent's draft made for you (review.py --draft), a
+// discussion with the agent that goes nowhere else, or a thread on the forge, theirs.
+export const threadKind = thread => (thread.origin ? 'theirs' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine');
 
 // A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
 // it; tag, div or a fold's summary.
@@ -1073,6 +1127,8 @@ function discussionCaption(tag, agent, rest) {
 // The drafts for elsewhere whose folded discussion the user opened, by their threads' ids: open through the
 // redraws.
 const shownDiscussions = new Set();
+// And the threads resolved elsewhere that the user opened.
+const shownSettled = new Set();
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
@@ -1091,7 +1147,8 @@ function draftCard(thread, draft, on) {
   // Whose, where to and when in one span: copied, one line.
   const said = head.appendChild(document.createElement('span'));
   said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
-  said.append(` for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  // One that answers a thread there says so, and whom.
+  said.append(`${thread.replyTo ? ` of a reply${thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : ''}` : ''} for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
   head.append(spring());
   entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
   leftWhy(card, draft);
@@ -1104,7 +1161,7 @@ function draftCard(thread, draft, on) {
   // Its state in a word or two, a hint: what becomes of it, the longer words, shows on hover.
   const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: { draft: 'Not pushed', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
+    className: 'status', textContent: { draft: forgeOf(on.delivery)?.pushes ? 'Not pushed' : 'Not posted', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
   // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
   if (draft.draftedBy && on.acceptDraft) {
@@ -1120,7 +1177,8 @@ function draftCard(thread, draft, on) {
   if (thread.url || thread.lineUrl) {
     const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
     if (!thread.url) {
-      way.querySelector('a').title = `Its lines among the PR's files on ${thread.goesTo}`;
+      way.querySelector('a').title = thread.replyTo ? `The thread it answers on ${thread.goesTo}`
+        : `Its lines among the ${forgeOf(on.delivery)?.change}'s files on ${thread.goesTo}`;
     }
   }
   return card;
@@ -1180,21 +1238,22 @@ function wordsDiff(was, now) {
   return shown;
 }
 
-// Who said an entry of a thread: the agent, a GitHub user by their login, a Google Docs user by their name,
-// or the user.
+// Who said an entry of a thread: the agent, a GitHub user by their login, a Gerrit or a Google Docs user by
+// their name, or the user.
 export function whoSaid(entry, agent) {
   // A draft the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
-  return entry.by === 'claude' ? agent : entry.by === 'github' ? `@${entry.author}` : entry.by === 'gdocs' ? entry.author
+  return entry.by === 'claude' ? agent : entry.by === 'github' ? `@${entry.author}` : entry.by === 'gdocs' || entry.by === 'gerrit' ? entry.author
     : entry.draftedBy ? `${entry.draftedBy}'s draft` : 'You';
 }
 
 // A way from a thread from elsewhere to where it is (a PR's on GitHub, a Google Doc's), or from a draft for
-// it to where it waits there: its link, opened in a new tab, and whether it is outdated there or what a
-// push does to its text (note).
+// it to where it waits there: its link, opened in a new tab, and whether it is outdated there, and what
+// else is said of it (note: what a push does to its text; a CL's thread on Gerrit, whether it is resolved,
+// and the patch set or the file it is on where the review shows neither).
 export function remoteWay(thread) {
   const way = document.createElement('span');
   way.className = 'remote';
-  const tag = thread.isOutdated ? 'outdated' : thread.note;
+  const tag = [thread.isOutdated && 'outdated', thread.note].filter(Boolean).join(' · ');
   if (tag) {
     way.append(Object.assign(document.createElement('span'), { className: 'state', textContent: tag }), ' ');
   }
