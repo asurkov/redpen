@@ -1467,6 +1467,14 @@ class Review:
             found['text'] = text
             write_atomic(self.folder / 'comments.json', json.dumps(comments, indent=1).encode())
 
+    def accept_draft(self, comment_id):
+        """Makes a draft the agent made for the user theirs as it reads, where the review's kind keeps such
+        (a PR review's draft for GitHub, the source's accept_draft())."""
+        accept = getattr(self.source, 'accept_draft', None)
+        if not accept:
+            raise Refusal(404, 'The page has no such draft.')
+        accept(comment_id)
+
     def send_now(self):
         """Sends the waiting comments to the command Claude keeps waiting for them (review.py --wait);
         with none waiting, they stay for the session's next message."""
@@ -3955,7 +3963,7 @@ def page_commit(h, session, body):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4003,6 +4011,9 @@ def post(h, path, body):
         return send_json(h, {})
     if found.group(2) == 'edit-comment':
         review.edit_comment(body.get('id'), body.get('text'))
+        return send_json(h, {})
+    if found.group(2) == 'accept-draft':
+        review.accept_draft(body.get('id'))
         return send_json(h, {})
     review.uncomment(body.get('id'))
     send_json(h, {})

@@ -625,7 +625,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   source's lines of the text selected or of the change. A draft stands in its thread as a block of its
   own, headed with whose draft it is and that it is for GitHub: under its text, its own foot says what
   becomes of it (a draft until a push sends it; once pushed, that it waits in your pending review), as
-  its state and not as an answer, and has **Edit**, which rewords it in place, **Ask Claude**, **Copy**,
+  its state and not as an answer, and has **Accept**, first and filled, on one the agent made (below),
+  **Edit**, which rewords it in place, **Ask Claude**, **Copy**,
   its text as written to paste on GitHub, and **Open on GitHub ↗**, its lines among the PR's files.
   **Ask Claude** opens a reply under the draft that is no draft itself: it asks the agent about the
   draft (to elaborate on it, to shorten or reword it) and goes to the session that made the review, as
@@ -691,9 +692,12 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   top, lines of the file as the head has it, or with `"side": "orig"` as it was at the base commit, none
   for the whole file), as drafts among your own: listed, pushed and submitted with them, each saying
   **Claude's draft** in its thread, not You, and in its row of the drawer's Comments, before its first
-  line (`Source.add_drafts()` in `plugins/revisions.py`), until you reword it with **Edit**: it is
-  yours then. A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
-  stands, the agent's draft from then on. It keeps
+  line (`Source.add_drafts()` in `plugins/revisions.py`), until you take it as it reads with **Accept**,
+  at its foot (`Source.accept_draft()`, the page's POST `/accept-draft`), or reword it with **Edit**: it is
+  yours then. Accepted, what was said of it with the agent till then folds under it into one line that
+  opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
+  written, or a word said since, shows it open again. A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
+  stands, the agent's draft from then on, to accept anew. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.

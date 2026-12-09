@@ -2044,6 +2044,28 @@ class Revisions(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             plain.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'text': 'Fine.'}]})
 
+    def test_the_agents_draft_accepted_is_the_users_own_as_it_reads_and_says_when(self):
+        [(draft, _)] = self.rv.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'end': 1, 'text': 'Lower case, please.'}]})
+        mine = self.drafted('b.md', 'Why this file?')
+        entry = lambda: {thread['id']: thread for thread in self.rv.listing()['threads']}[draft['id']]['entries'][0]
+        self.assertEqual((entry().get('draftedBy'), entry().get('accepted')), ('Claude', None))
+        self.rv.accept_draft(draft['id'])
+        accepted = entry()
+        self.assertEqual((accepted['text'], accepted.get('draftedBy'), accepted['state']), ('Lower case, please.', None, 'draft'))
+        self.assertLessEqual(draft['time'], accepted['accepted'])
+        # Nothing to accept: the user's own, one accepted already, one the page has not.
+        for comment_id, status in ((mine['id'], 409), (draft['id'], 409), ('gone', 404)):
+            with self.assertRaises(review.Refusal) as refused:
+                self.rv.accept_draft(comment_id)
+            self.assertEqual(refused.exception.status, status)
+        # Reworded by the agent since, it is the agent's draft, to accept anew.
+        self.rv.source.add_drafts({'comments': [{'id': draft['id'], 'text': 'Lower case, as the others.'}]})
+        self.assertEqual((entry().get('draftedBy'), entry().get('accepted')), ('Claude', None))
+        # A review of another kind keeps no such draft.
+        with self.assertRaises(review.Refusal) as refused:
+            review.Review(scratch.session()).accept_draft(draft['id'])
+        self.assertEqual(refused.exception.status, 404)
+
     def test_a_push_heads_the_pending_reviews_text_with_the_reviews_own(self):
         self.drafted('a.md', 'Lower case.')
         self.rv.comment({'key': listed(self.rv)['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})

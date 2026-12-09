@@ -351,6 +351,20 @@ class Source:
         self.keep_drafts(drafts)
         return True
 
+    def accept_draft(self, comment_id):
+        """Makes a draft the agent made for the user (add_drafts()) the user's own as it reads, no longer
+        said to be the agent's, and says when (accepted): what was said of it with the agent till then is
+        folded on the page."""
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found:
+            raise redpen.Refusal(404, 'The page has no such draft.')
+        if not found.get('draftedBy'):
+            raise redpen.Refusal(409, 'The draft is yours already.')
+        del found['draftedBy']
+        found['accepted'] = redpen.now()
+        self.keep_drafts(drafts)
+
     # The text of the user's review of a PR, which GitHub shows over the review's line comments: Claude
     # writes it when the page asks (review.py --outline, {"body"}), the user edits it there. Kept with the
     # drafts (text, {body, time, by, seen}): by, who left it as it reads ('claude' or 'user'); seen, the
@@ -502,9 +516,10 @@ class Source:
             bodies.append({**body, **place, 'quote': quote, **copy_of(lines, quote, place['start'], place['end'])})
         if problems:
             raise redpen.Refusal(400, 'No draft was kept:\n' + '\n'.join(problems))
-        # One reworded is the agent's draft as it reads now, whoever wrote it before.
+        # One reworded is the agent's draft as it reads now, whoever wrote it before, and to accept anew.
         for found, text in reworded:
             found.update(text=text, draftedBy=review.agent())
+            found.pop('accepted', None)
         if reworded:
             self.keep_drafts(drafts)
         kept = [found for found, _ in reworded] + [review.comment(body) for body in bodies]
@@ -556,7 +571,9 @@ class Source:
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
                                      'state': 'pushed' if is_pushed else 'draft', **({'left': c['left']} if c.get('left') else {}),
                                      # One the agent drafted for the user (add_drafts()): the page says whose.
-                                     **({'draftedBy': c['draftedBy']} if c.get('draftedBy') else {})}]})
+                                     **({'draftedBy': c['draftedBy']} if c.get('draftedBy') else {}),
+                                     # When the user accepted the agent's draft (accept_draft()).
+                                     **({'accepted': c['accepted']} if c.get('accepted') else {})}]})
         return out
 
     def pr(self):

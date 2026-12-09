@@ -541,6 +541,7 @@ export class DiffView {
       reply: () => this.replyIn(thread.id),
       uncomment: this.handlers.uncomment,
       editComment: this.handlers.editComment,
+      acceptDraft: this.handlers.acceptDraft,
       redraw: () => this.mark(this.threads),
       resolve: this.handlers.resolve,
       settle: this.handlers.settle,
@@ -854,6 +855,7 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // written. writing: {text}, kept as typed while the box is drawn again; its field is left in writing.input,
 // for the caller to focus. on: agent and delivery; isCurrent, the thread stepped to; send(text), cancel() and
 // reply(); uncomment(id), editComment(id, text) and redraw(), which draws the thread anew, for entrySaid();
+// acceptDraft(id), for draftCard();
 // resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
 // files the page can open; since, what became of the lines the thread quotes ({was, now}, the page's
 // sinceOf()), where they changed. For a comment being written: its placeholder; inText, why a PR's would go into
@@ -889,9 +891,22 @@ export function threadBox(thread, writing, on) {
     if (thread.asked?.length || writing) {
       discussion = box.appendChild(document.createElement('div'));
       discussion.className = 'discussion';
-      discussion.appendChild(Object.assign(document.createElement('div'), {
-        className: 'caption', textContent: `Discussion with ${on.agent} · stays here, not sent to ${thread.goesTo}`,
-      }));
+      const caption = `Discussion with ${on.agent} · stays here, not sent to ${thread.goesTo}`;
+      // The agent's draft accepted (draft.accepted, when), what was said of it till then is folded under it,
+      // a line that opens it; a reply being written, or a word said since, shows it open again.
+      if (draft.accepted && !draft.draftedBy && !writing && thread.asked.every(entry => !(entry.time > draft.accepted))) {
+        const fold = discussion.appendChild(document.createElement('details'));
+        fold.open = shownDiscussions.has(thread.id);
+        fold.addEventListener('toggle', () => shownDiscussions[fold.open ? 'add' : 'delete'](thread.id));
+        const count = thread.asked.length;
+        fold.appendChild(Object.assign(document.createElement('summary'), {
+          className: 'caption', textContent: caption.replace(' · ', ` · ${count} message${count === 1 ? '' : 's'} · `),
+        }));
+        discussion = fold.appendChild(document.createElement('div'));
+        discussion.className = 'folded';
+      } else {
+        discussion.appendChild(Object.assign(document.createElement('div'), { className: 'caption', textContent: caption }));
+      }
     }
   }
   for (const entry of draft ? thread.asked || [] : [...(thread?.entries || []), ...(thread?.asked || [])]) {
@@ -986,10 +1001,15 @@ export function threadBox(thread, writing, on) {
   return box;
 }
 
+// The drafts for elsewhere whose folded discussion the user opened, by their threads' ids: open through the
+// redraws.
+const shownDiscussions = new Set();
+
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
 // foot, what becomes of it (a push sends it, or it waits there to be submitted), said as its state and not as
-// an answer, and what is done to it: Edit, which rewords it; Ask, which opens a reply under it that asks the
+// an answer, and what is done to it: Accept, on one the agent made, which makes it the user's as it reads
+// (on.acceptDraft(id)); Edit, which rewords it; Ask, which opens a reply under it that asks the
 // agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
 // paste there (on.copy(thread)), while it is not there; and the way to it there, or to its lines there. on:
 // threadBox()'s.
@@ -1012,6 +1032,10 @@ function draftCard(thread, draft, on) {
   foot.append(Object.assign(document.createElement('span'), {
     className: 'status', textContent: awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
   }));
+  // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
+  if (draft.draftedBy && on.acceptDraft) {
+    button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = 'Make it your draft, as it reads';
+  }
   button(foot, 'Edit', () => startEdit(draft, on.redraw), 'quiet').title = 'Reword the comment';
   if (on.reply) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;

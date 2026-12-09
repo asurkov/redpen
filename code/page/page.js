@@ -2813,6 +2813,7 @@ function pageThread(thread, writing, on) {
     isCurrent: thread?.id === state.thread,
     uncomment,
     editComment,
+    acceptDraft,
     redraw: drawThreads,
     resolve,
     settle,
@@ -3389,6 +3390,11 @@ function editComment(id, text) {
   return posted('/edit-comment', { id, text }, { taken: () => (draftEdit.id = null), drawn: drawThreads });
 }
 
+// Makes a draft the agent made for GitHub the user's own, as it reads (draftCard()'s Accept).
+function acceptDraft(id) {
+  return posted('/accept-draft', { id });
+}
+
 // Draws the threads anew wherever they show, after what the page alone knows of one changed: a draft
 // opened to reword, or closed.
 function drawThreads() {
@@ -3540,7 +3546,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

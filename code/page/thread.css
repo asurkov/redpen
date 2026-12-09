@@ -257,6 +257,18 @@
   user-select: none;
 }
 
+/* Folded once the draft is accepted (threadBox()): its caption the line that opens it, what was said under it. */
+.thread .discussion summary.caption {
+  cursor: pointer;
+}
+
+.thread .discussion .folded {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 .thread .foot .remote {
   flex: none;
 }
