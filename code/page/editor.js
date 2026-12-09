@@ -937,8 +937,11 @@ export function threadBox(thread, writing, on) {
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
-    head.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
-    head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
+    // Who and when in one span: copied, one line.
+    const said = head.appendChild(document.createElement('span'));
+    said.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
+    said.append(` ${new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    head.append(spring());
     // Each word of the discussion under a draft takes a reply: the one box, at the discussion's end, where it will stand.
     if (canReply) {
       button(head, 'Reply', on.reply, 'quiet').title = `Reply to ${on.agent} about the draft`;
@@ -1061,8 +1064,11 @@ function draftCard(thread, draft, on) {
   const head = card.appendChild(document.createElement('div'));
   head.className = 'head';
   // One the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
-  head.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
-  head.append(`for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, spring());
+  // Whose, where to and when in one span: copied, one line.
+  const said = head.appendChild(document.createElement('span'));
+  said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
+  said.append(` for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  head.append(spring());
   entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
   leftWhy(card, draft);
   // While it is reworded, its box has Save and Cancel, and nothing else is done to it.
@@ -1071,8 +1077,10 @@ function draftCard(thread, draft, on) {
   }
   const foot = card.appendChild(document.createElement('div'));
   foot.className = 'foot';
+  // Its state in a word or two, a hint: what becomes of it, the longer words, shows on hover.
+  const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
+    className: 'status', textContent: { draft: 'Not pushed', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
   // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
   if (draft.draftedBy && on.acceptDraft) {
