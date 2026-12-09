@@ -694,6 +694,15 @@ async function openOwed($: EngineInterface) {
   }
 }
 
+// A review the session made before this start (a resume, a reload; a PR's review, made while the mod
+// counted git reviews alone): its row, as the end of the turn that made it would have set. Asked only of a
+// session with a record, while the row has no review.
+async function madeBefore($: EngineInterface) {
+  if ((await read($, made)) || !(await $.fs.exists((await places($)).record))) return
+  const found = await current($, [])
+  if (found && !found.isOwn) await update($, made, () => ({ url: found.url, title: found.title }))
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -706,6 +715,7 @@ export const register: Register = on => {
       const now = await read($, marks)
       await update($, lookedMarks, () => now)
     }
+    void madeBefore($).catch(() => undefined)
     $.clock.every(1500, () => void scan($))
     // Comments left waiting before this start go with the next message, as they would have.
     sentMark = await signatureOf($, `${(await places($)).record}/review/unwatched-comment`)

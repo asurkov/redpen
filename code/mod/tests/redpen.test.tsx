@@ -811,6 +811,16 @@ test("with nothing pending in the session's own review, the row is the git revie
   await shown.band.unmount()
 })
 
+test('a review the session made before this start has the row, a PR\'s as a git review\'s', async ($, on) => {
+  const { clock, madeReview } = session(on, [{ path: '/w/same.txt', numstat: '' }])
+  madeReview.title = 'asurkov/wm-design-docs#1'
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const band = await $.ui.mount({ ...bandSite, surface: 'desktop' })
+  expect((await band.find({ key: 'title' }))?.text).toBe('asurkov/wm-design-docs#1')
+  await band.unmount()
+})
+
 test("a session says once that the mod's code changed since it loaded it", async ($, on) => {
   const { clock, logs, modEdited } = session(on, [{ path: file, numstat: '2\t1' }])
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
