@@ -1,11 +1,40 @@
-// The forges a review's change may be on, by the review's delivery (review.py's Review.delivery()): what
-// each is called, what a change is called there, and how the review's drafts get there: pushes, a PR's to
-// GitHub as your pending review, which you submit there (Push, Submit); a CL's to Gerrit by hand alone,
-// copied out (Copy drafts). The page says of both what it says of one, in these words.
+// The places a review's threads come from and its drafts go to, each a plug-in of the one thread the page
+// draws (threadBox() in editor.js): what the page says and does of one that the others have otherwise is
+// here, and nowhere else is one asked for by its name. A thread says what can be done to it by its own
+// flags, which its place sets on the server (canSettle, canReply, note; plugins/revisions.py, plugins/gdocs.py).
+//
+// Of every place: name; at, the word before it in "Open on GitHub", "Open in Google Docs"; who(author),
+// how one who wrote there is called.
+// Of a forge, where a review's change is (by the review's delivery, review.py's Review.delivery()), and
+// its comments are drafts for: change, what a change is called there; pushes, whether the drafts are sent
+// from here (a PR's to GitHub as your pending review, which you submit there: Push, Submit) or go by hand
+// alone, copied out (a CL's to Gerrit: Copy drafts); send, sent and submitted, the words for that; goes(inText),
+// what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
+// for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
+// settled(resolved), what it did: {said, undo: the word of the way back, where there is one}.
 export const forges = {
-  github: { name: 'GitHub', change: 'PR', pushes: true },
-  gerrit: { name: 'Gerrit', change: 'CL', pushes: false },
+  github: {
+    name: 'GitHub', change: 'PR', at: 'on', pushes: true, send: 'push', sent: 'pushed', submitted: 'submitted',
+    who: author => `@${author}`,
+    goes: inText => `A draft until Push sends it to your pending review on GitHub${!inText ? ''
+      : `, in the review's text: ${inText === 'lines' ? 'no hunk of the PR\'s diff has these lines' : 'it is on no lines of the PR\'s diff'}`}`,
+    ranged: 'drag over their numbers',
+    settleTitle: isResolved => `${isResolved ? 'Reopen' : 'Resolve'} the conversation on GitHub`,
+    settled: resolved => ({ said: resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', undo: resolved ? 'Reopen' : null }),
+  },
+  gerrit: {
+    name: 'Gerrit', change: 'CL', at: 'on', pushes: false, send: 'post', sent: 'posted', submitted: 'sent',
+    who: author => author,
+    goes: () => 'A draft for Gerrit until you post it there: Copy takes it',
+    ranged: 'select them',
+    settleTitle: isResolved => `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on Gerrit`,
+    settled: resolved => ({ said: `Drafted the reply that ${resolved ? 'resolves' : 'reopens'} the thread: it does once you post it on Gerrit` }),
+  },
+  gdocs: { name: 'Google Docs', at: 'in', who: author => author },
 };
 
 // The forge a review's comments are drafts for; none for a review whose comments reach the agent.
-export const forgeOf = delivery => forges[delivery];
+export const forgeOf = delivery => (forges[delivery]?.change ? forges[delivery] : undefined);
+
+// The place a thread is from, or a draft is for (thread.origin, thread.goesTo: its name).
+export const placeOf = thread => Object.values(forges).find(place => place.name === (thread.origin || thread.goesTo));

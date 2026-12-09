@@ -2701,7 +2701,7 @@ function reviewFoot(review, count) {
   going.className = 'going';
   const pending = count - state.toPush;
   going.append(!count ? `No draft for ${forge().name} yet: the text goes alone. `
-    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} not ${forge().pushes ? 'pushed' : 'posted'}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
+    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} not ${forge().sent}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
   const listing = going.appendChild(document.createElement('a'));
   listing.href = '#';
   listing.textContent = 'Comments';
@@ -2722,7 +2722,7 @@ function reviewFoot(review, count) {
     }));
     row.append(span('spring', ''));
     if (state.pr) {
-      button(row, `Open the ${forge().change} ↗`, () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = `The ${forge().change}'s files on ${forge().name}, where a review is written and ${forge().pushes ? 'submitted' : 'sent'}`;
+      button(row, `Open the ${forge().change} ↗`, () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = `The ${forge().change}'s files on ${forge().name}, where a review is written and ${forge().submitted}`;
     }
     return foot;
   }
@@ -3319,7 +3319,7 @@ function threadWhere(thread) {
 function threadState(thread) {
   const last = thread.entries.at(-1);
   return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${thread.isResolved ? ' · resolved' : ''}`
-    : thread.goesTo ? { draft: `${thread.replyTo ? `reply${settlesWords(thread)}, ` : ''}not ${forge().pushes ? 'pushed' : 'posted'}`, pushed: `pending on ${thread.goesTo}` }[last.state]
+    : thread.goesTo ? { draft: `${thread.replyTo ? `reply${settlesWords(thread)}, ` : ''}not ${forge().sent}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
@@ -3545,7 +3545,7 @@ async function copyDrafts() {
     const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines${forge().pushes ? '' : ' or its thread'}` : '';
     const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
       left ?`left out ${left} your pending review has` : '',
-      isRanged ? `for a suggestion on several lines, ${forge().pushes ? 'drag over their numbers' : 'select them'} on ${forge().name} before you comment` : ''];
+      isRanged ? `for a suggestion on several lines, ${forge().ranged} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
     toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => window.open(filesUrl, '_blank', 'noopener'));
   } catch (error) {
@@ -3675,9 +3675,10 @@ function push() {
 // nothing is posted from here, gets a draft of the reply that does it, to post with the other drafts.
 function settle(id, resolved) {
   return posted('/github-resolve', { id, resolved }, {
-    taken: () => (forge().pushes
-      ? toast(resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', resolved ? 'Reopen' : null, () => settle(id, false))
-      : toast(`Drafted the reply that ${resolved ? 'resolves' : 'reopens'} the thread: it does once you post it on ${forge().name}`)),
+    taken: () => {
+      const { said, undo } = forge().settled(resolved);
+      toast(said, undo, () => settle(id, false));
+    },
   });
 }
 
