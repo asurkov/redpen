@@ -10,7 +10,7 @@
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, lastSaid } from '../editor.js';
-import { linesTarget } from '../places.js';
+import { linesTarget, wordsLines } from '../places.js';
 import { byId, span } from '../ui.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
@@ -1062,8 +1062,17 @@ function renderedTarget() {
   };
   const shown = shownSide();
   const onShown = lines => lines && on(shown, lines);
-  // The selected blocks' own lines, where the server placed each; else those of the changes and blocks
-  // they are in.
+  // The lines of the selected blocks' file that hold the words selected: in the open file, or in the
+  // spec's other file they are of (its key named, for the comment to go to).
+  const place = selectedPlace();
+  if (place) {
+    const words = renderedView.selection()?.toString().trim().slice(0, 600);
+    const opened = place.home?.opened || state.opened;
+    const text = (opened.texts[shown].text || '').split('\n');
+    const target = on(shown, wordsLines(line => text[line - 1] ?? '', ...place.lines, words), opened);
+    return { ...target, ...(place.home ? { key: place.home.key } : {}), ...(words ? { shown: words } : {}) };
+  }
+  // Else those of the changes and blocks they are in.
   const lines = selectedLines();
   const selected = lines ? [lines] : renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
@@ -1090,6 +1099,26 @@ function renderedTarget() {
   }
   const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
   return mine({ ...on('orig', placed.left, home?.opened), anchor, anchorSide: 'disk' });
+}
+
+// Where the selected blocks come from, all of one file: their lines there, where the server placed each,
+// [first, last], and that file, the open one (home none) or the spec's other one whose placement the doc
+// has read (homes). Blocks of no file (what ReSpec adds) are passed over. None with nothing selected, or
+// with blocks of two files.
+function selectedPlace() {
+  const { blocks, otherBlocks } = state.rendered || {};
+  if (!blocks || blocks.length !== renderedView.shownBlocks().length) {
+    return null;
+  }
+  const placed = renderedView.selectedBlocks()
+    .map(at => (blocks[at] ? { lines: blocks[at], path: null } : otherBlocks?.[at]?.[4] ? { lines: otherBlocks[at], path: otherBlocks[at][4] } : null))
+    .filter(Boolean);
+  const paths = new Set(placed.map(({ path }) => path));
+  const home = paths.size === 1 && [...paths][0] ? homes[[...paths][0]] : null;
+  if (paths.size !== 1 || ([...paths][0] && !home)) {
+    return null;
+  }
+  return { lines: [Math.min(...placed.map(({ lines }) => lines[0])), Math.max(...placed.map(({ lines }) => lines[1]))], home };
 }
 
 // A block of the doc's lines in the text shown: of one shown unchanged, as the server placed it

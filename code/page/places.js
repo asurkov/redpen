@@ -29,6 +29,41 @@ export function linesTarget(side, start, end, quote, lineAt, count) {
   return { side, start, end, quote, ...copyOf(quote, start, end, lineAt, count) };
 }
 
+// The lines of a text among start..end (lineAt(n), its line n) that hold words selected in its render
+// (selected): from the line of the first of them to that of the last, found by the source's words with its
+// tags left out. A few words at either end that the render adds of its own (a note's title, say) are
+// passed over. [start, end] where they are not found, or where the first of them could be in several places.
+export function wordsLines(lineAt, start, end, selected) {
+  const wordsOf = text => text.match(/[\p{L}\p{N}_]+/gu) || [];
+  const wanted = wordsOf(selected || '');
+  const had = [];
+  for (let line = start; line <= end; line++) {
+    had.push(...wordsOf(lineAt(line).replace(/<[^>]*>/g, ' ')).map(word => [word, line]));
+  }
+  const find = (run, from) => {
+    for (let at = from; at + run.length <= had.length; at++) {
+      if (run.every((word, k) => had[at + k][0] === word)) {
+        return at;
+      }
+    }
+    return -1;
+  };
+  const size = Math.min(3, wanted.length);
+  for (let skip = 0; size && skip <= 5 && skip + size <= wanted.length; skip++) {
+    const run = wanted.slice(skip, skip + size);
+    // Words the lines read more than once could be any of them.
+    const found = find(run, 0);
+    const first = found >= 0 && find(run, found + 1) < 0 ? found : -1;
+    for (let back = 0; first >= 0 && back <= 5 && wanted.length - back - size >= skip; back++) {
+      const last = find(wanted.slice(wanted.length - back - size, wanted.length - back), first);
+      if (last >= 0) {
+        return [had[first][1], had[last + size - 1][1]];
+      }
+    }
+  }
+  return [start, end];
+}
+
 // The first line not blank from line on, going by step (-1 up, 1 down), trimmed; '' past the text's ends.
 function nearestRead(line, step, lineAt, count) {
   for (; line >= 1 && line <= count; line += step) {
