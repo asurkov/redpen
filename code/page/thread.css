@@ -210,11 +210,51 @@
   }
 }
 
-/* What becomes of a draft for elsewhere (a push sends it to GitHub): its state, said quietly at the foot's
-   left, the foot's buttons after it. */
+/* A draft for elsewhere (a PR review's comment for GitHub), a block of its own in its thread (draftCard() in
+   editor.js): on the page's ground, as a sheet lying on the thread's panel, its own buttons at its foot under
+   a line. */
+.thread .draftCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ground);
+}
+
+.thread .draftCard .foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0 -9px;
+  padding: 5px 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* What becomes of the draft (a push sends it to GitHub): its state, said quietly at the foot's left, the
+   foot's buttons after it, on a row of their own where the two do not fit one. */
 .thread .foot .status {
+  flex: 1 1 180px;
   font-size: 11px;
   font-style: italic;
+}
+
+/* What was said of a draft with the agent, under it: set in behind a rule, as what hangs from the draft, under
+   the words that say what it is. */
+.thread .discussion {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 3px;
+  padding-left: 9px;
+  border-left: 2px solid var(--line);
+}
+
+.thread .discussion .caption {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: normal;
+  user-select: none;
 }
 
 .thread .foot .remote {

@@ -848,7 +848,9 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 
 // A thread as its box: what was said, the oldest first (entrySaid(): a draft with its Edit and ✕), an answer
 // with the way to the change the agent made in it, and what the user's last word waits for; then the reply being written, or
-// Reply and Resolve, or for a thread from elsewhere its way there. With no thread, the box of a comment being
+// Reply and Resolve, or for a thread from elsewhere its way there. A draft for elsewhere stands apart in it, a
+// block of its own with what is done to it (draftCard()), and under it, set in, what was said of it with the
+// agent, each word with its own Reply. With no thread, the box of a comment being
 // written. writing: {text}, kept as typed while the box is drawn again; its field is left in writing.input,
 // for the caller to focus. on: agent and delivery; isCurrent, the thread stepped to; send(text), cancel() and
 // reply(); uncomment(id), editComment(id, text) and redraw(), which draws the thread anew, for entrySaid();
@@ -877,17 +879,33 @@ export function threadBox(thread, writing, on) {
     fold.appendChild(document.createElement('summary')).textContent = 'Changed since your comment';
     fold.appendChild(wordsDiff(on.since.was, on.since.now));
   }
-  // A draft for elsewhere has under it what was asked of the agent about it, and its answers (asked).
-  const isDraft = entry => Boolean(thread.goesTo) && entry === thread.entries[0];
-  for (const entry of [...(thread?.entries || []), ...(thread?.asked || [])]) {
-    const row = box.appendChild(document.createElement('div'));
+  // A draft for elsewhere is its thread's one entry; what was asked of the agent about it, and its answers
+  // (asked), are the discussion under it, which alone stays here: a part of the box of its own, said to be so.
+  const draft = thread?.goesTo ? thread.entries[0] : null;
+  const canReply = Boolean(draft && thread.canAsk && on.reply && !writing);
+  let discussion = box;
+  if (draft) {
+    box.appendChild(draftCard(thread, draft, { ...on, reply: canReply && on.reply }));
+    if (thread.asked?.length || writing) {
+      discussion = box.appendChild(document.createElement('div'));
+      discussion.className = 'discussion';
+      discussion.appendChild(Object.assign(document.createElement('div'), {
+        className: 'caption', textContent: `Discussion with ${on.agent} · stays here, not sent to ${thread.goesTo}`,
+      }));
+    }
+  }
+  for (const entry of draft ? thread.asked || [] : [...(thread?.entries || []), ...(thread?.asked || [])]) {
+    const row = discussion.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
     head.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
     head.append(new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), spring());
-    // The draft's Edit is at the thread's foot, with what else is done to it (elsewhereFoot()).
-    entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: isDraft(entry) });
+    // Each word of the discussion under a draft takes a reply: the one box, at the discussion's end, where it will stand.
+    if (canReply) {
+      button(head, 'Reply', on.reply, 'quiet').title = `Reply to ${on.agent} about the draft`;
+    }
+    entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });
     leftWhy(row, entry);
     // The change the agent made in answer: a way to it, while the page lists its file.
     if (entry.change) {
@@ -904,13 +922,13 @@ export function threadBox(thread, writing, on) {
   }
   const last = lastSaid(thread);
   // What is asked of the agent under a draft for elsewhere goes its own way there (on.askDelivery).
-  const isAsked = Boolean(thread?.goesTo && thread.asked?.length);
-  const awaited = thread?.goesTo && !isAsked ? null
+  const isAsked = Boolean(draft && thread.asked?.length);
+  const awaited = draft && !isAsked ? null
     : awaitedWords(on.agent, isAsked ? on.askDelivery : on.delivery, isAsked ? null : thread?.inText)[last?.state];
-  // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in the
-  // thread's foot what becomes of it (elsewhereFoot()).
+  // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in its own
+  // block what becomes of it (draftCard()).
   if (last?.by === 'user' && awaited) {
-    const row = box.appendChild(document.createElement('div'));
+    const row = discussion.appendChild(document.createElement('div'));
     row.className = `entry claude awaited ${last.state}`;
     row.appendChild(document.createElement('div')).className = 'head';
     row.lastChild.appendChild(document.createElement('b')).textContent = on.agent;
@@ -919,9 +937,10 @@ export function threadBox(thread, writing, on) {
   const foot = document.createElement('div');
   foot.className = 'foot';
   if (writing) {
-    const input = box.appendChild(document.createElement('textarea'));
-    input.placeholder = thread?.goesTo ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
-      : thread ? `Reply to ${on.agent}` : on.placeholder;
+    const input = discussion.appendChild(document.createElement('textarea'));
+    input.placeholder = isAsked ? `Reply to ${on.agent} about the draft`
+      : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
+        : thread ? `Reply to ${on.agent}` : on.placeholder;
     input.value = writing.text;
     input.addEventListener('input', () => {
       writing.text = input.value;
@@ -943,7 +962,7 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, thread?.goesTo ? on.askDelivery : on.delivery, on.inText), spring());
+    foot.append(goesWords(on.agent, draft ? on.askDelivery : on.delivery, on.inText), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
@@ -953,25 +972,60 @@ export function threadBox(thread, writing, on) {
     if (!on.head) {
       button(foot, 'Cancel', on.cancel, 'quiet');
     }
-    button(foot, thread?.goesTo ? `Ask ${on.agent}` : thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
+    button(foot, isAsked ? 'Add reply' : draft ? `Ask ${on.agent}` : thread ? 'Add reply' : commentWords(on.agent, on.delivery).verb, send, 'main');
     writing.input = input;
-  } else if (thread.origin || thread.goesTo) {
-    const draft = thread.goesTo ? thread.entries[0] : null;
-    elsewhereFoot(foot, thread, on.settle, {
-      awaited: draft && awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
-      copy: on.copy,
-      ask: thread.canAsk && on.reply,
-      agent: on.agent,
-      edit: draft && draftEdit.id !== draft.id && (() => startEdit(draft, on.redraw)),
-    });
-  } else if (thread.entries.some(entry => entry.state !== 'draft')) {
+  } else if (thread.origin) {
+    elsewhereFoot(foot, thread, on.settle);
+  } else if (!draft && thread.entries.some(entry => entry.state !== 'draft')) {
     button(foot, 'Reply', on.reply, 'quiet');
     button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
   }
   if (foot.childNodes.length) {
-    box.appendChild(foot);
+    discussion.appendChild(foot);
   }
   return box;
+}
+
+// A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
+// it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
+// foot, what becomes of it (a push sends it, or it waits there to be submitted), said as its state and not as
+// an answer, and what is done to it: Edit, which rewords it; Ask, which opens a reply under it that asks the
+// agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
+// paste there (on.copy(thread)), while it is not there; and the way to it there, or to its lines there. on:
+// threadBox()'s.
+function draftCard(thread, draft, on) {
+  const card = document.createElement('div');
+  card.className = `draftCard ${draft.state}`;
+  const head = card.appendChild(document.createElement('div'));
+  head.className = 'head';
+  // One the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
+  head.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
+  head.append(`for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, spring());
+  entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
+  leftWhy(card, draft);
+  // While it is reworded, its box has Save and Cancel, and nothing else is done to it.
+  if (draftEdit.id === draft.id) {
+    return card;
+  }
+  const foot = card.appendChild(document.createElement('div'));
+  foot.className = 'foot';
+  foot.append(Object.assign(document.createElement('span'), {
+    className: 'status', textContent: awaitedWords(on.agent, on.delivery, thread.inText)[draft.state],
+  }));
+  button(foot, 'Edit', () => startEdit(draft, on.redraw), 'quiet').title = 'Reword the comment';
+  if (on.reply) {
+    button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
+  }
+  if (on.copy && draft.state === 'draft') {
+    button(foot, 'Copy', () => on.copy(thread), 'quiet').title = `Copy the comment as written, to paste on ${thread.goesTo}`;
+  }
+  if (thread.url || thread.lineUrl) {
+    const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
+    if (!thread.url) {
+      way.querySelector('a').title = `Its lines among the PR's files on ${thread.goesTo}`;
+    }
+  }
+  return card;
 }
 
 // Two texts word by word, as one: the words as the second has them, with its spaces and line ends; where
@@ -1054,30 +1108,11 @@ export function remoteWay(thread) {
   return way;
 }
 
-// A thread's foot where it is from elsewhere (a PR's on GitHub), or a draft for it. For a draft: what
-// becomes of it (awaited, the words: a push sends it, or it waits there to be submitted), said as its state
-// and not as an answer; Ask, which opens a reply under it that asks the agent about it (ask(), where the
-// agent can be asked); Edit, which rewords it (edit()); and Copy, its text to paste there (copy(thread)),
-// while it is not there. Then a way to the thread there, or to its lines there, where it has one; and
-// Resolve where it can be resolved from here (settle(id, resolved)).
-export function elsewhereFoot(foot, thread, settle, { awaited, copy, ask, agent, edit } = {}) {
-  if (thread.goesTo && awaited) {
-    foot.append(Object.assign(document.createElement('span'), { className: 'status', textContent: awaited }), spring());
-  }
-  if (thread.goesTo && ask) {
-    button(foot, `Ask ${agent}`, ask, 'quiet').title = `Ask ${agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
-  }
-  if (thread.goesTo && edit) {
-    button(foot, 'Edit', edit, 'quiet').title = 'Reword the comment';
-  }
-  if (thread.goesTo && copy && thread.entries[0].state === 'draft') {
-    button(foot, 'Copy', () => copy(thread), 'quiet').title = `Copy the comment as written, to paste on ${thread.goesTo}`;
-  }
+// A thread's foot where it is from elsewhere (a PR's on GitHub): a way to the thread there, where it has
+// one; and Resolve where it can be resolved from here (settle(id, resolved)).
+export function elsewhereFoot(foot, thread, settle) {
   if (thread.url || thread.lineUrl) {
-    const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
-    if (!thread.url) {
-      way.querySelector('a').title = `Its lines among the PR's files on ${thread.goesTo}`;
-    }
+    foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
   }
   if (thread.canSettle) {
     button(foot, 'Resolve', () => settle(thread.id, true), 'quiet').title = `Resolve the conversation on ${thread.origin}`;
@@ -1105,7 +1140,7 @@ export const draftEdit = { id: null, text: '' };
 // of the user's the agent has not yet, or a PR's, which a push after it updates on GitHub; ✕, for one not
 // sent or pushed. While it is reworded (draftEdit) its text is in a box, with Save and Cancel. quote: the
 // lines its thread is on; on: uncomment(id), save(id, text), redraw(), which draws the thread anew, and
-// isEditApart, its Edit standing elsewhere (a draft for GitHub's, at its thread's foot).
+// isEditApart, its Edit standing elsewhere (a draft for GitHub's, at its own block's foot: draftCard()).
 export function entrySaid(row, head, entry, quote, on) {
   const canEdit = entry.by === 'user' && (entry.state === 'draft' || entry.state === 'pushed');
   if (!canEdit || draftEdit.id !== entry.id) {
