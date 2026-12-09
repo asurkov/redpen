@@ -316,7 +316,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   resolved. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** in the
   Comments drawer shows them (one line each, which opens), or while a draft replies to it. A thread made on an older patch
   set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
-  the line it was at, marked **outdated**, with the lines as they were. A thread on the patch set as a
+  the line it was at, marked **outdated**, with the lines as they were, and so in its line in the
+  Comments drawer: an open one there is likely what an edit answered, still to resolve on Gerrit. A thread on the patch set as a
   whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on.
 - **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
   ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.

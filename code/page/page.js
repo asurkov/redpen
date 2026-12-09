@@ -3315,10 +3315,13 @@ function threadWhere(thread) {
 }
 
 // Where a thread stands by its last word: Claude's answer, whose it is on GitHub, a draft for GitHub
-// pushed or not, a comment for Claude sent or not.
+// pushed or not, a comment for Claude sent or not. A forge's thread says too whether it is resolved there,
+// and whether its lines were edited since (outdated), as its box does: an outdated open one is likely what
+// an edit answered, still to resolve on the forge.
 function threadState(thread) {
   const last = thread.entries.at(-1);
-  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${thread.isResolved ? ' · resolved' : ''}`
+  const marks = [thread.isResolved && 'resolved', thread.isOutdated && 'outdated'].filter(Boolean).map(mark => ` · ${mark}`).join('');
+  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${marks}`
     : thread.goesTo ? { draft: `${thread.replyTo ? `reply${settlesWords(thread)}, ` : ''}not ${forge().sent}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
