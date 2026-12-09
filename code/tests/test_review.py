@@ -1675,7 +1675,7 @@ class Revisions(unittest.TestCase):
                            line(15, 'b.md', 'RIGHT', 1, 'Settled.', '@@ -1 +1 @@\n-b1\n+B1')],
                 'issue': [], 'reviews': [{'id': 2, 'state': 'PENDING'}]}
 
-    def test_the_prs_comments_on_github_are_threads_of_their_own_read_only(self):
+    def test_the_prs_comments_on_github_are_threads_of_their_own_each_answered_by_a_draft(self):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
                                                           'threads': [{'id': 'T15', 'root': 15, 'resolved': True, 'by': 'ana'}]})})
         threads = {thread['id']: thread for thread in self.rv.listing()['threads']}
@@ -1686,9 +1686,35 @@ class Revisions(unittest.TestCase):
         self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in on_a['entries']],
                          [('github', 'ana', 'Why upper case?'), ('github', 'ana', 'Agreed.')])
         self.assertEqual((on_gone['side'], on_gone['quote'], on_gone['key']), ('orig', 'g', listed(self.rv)['gone.md']['key']))
-        # Read only: no reply goes into it.
-        with self.assertRaises(review.Refusal):
-            self.rv.comment({'key': on_a['key'], 'side': 'disk', 'start': 1, 'end': 1, 'text': 'Me too.', 'thread': 'gh-11'})
+        # A reply in one is a draft at the thread's lines, under it, linked to the thread on GitHub.
+        self.assertTrue(on_a['canReply'])
+        reply = self.rv.comment({'key': on_a['key'], 'side': 'disk', 'start': 2, 'end': 2, 'text': 'Me too.', 'thread': 'gh-11'})
+        listing = self.rv.listing()
+        ids = [each['id'] for each in listing['threads']]
+        self.assertEqual(ids.index(reply['id']), ids.index('gh-11') + 1)
+        draft = next(each for each in listing['threads'] if each['id'] == reply['id'])
+        self.assertEqual([draft.get(name) for name in ('start', 'quote', 'goesTo', 'replyTo', 'replyToAuthor', 'lineUrl', 'inText')],
+                         [1, 'A1', 'GitHub', 'gh-11', 'ana', 'https://github.com/me/docs/pull/7#r11', None])
+        self.assertIn('a.md:1, a reply in its thread on GitHub](https://github.com/me/docs/pull/7#r11)', self.rv.source.drafts_text()['text'])
+        # A push adds it to its thread in your pending review, by GitHub's id of the thread; one in a
+        # thread GitHub has not named (asked with no token) is left, saying why.
+        other = self.rv.comment({'key': on_gone['key'], 'side': 'orig', 'start': 1, 'end': 1, 'text': 'Kept.', 'thread': 'gh-13'})
+        cache = review.read_json(self.rv.folder / 'github.json', {})
+        write(self.rv.folder, {'github.json': json.dumps({**cache, 'threads': cache['threads'] + [{'id': 'T11', 'root': 11, 'resolved': False}]})})
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        answered = {'data': {'addPullRequestReviewThreadReply': {'comment': {'fullDatabaseId': '601'}}}}
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'},
+                                 ('GET', f'{reviews}/50/comments'): [], ('POST', '/graphql'): answered})
+        with patches[0], patches[1]:
+            got = self.rv.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['error']), (1, None))
+        self.assertIn('GitHub has not named its thread yet', got['left'][0])
+        made, replied = [call[2] for call in self.calls if call[0] == 'POST']
+        self.assertEqual(made['comments'], [])
+        self.assertEqual(replied['variables'], {'r': 'R50', 't': 'T11', 'b': 'Me too.'})
+        kept = {c['id']: c for c in self.rv.source.drafts()['comments']}
+        self.assertEqual(kept[reply['id']]['pushed'], {'review': 50, 'body': 'Me too.', 'id': 601})
+        self.assertNotIn('pushed', kept[other['id']])
 
     def test_the_page_loading_asks_github_for_them_behind_it(self):
         github = review.shared('github')
@@ -2490,6 +2516,40 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(self.rv.opened(listed(self.rv)['a.cc']['key'])['texts']['disk']['text'], 'one\nTWO\nnew\nthree\nfour\n')
         with self.assertRaises(review.Refusal):
             review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
+
+    def test_a_work_tree_review_and_the_cl_s_own_keep_the_same_drafts_a_reply_under_its_thread_on_both(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nthree\nfour\n'})
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            tree = review.Review(review.KINDS['revisions'].revisions_review(
+                str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True))
+        # Drafted on the CL's page: on the work tree's too, at the thread's lines there.
+        self.rv.source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Kept.'}]})
+        at = lambda rv: [(each['start'], each['entries'][0]['text']) for each in rv.listing()['threads'] if each.get('replyTo') == 'gr-c4']
+        self.assertEqual((at(self.rv), at(tree)), ([(4, 'Kept.')], [(5, 'Kept.')]))
+        # Drafted on the work tree's page: on the CL's too, one file's drafts for both.
+        thread = next(each for each in tree.listing()['threads'] if each['id'] == 'gr-c1')
+        tree.comment({'key': thread['key'], 'side': 'disk', 'start': 3, 'end': 3, 'text': 'Louder.', 'thread': 'gr-c1'})
+        at = lambda rv: [(each['start'], each['entries'][0]['text']) for each in rv.listing()['threads'] if each.get('replyTo') == 'gr-c1']
+        self.assertEqual((at(self.rv), at(tree)), ([(2, 'Louder.')], [(3, 'Louder.')]))
+        self.assertEqual((self.rv.listing()['toPush'], tree.listing()['toPush']), (2, 2))
+        self.assertFalse((tree.folder / 'gerrit-drafts.json').exists())
+        # Those a work tree's review kept in its own record before are taken over.
+        write(tree.folder, {'gerrit-drafts.json': json.dumps({'comments': [{'id': 'old1', 'text': 'Before.', 'replyTo': 'gr-c6'}]})})
+        self.assertEqual(len(self.rv.source.drafts()['comments']), 2)
+        self.assertEqual([c['id'] for c in tree.source.drafts()['comments']][-1], 'old1')
+        self.assertEqual(len(self.rv.source.drafts()['comments']), 3)
+        self.assertFalse((tree.folder / 'gerrit-drafts.json').exists())
+
+    def test_the_threads_are_printed_with_the_drafts_that_answer_them_and_the_other_drafts_after(self):
+        self.rv.source.add_drafts({'comments': [{'thread': 'gr-c6', 'text': 'Reworded.'}, {'path': 'a.cc', 'start': 3, 'text': 'A note.'}]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            review.forge_threads(self.rv.session)
+        said = out.getvalue()
+        under = said[said.index('Thread gr-c6'):said.index('Thread gr-c7')]
+        self.assertRegex(under, r"Draft \w+, Claude's, for the user to accept, not on Gerrit yet:\n```\nReworded\.\n```")
+        self.assertRegex(said[said.index("1 draft on the page in no thread of Gerrit's:"):], r"a\.cc:3\nDraft \w+, .*\n```\nA note\.")
 
     def test_a_work_tree_review_has_a_thread_on_a_file_the_work_tree_renamed_on_the_file_as_named_now(self):
         git(self.top, 'checkout', '-q', 'cl')

@@ -616,7 +616,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   another head. **behind ↻** is a button: it fetches into the clone the PR's head and the branch the PR
   is for, as GitHub has them now, and makes the review again of their merge base and that head, as
   running the command again with them does, so what was accepted stays.
-- With `--pr`, the PR's review comments on GitHub show as threads of their own, read only: each on the
+- With `--pr`, the PR's review comments on GitHub show as threads of their own: each on the
   lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
   head's where they read the same there, found again by the lines it quotes where the text moved (an
   outdated one says so), with its comments, each its author's, and
@@ -624,7 +624,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   loading asks GitHub for them again once they are older than five minutes, behind the page
   (`base/github.py`; a token only from `GITHUB_TOKEN`, never kept; without one,
   resolved threads are not known). With a token, **Resolve** resolves a thread on GitHub, and the toast's
-  **Reopen** reopens it.
+  **Reopen** reopens it. **Reply** drafts a reply in the thread, as on a CL's thread (the thread's
+  `canReply`; a draft with `replyTo`): a push adds it to the thread in your pending review
+  (`addPullRequestReviewThreadReply`, by the thread's id, which GitHub tells with a token), and copied
+  out it is linked to the thread.
 - With `--pr`, Revise is **Comment**, on a change, a selection and the whole file, in the source as in
   the rendered doc, and on a folder and an item of the overview. Where a session made the review (the
   listing's `canAsk`), its box sends it with **Ask Claude**, first and Enter's: no draft, but a
@@ -755,7 +758,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   once that is older than five minutes, behind the page. Nothing is written to Gerrit.
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
-- Every thread on Gerrit is a thread on the page, read only (`Gerrit.threads()`), in the forge's colour,
+- Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,
   each comment its author's (an AI reviewer's said so), with **Open on Gerrit ↗**, the thread's state
   (unresolved, resolved) and its patch set where that is not the latest. It stands on the lines of the
   review's text that read as its lines did in its patch set (`found()`: the copy with the same lines
@@ -791,9 +794,13 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` or `range`, `in_reply_to`, `message`,
   `unresolved`), still yours to publish there. Not built.
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
-  what was said; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one
-  (`Source.add_drafts()`), the agent's draft till you accept or reword it. Both serve a PR's review too,
-  whose threads take no reply from here.
+  what was said, and under each the drafts on the page that answer it, then the page's other drafts,
+  each with its id and whose it is; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one
+  (`Source.add_drafts()`), the agent's draft till you accept or reword it. Both serve a PR's review too.
+- A work tree's review (`--tree`) keeps its drafts where the CL's own review does, in that review's
+  record (`Source.drafts_place()`), so a draft made on either page is on both; a reply stands under
+  its thread where that thread is in the page's own texts (`drafted_threads()`), and another draft is
+  found by the lines it quotes, as any thread is.
 - Edits that answer a thread are made in the checkout and reviewed as any edits are, in the session's own
   review; amended into the CL's commit and the command run again, they are in the CL's review, beside
   the thread, what was accepted before still accepted. A change proposed without making it goes in the

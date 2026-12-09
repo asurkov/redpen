@@ -2352,23 +2352,22 @@ def described(comments, review):
     # The forge of a PR's or a CL's review, GitHub or Gerrit (plugins/revisions.py); None of another review.
     forge = getattr(review.source, 'forge', None)
     if drafted:
-        # A CL's threads on Gerrit take a reply from here, and an ask under one is about that thread; the CL
-        # is the user's own, to change where they say so. A PR is another's: none of it is changed.
-        replies = forge.takes_replies
+        # A thread on the forge takes a reply from here, and an ask under one is about that thread. A CL is
+        # the user's own, to change where they say so; a PR is another's: none of it is changed.
         told = [f'The user, reviewing {changes} on the redpen review page, asks about drafts of comments for {forge.name} '
-                'that wait there for them to post' + (f", or about the {forge.change}'s threads on {forge.name}" if replies else '')
-                + f": each reply quotes the draft{' or the thread' if replies else ''} it is under, as it reads now.",
+                f"that wait there for them to post, or about the {forge.change}'s threads on {forge.name}"
+                ': each reply quotes the draft or the thread it is under, as it reads now.',
                 *(line for _, about in drafted for line in ('', about)), '',
                 'Answer each under it on the page (its Markdown is drawn: fenced code, lists, `code`, **bold**): '
                 f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin. Where they ask for the draft "
                 f"itself to read otherwise, reword it: `python3 {here / 'review.py'} --draft {review.session}` with "
                 '`{"comments": [{"id": "<draft id>", "text": "<the draft as it should read>"}]}` on stdin; it stays a '
                 'draft, yours, for them to read and to post.'
-                + (' Where they ask for a reply in a thread, draft it the same way, with `{"comments": [{"thread": "<thread id>", '
-                   '"text": "<the reply>"}]}`: it shows under the thread, for them to read and to post there; an edit you propose in '
-                   'it is a ```suggestion block, the lines the thread is on as they should read. Change a file only where they '
-                   f'ask for the change, and send nothing to {forge.name}.' if replies else
-                   f' Change no file of the {forge.change}, and send nothing to {forge.name}.'),
+                ' Where they ask for a reply in a thread, draft it the same way, with `{"comments": [{"thread": "<thread id>", '
+                '"text": "<the reply>"}]}`: it shows under the thread, for them to read and to post there; an edit you propose in '
+                'it is a ```suggestion block, the lines the thread is on as they should read. '
+                + ('Change a file only where they ask for the change' if forge.is_users_change else f'Change no file of the {forge.change}')
+                + f', and send nothing to {forge.name}.',
                 *([''] * bool(told)), *told]
     if not comments:
         return '\n'.join(told)
@@ -2772,7 +2771,9 @@ def forge_threads(name):
     """Prints the threads a PR's or a CL's review has on its forge, as its page shows them (the forge's
     threads() in plugins/revisions.py), asked of the forge again where what the record has is old: each
     with its id, which a reply drafted in it names (--draft, {"thread"}), whether it is resolved, its place
-    in the review's files, its address there, and what was said in it, the oldest first."""
+    in the review's files, its address there, and what was said in it, the oldest first; under each, the
+    drafts on the page that answer it, and after them all the page's other drafts, each with its id, which
+    rewords it (--draft, {"id"}), and whose it is."""
     try:
         review = Review(name)
         forge = getattr(review.source, 'forge', None)
@@ -2781,14 +2782,19 @@ def forge_threads(name):
         if time.time() - (review.source.forge_cache().get('checked') or 0) > forge.api.FRESH:
             review.source.ask_forge()
         threads = forge.threads()
+        drafted = [comment for comment, _ in review.source.drafted()]
     except Refusal as e:
         sys.exit(str(e))
+
+    def told(comment):
+        whose = f"{comment['draftedBy']}'s, for the user to accept" if comment.get('draftedBy') else "the user's"
+        return [f"Draft {comment['id']}, {whose}, not on {forge.name} yet:", fenced(comment.get('text') or '')]
     error = review.source.forge_cache().get('error')
     if error:
         print(f'{forge.name} was not reached ({error}): the threads as last read.\n')
     top = review.top() or ''
     print(f"{len(threads)} thread{'s' if len(threads) != 1 else ''} of {review.source.forge.label()} on {forge.name}"
-          + (': a reply is drafted with --draft, {"comments": [{"thread": "<id>", "text": "<the reply>"}]}.' if forge.takes_replies else '.'))
+          + ': a reply is drafted with --draft, {"comments": [{"thread": "<id>", "text": "<the reply>"}]}.')
     for thread in threads:
         lines = '' if thread.get('isFile') else f":{thread['start']}" + (f"-{thread['end']}" if thread['end'] != thread['start'] else '')
         said = [thread.get('note') or ('resolved' if thread.get('isResolved') else 'unresolved'), 'outdated' if thread.get('isOutdated') else '',
@@ -2800,6 +2806,16 @@ def forge_threads(name):
         for entry in thread['entries']:
             print(f"{entry.get('author')}, {entry.get('time')}:")
             print(fenced(entry.get('text') or ''))
+        for comment in drafted:
+            if comment.get('replyTo') == thread['id']:
+                print('\n'.join(told(comment)))
+    answered = {thread['id'] for thread in threads}
+    others = [comment for comment in drafted if comment.get('replyTo') not in answered]
+    if others:
+        print(f"\n{len(others)} draft{'s' if len(others) != 1 else ''} on the page in no thread of {forge.name}'s:")
+        for comment in others:
+            print(f"\n{review.source.pushed_form(comment)['where']}")
+            print('\n'.join(told(comment)))
 
 
 def outline(name):
@@ -4027,7 +4043,7 @@ def elsewhere(h, session, what, body):
     if review.source.kind != kind or kind == 'revisions' and not forge:
         raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
                                                               else 'a review of Google Docs publishes to them.'))
-    if kind == 'revisions' and not forge.pushes and not (what == 'github-resolve' and forge.takes_replies):
+    if kind == 'revisions' and not forge.pushes and not (what == 'github-resolve' and forge.settles_by_reply):
         # A CL's: nothing goes to Gerrit from here; its thread is resolved by a reply drafted here, posted there by hand.
         raise Refusal(400, forge.push_needs)
     if what == 'github-push':

@@ -1030,7 +1030,7 @@ export function threadBox(thread, writing, on) {
   foot.className = 'foot';
   if (writing) {
     const input = discussion.appendChild(document.createElement('textarea'));
-    input.placeholder = isTheirs ? `Your reply in the thread on ${thread.origin}, a draft until you post it${on.canAsk ? `; or ask ${on.agent} about the thread` : ''}`
+    input.placeholder = isTheirs ? `Your reply in the thread on ${thread.origin}, a draft until you ${placeOf(thread).send} it${on.canAsk ? `; or ask ${on.agent} about the thread` : ''}`
       : isAsked ? `Reply to ${on.agent} about the draft`
         : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
           : thread ? `Reply to ${on.agent}` : isAsking ? `Ask ${on.agent} about it, or draft a comment for ${forge.name}` : on.placeholder;
@@ -1085,7 +1085,7 @@ export function threadBox(thread, writing, on) {
     elsewhereFoot(foot, thread, on.settle);
     // A thread that takes a reply from here: a draft for the forge, which shows after the thread.
     if (isTheirs && on.reply) {
-      button(foot, 'Reply', on.reply, 'quiet').title = `Draft a reply in the thread, to post on ${thread.origin}${on.canAsk ? `, or ask ${on.agent} about it` : ''}`;
+      button(foot, 'Reply', on.reply, 'quiet').title = `Draft a reply in the thread, to ${placeOf(thread).send} to ${thread.origin}${on.canAsk ? `, or ask ${on.agent} about it` : ''}`;
     }
   } else {
     // A conversation on a PR's page, turned into a draft for GitHub: the agent's last answer, else the comment.

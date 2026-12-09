@@ -171,13 +171,20 @@ THREAD = ('mutation($r:ID!,$p:String!,$l:Int!,$s:DiffSide!,$b:String!){addPullRe
           '{pullRequestReviewId:$r,path:$p,line:$l,side:$s,body:$b}){thread{comments(first:1){nodes{fullDatabaseId}}}}}')
 
 
+# Adds a reply in a thread of the PR's to a pending review.
+REPLY = ('mutation($r:ID!,$t:ID!,$b:String!){addPullRequestReviewThreadReply(input:'
+         '{pullRequestReviewId:$r,pullRequestReviewThreadId:$t,body:$b}){comment{fullDatabaseId}}}')
+
+
 def push(slug, n, head, cs, last, dry=False, body=''):
     """Your comments cs as your pending review on the PR slug#n, whose head the page shows is head, never
     submitted: you submit it on GitHub. With dry, only what it would do, after reading your pending review.
     cs [{id, body, path, line, end, side, where, quote, pushed}]: where it is in the PR's files (side L or R),
     from line to end where it spans several,
     or for one without a line where it is in the docs and its quote, and pushed what an earlier push made
-    of it, {review, id, body}; last what it made the review, {review, body}.
+    of it, {review, id, body}; last what it made the review, {review, body}. One that answers a thread of
+    the PR's has replyTo, GitHub's id of that thread, and goes into it, whatever its lines; with none
+    (GitHub was last asked with no token, and named no thread), it is left until the page asked again.
 
     The review's own text is body, what you wrote for it, then each comment without a line. Your pending review is your review in state
     PENDING, which GitHub shows its author alone, one per PR. Without one, a push starts it (POST .../reviews
@@ -202,15 +209,18 @@ def push(slug, n, head, cs, last, dry=False, body=''):
     for c in cs:
         p = c.get('pushed') or {}
         act, why = 'add', None
+        is_reply = 'replyTo' in c
         if states.get(p.get('review'), 'PENDING') != 'PENDING':
             act, why = 'leave', 'in a review you submitted on GitHub: edit it there'
-        elif not c.get('path') or not c.get('line'):
+        elif is_reply and not c['replyTo']:
+            act, why = 'leave', 'GitHub has not named its thread yet: reload the page, then push again'
+        elif not is_reply and (not c.get('path') or not c.get('line')):
             texts.append(c)
             continue
         elif pending and p.get('review') == pending['id'] and p.get('id') in there:
             act, why = (('same', None) if c['body'] == p['body'] else ('update', None) if norm(there[p['id']]) == norm(p['body'])
                         else ('leave', 'edited on GitHub since it was pushed: left as it reads there'))
-        elif pending and pending.get('commit_id') != head:
+        elif pending and pending.get('commit_id') != head and not is_reply:
             act, why = 'leave', (f'your pending review is on {pending["commit_id"][:7]}, this page on {head[:7]}: '
                                  'submit or discard it on GitHub, then push again')
         (adds if act == 'add' else edits if act == 'update' else []).append(c)
@@ -230,6 +240,13 @@ def push(slug, n, head, cs, last, dry=False, body=''):
     if dry or not adds and not edits and not writing:
         return out
     try:
+        # A reply goes into a review there is: one made with the comments on lines, which the replies follow.
+        replies, adds = [c for c in adds if 'replyTo' in c], [c for c in adds if 'replyTo' not in c]
+
+        def reply(c):
+            t = ask('POST', '/graphql', {'query': REPLY, 'variables': {'r': pending['node_id'], 't': c['replyTo'], 'b': c['body']}})
+            out['pushed'][c['id']] = {'review': pending['id'], 'body': c['body'],
+                                      'id': int(t['data']['addPullRequestReviewThreadReply']['comment']['fullDatabaseId'])}
         if not pending:
             pending = ask('POST', f'/repos/{slug}/pulls/{n}/reviews', {'commit_id': head, **({'body': text} if writing else {}),
                           'comments': [{'path': c['path'], 'line': c.get('end') or c['line'], 'side': side[c['side']], 'body': c['body'],
@@ -237,6 +254,8 @@ def push(slug, n, head, cs, last, dry=False, body=''):
                                        for c in adds]})
             out['review'] = {'review': pending['id'], 'body': text if writing else None}
             got = pages(f'/repos/{slug}/pulls/{n}/reviews/{pending["id"]}/comments')
+            for c in replies:
+                reply(c)
             for c in adds:
                 g = next((g for g in got if g.get('path') == c['path'] and norm(g.get('body')) == norm(c['body'])), None)
                 got.remove(g) if g else None
@@ -250,6 +269,8 @@ def push(slug, n, head, cs, last, dry=False, body=''):
                                                                             's': side[c['side']], 'b': c['body']}})
                 out['pushed'][c['id']] = {'review': pending['id'], 'body': c['body'], 'id': int(
                     t['data']['addPullRequestReviewThread']['thread']['comments']['nodes'][0]['fullDatabaseId'])}
+            for c in replies:
+                reply(c)
             if writing:
                 ask('PUT', f'/repos/{slug}/pulls/{n}/reviews/{pending["id"]}', {'body': text})
                 out['review']['body'] = text

@@ -273,10 +273,11 @@ is nothing to reject into nor to commit, and the page offers neither. Run again 
 what was accepted stays; once GitHub names a newer head than the review's, **behind ↻** after the PR's
 link on the page does that on a click. With `--pr`, the page links the PR on GitHub (the header's title; on the doc
 page **PR #N ↗** in its bar and in **⋯**), and each change its lines among the PR's files (**GitHub
-↗**); the PR's comments on GitHub show as threads of their own, read
-only, each with **Open on GitHub ↗** and, with `GITHUB_TOKEN`, **Resolve**; the user's comments are
+↗**); the PR's comments on GitHub show as threads of their own, each with **Open on GitHub ↗**,
+**Reply**, which drafts a reply in the thread (or asks you about it, as on a CL's, below), and, with
+`GITHUB_TOKEN`, **Resolve**; the user's comments are
 asks of the session that made the review (**Ask Claude**, above) or drafts for GitHub, which reach no
-session: **Push N to GitHub** sends them as the user's pending review,
+session: **Push N to GitHub** sends them as the user's pending review, a reply into its thread,
 never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the server's environment the
 page offers **Copy N drafts** instead (**Copy text + N drafts** once the review has a text): the review's
 text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
@@ -307,12 +308,13 @@ amend, what was accepted stays.
 With `--tree`, the code is the work tree's as it is now, the CL's commit with the edits not amended yet,
 and the CL's threads stand at their lines there, a thread whose lines were edited away **outdated**: one
 page for the code being reworked and what the CL's reviewers said of it. It is a review of its own beside
-the CL's, read anew from the work tree as its page loads.
+the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
+drafted on either under its thread on both, wherever the thread stands there.
 
 The page is a PR's review in Gerrit's words (above), with these differences:
 
 - The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.
-- Every thread on Gerrit shows at its lines, read only, with **Open on Gerrit ↗** and whether it is
+- Every thread on Gerrit shows at its lines, with **Open on Gerrit ↗** and whether it is
   resolved. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** in the
   Comments drawer shows them (one line each, which opens), or while a draft replies to it. A thread made on an older patch
   set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
@@ -333,7 +335,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   `.gitcookies`) in the server's environment, to write them as the user's drafts there (`PUT
   /a/changes/<N>/revisions/<patch set>/drafts`): not built.
 
-To answer the CL's threads for the user, read them, with their ids and places:
+To answer the CL's threads for the user, read them, with their ids and places, and under each the
+drafts that answer it already (reword one by its id rather than draft a second):
 
 ```bash
 python3 ~/.claude/skills/redpen/code/review.py --threads <review>
