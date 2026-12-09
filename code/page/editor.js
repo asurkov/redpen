@@ -418,7 +418,8 @@ export class DiffView {
   // them what was said, in a zone. A poll that found nothing new leaves them alone.
   mark(threads) {
     const model = this.shown.getModel();
-    const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id]);
+    const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id,
+      this.currentThread && this.handlers.threadSteps?.({ id: this.currentThread }).textContent]);
     if (!model || drawing === this.threadsDrawn) {
       return;
     }
@@ -555,6 +556,14 @@ export class DiffView {
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
     }));
+    // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
+    // its right, as a thread open under a rendered passage has them beside its Close (the page's threadStepsOf()).
+    const steps = thread.id === this.currentThread && this.handlers.threadSteps?.(thread);
+    if (steps && steps.childNodes.length) {
+      const head = box.insertBefore(document.createElement('div'), box.firstChild);
+      head.className = 'head';
+      head.append(spring(), steps);
+    }
     // The editor must not take the thread's keys and clicks for its own.
     for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
       box.addEventListener(name, event => event.stopPropagation());

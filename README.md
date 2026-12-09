@@ -401,7 +401,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in sight ("2/3"), its room kept while there is none, until a step to a change leaves it; the file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
   Close, its place between them: they step from that thread as the bar's do, round the ends, and open
-  the next one there, the bar's place kept in step. Threads are stepped
+  the next one there, the bar's place kept in step; in the source, which has no Close, the thread
+  stepped to has them over it, at its right. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
   spec includes them (each file's `readingOrder`), a file's by their lines. With none stepped to yet,
   a step starts from the reader's place: **›** goes to the first thread at or after what is in sight of
