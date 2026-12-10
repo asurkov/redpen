@@ -1106,7 +1106,7 @@ function drawOmittedChanges() {
   }
   const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
   omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: Accepted shows the file as accepted, not as it is now`));
-  button(omitted, 'Show pending', () => showView('pending')).title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
+  button(omitted, 'Show pending', () => showView('pending'), 'main').title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
 }
 
 // Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they

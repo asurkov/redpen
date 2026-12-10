@@ -73,7 +73,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   server still knows the action (`reject` in `review.py`), and History undoes one made before.
 - **Accepted** is what was accepted (the text before the session → accepted text). **Unaccept** makes
   a change pending again; the file is not touched. A file with changes still pending (an edit made after
-  an accept) has a line under its bar in the source saying they are not shown, with **Show pending**,
+  an accept) has an amber banner under its bar in the source saying they are not shown, with **Show pending**,
   which opens it in Pending. A rendered doc needs none: its ends are the file before the review and as
   it is now, whatever the tab.
 - **Accept all · N**, in Pending's header while anything is pending, is a rubber stamp: everything pending,

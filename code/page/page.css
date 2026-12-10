@@ -656,25 +656,26 @@ body.listHidden #splitter {
 }
 
 /* Under the file bar, in the source and rendered alike: what the text as accepted leaves out, the file's
-   changes still pending (edited after an accept, say). Marked as a thread is, so that it is not taken
-   for a bar's quiet notes. */
+   changes still pending (edited after an accept, say). Loud, amber over the whole row and its button the
+   main one: a quiet line was missed, and the file read as if it were so on disk. */
 #omittedChanges {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--line);
-  border-left: 3px solid var(--amber);
-  background: var(--panel);
-  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--amber);
+  border-left: 5px solid var(--amber);
+  background: color-mix(in srgb, var(--amber) 22%, var(--ground));
+  font: 600 13px/1.4 system-ui, -apple-system, sans-serif;
 }
 
 #omittedChanges button {
-  padding: 0 8px;
-  line-height: 18px;
-  font-size: 11px;
+  padding: 0 10px;
+  line-height: 20px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 #renderedBar {
