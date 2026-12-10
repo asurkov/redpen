@@ -395,14 +395,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   **Edit**, which opens its text to reword where it stands (Enter or **Save**; Esc leaves it as it
   was), and **✕**, which deletes it; one not sent yet has no Reply or Resolve. An answer that came with a
   change links to that change, wherever its thread stands: in the source, under a rendered doc, under an
-  overview item or a folder. The header counts the open threads (a PR review's are its comments), with how
-  many Claude answered last. The count stays the count, and pressed shows or hides the threads' list: a
-  PR review's Comments drawer, the strip at the bottom elsewhere. Beside it **‹** and **›** step to the
-  previous and the next thread, as `Shift+t` and `t` do, and before them is the place of the thread in
-  sight ("2/3"), until a step to a change leaves it: it comes and goes without moving the arrows, and takes
-  no room while there is none. The file bar's ↑ and ↓, and `n` and `p`,
+  overview item or a folder. The header has one control for the open threads (a PR review's are its
+  comments), **‹ 12 comments ›**: **‹** and **›** step to the previous and the next thread, as `Shift+t`
+  and `t` do, and the middle reads the place of the thread in sight ("3 of 12") from the first step until a
+  step to a change leaves it, the count again then; pressed, it shows or hides the threads' list, a PR
+  review's Comments drawer, the strip at the bottom elsewhere. The middle is as wide as the wider of its
+  two words, so nothing moves as they swap. After the control, how many Claude answered last and how many
+  wait. The file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
-  Close, its place between them: they step from that thread as the bar's do, round the ends, and open
+  Close, its place between them ("2 of 3"): they step from that thread as the bar's do, round the ends, and open
   the next one there, the bar's place kept in step; in the source, which has no Close, the thread
   stepped to has them over it, at its right. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
@@ -464,7 +465,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
   `t` and `Shift+t` step to the next and the previous thread, through every file's, as the **›** and
-  **‹** beside the count of threads do; the thread's place among them is then before the two.
+  **‹** round the count of threads do; the thread's place among them ("3 of 12") then stands between the two.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and the title, its whole words
   up to 480px (a CL's or a PR's title is worth reading); if it still has not, the header is two rows, the
@@ -690,7 +691,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
   GitHub shows over a review's comments, and **To GitHub**: how many drafts go with it, how many are
   not pushed and pending there, **Copy text + N drafts** and a link to **Comments**, which lists them;
-  the **‹** and **›** beside the bar's count of comments step through them (the head has no ↑ and
+  the **‹** and **›** round the bar's count of comments step through them (the head has no ↑ and
   ↓ in a PR's review). **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told
   the drafts in that order, each with its place and the lines it quotes, and the text there is

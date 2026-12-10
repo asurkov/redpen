@@ -1499,11 +1499,11 @@ function threadWord(count) {
 }
 
 // The place of the thread last stepped to among the threads, in the order they are stepped through
-// ("2/3"); '' once it is gone, with none stepped to yet, or once the reader stepped on to a change.
+// ("2 of 3"); '' once it is gone, with none stepped to yet, or once the reader stepped on to a change.
 function threadPlace() {
   const threads = orderedThreads();
   const index = state.isThreadLeft ? -1 : threads.findIndex(thread => thread.id === state.thread);
-  return index < 0 ? '' : `${index + 1}/${threads.length}`;
+  return index < 0 ? '' : `${index + 1} of ${threads.length}`;
 }
 
 // The count of threads pressed: their list, shown or put away. A PR review's comments are listed in their
@@ -1639,7 +1639,7 @@ function stepThread(direction, from = state.thread) {
 }
 
 // An open thread's ‹ and ›, beside its Close: to the previous and the next thread from this one, as the
-// bar's ‹ and › step (stepThread()), its place among them between the two ("2/3"). None while it is the
+// bar's ‹ and › step (stepThread()), its place among them between the two ("2 of 3"). None while it is the
 // only one.
 function threadStepsOf(thread) {
   const threads = orderedThreads();
@@ -1647,7 +1647,7 @@ function threadStepsOf(thread) {
   steps.className = 'threadSteps';
   if (threads.length > 1) {
     button(steps, '‹', () => stepThread('previous', thread.id), 'quiet').title = `Previous ${threadWord(1)} (Shift+t)`;
-    steps.append(span('stepPlace', `${threads.findIndex(other => other.id === thread.id) + 1}/${threads.length}`));
+    steps.append(span('stepPlace', `${threads.findIndex(other => other.id === thread.id) + 1} of ${threads.length}`));
     button(steps, '›', () => stepThread('next', thread.id), 'quiet').title = `Next ${threadWord(1)} (t)`;
   }
   return steps;
@@ -1881,23 +1881,25 @@ function drawProgress() {
   byId('threadSteps').hidden = !count;
   // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
   const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
-  // The count is the count whatever is stepped to, and a way to the threads' list (toggleThreadsList()).
-  // After it the place of the one in sight ("2/3"), so that a step shows even where the next thread is in
-  // the same change, and ‹ and › step through them. The place goes before the arrows, not between them:
-  // it comes and goes without moving them, and takes no room while no thread is in sight.
+  // One control, ‹ and › round a way to the threads' list (toggleThreadsList()): it reads their count
+  // ("12 comments") till a step, then the place of the one in sight ("3 of 12"), so that a step shows even
+  // where the next thread is in the same change, and the count again once a step to a change leaves it.
+  // Both words are in it, one hidden (page.css), so it is as wide as the wider and nothing moves.
   const counting = byId('threadsButton');
   // What it shows or hides: the Comments drawer, whose own aria-expanded the drawers keep, or the strip's list.
   counting.setAttribute('aria-controls', state.isPrReview ? 'comments' : 'waitingList');
   if (!state.isPrReview) {
     counting.setAttribute('aria-expanded', String(!byId('waitingList').hidden));
   }
-  // How many are answered: the first the doc page's bar sheds, short of room (fitFileBar()).
-  counting.replaceChildren(`${count} ${threadWord(count)}`, ...(answered ? [span('answered', `, ${answered} answered`)] : []), awaited ? `, ${awaited} waiting` : '');
-  counting.title = `The ${threadWord(2)}: shows or hides their list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
   const place = threadPlace();
+  byId('threadCount').textContent = `${count} ${threadWord(count)}`;
   byId('threadPlace').textContent = place;
-  byId('threadPlace').hidden = !place;
-  byId('threadPlace').title = place ? `The ${threadWord(1)} in sight, of ${count}` : '';
+  counting.classList.toggle('placed', !!place);
+  counting.title = `${place ? `The ${threadWord(1)} in sight, ${place}. ` : ''}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
+  // After the control, apart from it, as it stays whatever is stepped to: how many are answered, the first
+  // the doc page's bar sheds, short of room (fitFileBar()), and how many wait.
+  byId('threadTally').replaceChildren(...(answered ? [span('answered', `${answered} answered`)] : []),
+    answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '');
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
 }
@@ -3241,22 +3243,10 @@ function fitHeader() {
   wordsRange.selectNodeContents(titleWords);
   const titleRoom = Math.max(parseFloat(style.getPropertyValue('--titleLeastRoom')),
     Math.min(parseFloat(style.getPropertyValue('--titleRoom')), Math.ceil(wordsRange.getBoundingClientRect().width)));
-  // The threads' place counts as there, at its widest ("6/6"), while none is in sight: its coming with a
-  // step does not then turn the header to icons or two rows, nor its going back.
-  const place = byId('threadPlace');
-  let placeRoom = 0;
-  if (place.hidden && !byId('threadSteps').hidden) {
-    const count = state.threads.length;
-    place.textContent = `${count}/${count}`;
-    place.hidden = false;
-    placeRoom = place.offsetWidth + parseFloat(getComputedStyle(place).marginRight);
-    place.hidden = true;
-    place.textContent = '';
-  }
   const needed = () => [...top.children]
     .filter(child => child.id !== 'title' && !child.hidden)
     .reduce((sum, child) => sum + (child.id === 'progress' ? child.scrollWidth : child.offsetWidth) + parseFloat(style.columnGap), 0)
-    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + titleRoom + placeRoom;
+    + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + titleRoom;
   const isCompact = document.body.classList.contains('compactTop');
   if (!isCompact && needed() > top.clientWidth) {
     const worded = needed();
@@ -3865,7 +3855,8 @@ async function main() {
       toggleMenu(byId('filePath'), docSwitch());
     }
   });
-  // The count of threads is a way to their list; ‹ and › beside it step through them, as Shift+t and t do.
+  // The count of threads, or the place of the one in sight, is a way to their list; ‹ and › round it step
+  // through them, as Shift+t and t do.
   byId('threadsButton').addEventListener('click', toggleThreadsList);
   byId('copyAllButton').addEventListener('click', copyDrafts);
   byId('resolvedButton').addEventListener('click', () => {

@@ -42,13 +42,16 @@
   <span id="title"></span>
   <button id="roundButton" class="quiet" title="Rounds: the session's changes no commit took yet, and those each commit took" aria-haspopup="menu" hidden></button>
   <span id="progress"></span>
-  <!-- The count of threads, a way to their list, then the place of the one in sight, and ‹ and › through
-       them (drawProgress()). On the doc page, in the file's bar (layPage()). -->
+  <!-- One control: ‹ and › through the threads, between them their count, or the place of the one in sight
+       ("3 of 12"), a way to their list; after it how many are answered and waiting (drawProgress()). On the
+       doc page, in the file's bar (layPage()). -->
   <span id="threadSteps" hidden>
-    <button id="threadsButton" class="quiet"></button>
-    <span id="threadPlace" hidden></span>
-    <button id="previousThread" class="quiet">‹</button>
-    <button id="nextThread" class="quiet">›</button>
+    <span id="threadStepper">
+      <button id="previousThread" class="quiet">‹</button>
+      <button id="threadsButton" class="quiet"><span id="threadCount"></span><span id="threadPlace"></span></button>
+      <button id="nextThread" class="quiet">›</button>
+    </span>
+    <span id="threadTally"></span>
   </span>
   <nav id="views">
     <button data-view="pending" title="Pending: the files with changes still to accept">Pending <span class="count"></span></button>

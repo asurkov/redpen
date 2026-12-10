@@ -851,40 +851,65 @@ body.unfocused .changeBar.current::after {
   margin-left: 3px;
 }
 
-/* The count of threads with ‹ and › through them beside it, the place of the one in sight between the two:
-   one group, which goes to the bar's next row whole. */
+/* ‹ and › round the count of threads, or the place of the one in sight: one control, framed as the tabs are,
+   then how many are answered and waiting; one group, which goes to the bar's next row whole. */
 #threadSteps {
   display: flex;
   flex: none;
   align-items: center;
+  gap: 6px;
 }
 
 #threadSteps[hidden] {
   display: none;
 }
 
-/* Close together, as one thing: the bar has little room. */
-#threadSteps #threadsButton {
-  padding-right: 4px;
+#threadStepper {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
 }
 
-/* Each arrow a target the size of a word's button, not of its narrow glyph. */
+#threadStepper button {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Each arrow a target as wide as it is high, not the width of its narrow glyph. */
 #previousThread,
 #nextThread {
-  min-width: 24px;
-  padding: 2px 4px;
+  min-width: 26px;
+  padding: 2px 6px;
 }
 
-/* Before the arrows, not between them: they stay where they are as it comes and goes, and with no thread
-   in sight it takes no room. */
-#threadPlace {
-  margin-right: 2px;
-  color: var(--dim);
+/* The count and the place in one cell, the one not shown hidden but taking its room: the control is as
+   wide as the wider of them and does not move as a step shows the place or a step to a change hides it. */
+#threadsButton {
+  display: inline-grid;
+  padding: 2px 6px;
+  border-inline: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-#threadPlace[hidden] {
+#threadCount,
+#threadPlace {
+  grid-area: 1 / 1;
+}
+
+#threadsButton:not(.placed) #threadPlace,
+#threadsButton.placed #threadCount {
+  visibility: hidden;
+}
+
+#threadTally {
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+#threadTally:empty {
   display: none;
 }
 
@@ -1858,7 +1883,7 @@ body.docPage #fileButtons {
 }
 
 /* What the bar sheds before its buttons wrap, the least needed first (fitFileBar() in page.js). */
-#fileBar.shedAnswered #threadsButton .answered,
+#fileBar.shedAnswered #threadTally .answered,
 #fileBar.shedCopy #copyButton,
 #fileBar.shedWords #pushButton .spare {
   display: none;
