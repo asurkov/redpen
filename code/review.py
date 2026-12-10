@@ -56,6 +56,9 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
   mod-watcher       'idle' or 'busy', rewritten every 1.5 s by the session's Claude Code mod while
                     it runs: whether a comment made now reaches the session at once or as its
                     turn ends
+  reached-by        the session the review's comments reach instead of the one that made it: the
+                    last that opened it from its row (review.py --current), as a CL's work tree review
+                    another session made shows its threads beside this one's edits
   handed.jsonl      which of them Claude was handed, and how (see ../base/channel.py)
   answers.jsonl     Claude's answers, each naming the comment it is under, and the threads the user
                     resolved, one per line
@@ -1443,8 +1446,9 @@ class Review:
 
     def reached_session(self):
         """The session the review's comments reach: its own, or a git review's, the one that ran
-        --git last ('' where none did)."""
-        return self.source.reached_session()
+        --git last ('' where none did); the one that last opened it from its row where that is another
+        (review/reached-by)."""
+        return reader_of(self.session) or self.source.reached_session()
 
     def delivery(self):
         """When a comment made now reaches Claude (see delivery() in ../base/channel.py), or where it goes
@@ -2515,7 +2519,7 @@ def prompt_hook():
         session = data.get('session_id', '')
         if not re.fullmatch(r'[\w-]+', session):
             return
-        folders = [store / name / 'review' for name in [session] + owned(session)]
+        folders = [store / name / 'review' for name in heard(session)]
         commented = [f for f in folders if (f / 'comments.json').is_file() or (f / 'sent.jsonl').is_file()]
         channel = shared('channel')
         found = []
@@ -2553,7 +2557,7 @@ def count_comments(session):
     mod asks a fork for it."""
     channel = shared('channel')
     count = 0
-    for name in [session] + owned(session) if re.fullmatch(r'[\w-]+', session or '') else []:
+    for name in heard(session) if re.fullmatch(r'[\w-]+', session or '') else []:
         folder = store / name / 'review'
         if not folder.is_dir() or channel.watching(folder / 'sent.jsonl') == 'wait':
             continue
@@ -2570,7 +2574,7 @@ def unwaited_reviews(session):
     channel = shared('channel')
     titles = []
     is_unsent = not channel.mod_state(session)
-    for name in owned(session) if is_unsent else []:
+    for name in heard(session)[1:] if is_unsent else []:
         folder = store / name / 'review'
         marks = [store / name / 'git.json', folder / 'journal.json', folder / 'comments.json',
                  folder / 'sent.jsonl', folder / 'answers.jsonl']
@@ -2587,7 +2591,7 @@ def unwaited_reviews(session):
 def waited_reviews(session):
     """The records one waiting command of the session's watches: its own and its git reviews'."""
     found = []
-    for name in dict.fromkeys([session] + (owned(session) if session else [])):
+    for name in heard(session) if session else [session]:
         try:
             found.append(Review(name))
         except Refusal:
@@ -3807,6 +3811,36 @@ def owned(session):
     return [name for kind in kinds() for name in kind.owned_by(session)]
 
 
+def reader_of(name):
+    """The session that last opened the review from its row, where that is not the one that made it
+    (review/reached-by): the one its comments reach. '' where none did."""
+    try:
+        reader = (store / name / 'review' / 'reached-by').read_text().strip()
+    except OSError:
+        return ''
+    return reader if re.fullmatch(r'[\w-]+', reader) else ''
+
+
+def heard(session):
+    """The reviews whose comments reach the session: its own, the ones it made that no other session has
+    opened from its row since, and the ones made by another that it has."""
+    readers = {place.parent.parent.name: reader_of(place.parent.parent.name) for place in store.glob('*/review/reached-by')}
+    names = [session] + owned(session) + [name for name, reader in readers.items() if reader == session]
+    return [name for name in dict.fromkeys(names) if readers.get(name) in (None, '', session)]
+
+
+def reach(name, session):
+    """Ties the review's comments to the session that opens it from its row; the one that made it again
+    takes them back by making it again (review.py --git)."""
+    place = store / name / 'review' / 'reached-by'
+    made_by = Review(name).source.reached_session()
+    if session == made_by or not re.fullmatch(r'[\w-]+', session or ''):
+        place.unlink(missing_ok=True)
+    elif reader_of(name) != session:
+        place.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(place, session.encode())
+
+
 def sessions():
     """Every review with a record, of every kind, the one edited last first."""
     found = []
@@ -4329,6 +4363,8 @@ def main():
         # Which review it is, for the mod's row and its opening: its name, whether the session's own, its title.
         session = current_review(args.session, [os.path.abspath(path) for path in args.current]) or session
         if session and (store / session / 'files').is_dir():
+            if session != args.session:
+                reach(session, args.session)
             print(json.dumps({'review': session, 'isOwn': session == args.session,
                               'title': info_of(store / session).get('title') or ''}))
     elif args.git:
@@ -4338,6 +4374,8 @@ def main():
                        if args.head or args.cl else git_review(args.git, args.base, args.session))
         except Refusal as e:
             sys.exit(str(e))
+        # Made again, its comments reach the session that made it, not the one that opened it last.
+        (store / session / 'review' / 'reached-by').unlink(missing_ok=True)
         if args.scope is not None or args.docs:
             scoped(session, args.scope or [], args.docs)
     elif args.session and not (store / args.session / 'files').is_dir():

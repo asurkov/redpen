@@ -2557,6 +2557,34 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(review.current_review(who, [a]), tree)
         # A file outside its work tree is not its: the session's own review shows that.
         self.assertEqual(review.current_review(who, [a, str(scratch.home / 'elsewhere.py')]), who)
+        # Opened from this session's row, a thread's ask there (Ask Claude) reaches this session's next
+        # message, not the one of the session that made the review.
+        printed = io.StringIO()
+        with mock.patch('sys.argv', ['review.py', '--session', who, '--current', a]), \
+                mock.patch.object(review.shared('server'), 'running', return_value=True), contextlib.redirect_stdout(printed):
+            review.main()
+        self.assertIn(f'/s/{tree}/', printed.getvalue())
+        rv = review.Review(tree)
+        self.assertEqual(rv.reached_session(), who)
+        thread = next(each for each in rv.listing()['threads'] if each['id'] == 'gr-c1')
+        rv.comment({'key': thread['key'], 'side': 'disk', 'start': 3, 'end': 3, 'text': 'Why loud?', 'thread': 'gr-c1', 'ask': True})
+        self.assertTrue((review.store / who / 'review' / 'unwatched-comment').is_file())
+        told = {}
+        for session in ('another', who):
+            with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': session}))), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                review.prompt_hook()
+            told[session] = out.getvalue()
+        self.assertEqual(told['another'], '')
+        self.assertIn('Why loud?', told[who])
+        # Made again by the session that made it: its comments reach that one again.
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()), \
+                mock.patch('sys.argv', ['review.py', '--session', 'another', '--git', str(self.top),
+                                        '--cl', 'https://gerrit.example.com/c/proj/src/+/77', '--tree']), \
+                mock.patch.object(review.shared('server'), 'running', return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            review.main()
+        self.assertEqual((review.Review(tree).reached_session(), tree in review.heard(who), tree in review.heard('another')),
+                         ('another', False, True))
 
     def test_a_work_tree_review_and_the_cl_s_own_keep_the_same_drafts_a_reply_under_its_thread_on_both(self):
         git(self.top, 'checkout', '-q', 'cl')

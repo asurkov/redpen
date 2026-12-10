@@ -313,7 +313,8 @@ page for the code being reworked and what the CL's reviewers said of it. It is a
 the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
 drafted on either under its thread on both, wherever the thread stands there.
 The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
-reworking the CL is led to its threads, not to a page of its own edits alone.
+reworking the CL is led to its threads, not to a page of its own edits alone. Opened so, its comments
+and thread asks (**Ask Claude**) reach that session, until the one that made it runs `--tree` again.
 
 Its header's **Whole CL ▾** switches it to **Since patch set N** and back: what the work tree changed
 since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto

@@ -969,6 +969,9 @@ The review that opens is the one that shows the session's work (`review.py --cur
 the session made last (`review.py --git`) if it holds the files in question, in its work tree and its
 scope; else a CL's work tree review (`--cl --tree`) that holds them, whoever made it, the one made
 last, so a session reworking a CL is led to the CL's threads beside its edits; else the session's own.
+A review made by another session that opens so (the work tree review) is tied to this one, in its
+`review/reached-by`: its comments, a thread's Ask Claude among them, reach this session (`heard()`), by
+the mod's prompt or the next message, not the one that made it, till that one makes it again.
 The files in question are the ones the turn edited, at a turn's end; from
 the row or the pane, the ones with changes pending. So a session that reviews through a scoped git review
 is led to that one, and to its own for what the scope leaves out. A git review nothing was done in for
