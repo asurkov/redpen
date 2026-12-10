@@ -3824,7 +3824,9 @@ def owned(session):
 
 def reader_of(name):
     """The session that last opened the review from its row, where that is not the one that made it
-    (review/reached-by): the one its comments reach. '' where none did."""
+    (review/reached-by): the one its comments reach. '' where none did. A view of another review (a CL work
+    tree's since its latest patch set) has that one's."""
+    name = viewed(name)
     try:
         reader = (store / name / 'review' / 'reached-by').read_text().strip()
     except OSError:
@@ -3836,13 +3838,17 @@ def heard(session):
     """The reviews whose comments reach the session: its own, the ones it made that no other session has
     opened from its row since, and the ones made by another that it has."""
     readers = {place.parent.parent.name: reader_of(place.parent.parent.name) for place in store.glob('*/review/reached-by')}
+    # A view's comments reach where the review it is a view of reaches.
+    readers.update({view: readers[of] for view, of in all_views() if of in readers})
     names = [session] + owned(session) + [name for name, reader in readers.items() if reader == session]
     return [name for name in dict.fromkeys(names) if readers.get(name) in (None, '', session)]
 
 
 def reach(name, session):
     """Ties the review's comments to the session that opens it from its row; the one that made it again
-    takes them back by making it again (review.py --git)."""
+    takes them back by making it again (review.py --git). A view's, the review's it is a view of, with
+    that one's own."""
+    name = viewed(name)
     place = store / name / 'review' / 'reached-by'
     made_by = Review(name).source.reached_session()
     if session == made_by or not re.fullmatch(r'[\w-]+', session or ''):
@@ -3850,6 +3856,17 @@ def reach(name, session):
     elif reader_of(name) != session:
         place.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(place, session.encode())
+
+
+def all_views():
+    """The views of another review, of every kind, each with that one's name (a CL work tree's since its
+    latest patch set, with the work tree's)."""
+    return [pair for kind in kinds() if hasattr(kind, 'tied_views') for pair in kind.tied_views()]
+
+
+def viewed(name):
+    """The review the one named is a view of, whose session its comments reach; else that one."""
+    return dict(all_views()).get(name, name)
 
 
 def sessions():

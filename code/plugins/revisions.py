@@ -67,6 +67,26 @@ def owned_by(session):
     return [folder.name for folder, info in records() if info.get('owner') == session]
 
 
+def tied_views():
+    """The views of another review, each with that one's name, whose session their comments reach: a CL
+    work tree's view since its latest patch set (since_review()), or a copy of one, the work tree review's,
+    named from the CL and the clone. One whose work tree review is gone is left out."""
+    found = []
+    for folder, info in records():
+        if info.get('since') and info.get('cl'):
+            slug, number = info['cl'].split('#')
+            tree = change_name('cl', slug, number, info['repo']) + '-tree'
+            if tree != folder.name and (redpen.store / tree / 'files').is_dir():
+                found.append((folder.name, tree))
+    return found
+
+
+def change_name(kind, slug, number, top):
+    """The record's name of a review of a PR or a CL ('pr' or 'cl' its kind), whatever its revisions: by the
+    change and the clone it is read from."""
+    return f"{kind}-{re.sub(r'[^A-Za-z0-9_-]', '_', slug)}-{number}-{redpen.sha(str(top).encode())[:6]}"
+
+
 def pr_of(repo, pr):
     """The PR's owner/repo and number, from its URL, owner/repo#N, or N of the origin remote's repository."""
     m = re.fullmatch(r'(?:https://github\.com/)?(?:([\w.-]+/[\w.-]+)(?:/pull/|#))?#?(\d+)(?:/.*)?', pr.strip())
@@ -134,9 +154,8 @@ def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
         commits[name] = found.decode().strip()
     slug, number = pr_of(top, pr) if pr else cl_of(top, cl) if cl else (None, None)
     # Of a PR or a CL, named by it and the clone it is read from, whatever its revisions; else by those.
-    named = lambda text: re.sub(r'[^A-Za-z0-9_-]', '_', text)
-    name = (f"{'pr' if pr else 'cl'}-{named(slug)}-{number}-{redpen.sha(str(top).encode())[:6]}{'-tree' if tree else ''}" if slug else
-            f"revs-{named(top.name)}-{redpen.sha(str(top).encode())[:6]}-{commits['base'][:10]}-{commits['head'][:10]}")
+    name = (change_name('pr' if pr else 'cl', slug, number, top) + ('-tree' if tree else '') if slug else
+            f"revs-{re.sub(r'[^A-Za-z0-9_-]', '_', top.name)}-{redpen.sha(str(top).encode())[:6]}-{commits['base'][:10]}-{commits['head'][:10]}")
     record = redpen.store / name
     old = info_of(record)
     title = f'{slug}#{number}' if pr else f'crrev.com/c/{number}' if cl else f"{top.name}: {commits['base'][:10]}..{commits['head'][:10]}"

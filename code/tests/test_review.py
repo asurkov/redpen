@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import base64, contextlib, datetime, hashlib, io, json, os, re, threading, time, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, shutil, threading, time, unittest
 from unittest import mock
 
 import scratch
@@ -2700,6 +2700,14 @@ class GerritChange(unittest.TestCase):
         self.assertTrue({thread['id']: thread for thread in since.listing()['threads']}['gr-c5'].get('isOutdated'))
         # The view is the work tree review's page, not a review a session made.
         self.assertEqual(review.tree_review([f'{self.top}/a.cc']), name)
+        # Its comments reach the session the work tree review's reach, and a copy's too; tying the view ties the tree.
+        shutil.copytree(review.store / f'{name}-since', review.store / f'{name}-copy-since')
+        review.reach(name, 'asker')
+        for view in (f'{name}-since', f'{name}-copy-since'):
+            self.assertEqual((review.Review(view).reached_session(), view in review.heard('asker')), ('asker', True))
+        review.reach(f'{name}-since', 'other')
+        self.assertEqual((review.reader_of(name), (review.store / f'{name}-since/review/reached-by').exists()), ('other', False))
+        self.assertNotIn(f'{name}-since', review.heard('asker'))
 
     def test_a_patch_set_replayed_onto_another_base_keeps_lines_both_added_next_to_each_other(self):
         top = repo({'h': 'a\nb\nc\n'})

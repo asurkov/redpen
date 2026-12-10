@@ -762,7 +762,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   no change since too (`lists_unchanged`, in All), so a thread stands at its lines in both; one on the
   base's lines is found in the base's text from git. Its page is not a review a session made
   (`made_reviews()`, `tree_review()` leave it out); the header's view menu (`views()`) is in the place of
-  the round's button.
+  the round's button. Its comments, and a copy's, reach the session the work tree review's reach
+  (`tied_views()`, `viewed()`): its `reached-by` is the work tree review's, named from the CL and the clone.
 - Gerrit is read with no credential, as a public change is, by its REST API: the change
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
