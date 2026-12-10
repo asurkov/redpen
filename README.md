@@ -690,7 +690,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
   GitHub shows over a review's comments, and **To GitHub**: how many drafts go with it, how many are
-  not pushed and pending there, **Copy text + N drafts** and a link to **Comments**, which lists them;
+  left to push and pending there, **Copy text + N drafts** and a link to **Comments**, which lists them;
   the **‹** and **›** round the bar's count of comments step through them (the head has no ↑ and
   ↓ in a PR's review). **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told

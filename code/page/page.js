@@ -2723,7 +2723,7 @@ function reviewFoot(review, count) {
   going.className = 'going';
   const pending = count - state.toPush;
   going.append(!count ? `No draft for ${forge().name} yet: the text goes alone. `
-    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} not ${forge().sent}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
+    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} to ${forge().send}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
   const listing = going.appendChild(document.createElement('a'));
   listing.href = '#';
   listing.textContent = 'Comments';
@@ -3485,7 +3485,7 @@ function drawResolvedButton() {
 function drawCopyAllButton() {
   const copying = byId('copyAllButton');
   copying.hidden = !state.toPush || forge().copiesAll;
-  copying.title = `Copy the ${state.toPush} draft${state.toPush === 1 ? '' : 's'} not ${forge().sent} as one Markdown text, each with its place linked to its thread or its lines on ${forge().name}: for a chat or a mail, not to paste on the ${forge().change}`;
+  copying.title = `Copy the ${state.toPush} draft${state.toPush === 1 ? '' : 's'} to ${forge().send} as one Markdown text, each with its place linked to its thread or its lines on ${forge().name}: for a chat or a mail, not to paste on the ${forge().change}`;
 }
 
 function drawComments() {
