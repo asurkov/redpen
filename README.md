@@ -788,7 +788,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
 - A draft of a reply resolves its thread or not (`resolves` in `drafted_threads()`: its `settles`, else the
   thread's state now); one that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
-  which folds as a resolved one, and its card (`draftCard()`) reads **Resolved** with **Reopen** alone,
+  which folds as a resolved one, and its card (`draftCard()`) reads **Resolved**, **Not posted yet**, with **Reopen** alone,
   an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
@@ -826,12 +826,15 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
   own **Copy & open** takes its text and, in the same click, opens the thread it answers
   (`…/+/N/comment/<id>/`) or its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
-  `#b<line>` on the base) in a new tab (`copyDraft()`). **Mark posted** marks a draft posted by hand (POST
-  `/posted` `{id, posted}`, `Source.mark_posted()`: `posted`, its time, on the draft; `false` is its Undo),
-  and `Source.drafted()` leaves out a draft so marked, or one whose words a comment on the forge has, but
-  for spaces (`is_posted()`, by the forge's `said()` from the record's copy of it: a reply's in the thread
-  it answers, another's as the first comment of a thread on its file): it is off the page, `toPush` and
-  GET `/drafts`. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
+  `#b<line>` on the base) in a new tab (`copyDraft()`). Nothing on the page marks a draft posted: the forge
+  tells. `Source.drafted()` leaves out a draft whose words a comment on the forge has, but for spaces, said
+  after the draft was made (`is_posted()`, by the forge's `said()`, each comment's time, from the record's
+  copy of it: a reply's in the thread it answers, another's as the first comment of a thread on its file;
+  a `posted` a draft was marked with by hand, as the page once did, still counts): it is off the page,
+  `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state
+  (`draftCard()`, `isReadyDraft()`): **Draft**, the agent's, with **Accept**; **Not posted yet** (a PR's
+  **Not pushed yet**; `forges.js`'s `ready`), once it is the user's, accepted, reworded or their own, or
+  resolves its thread, which needs no Accept; **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
   GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
   says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and

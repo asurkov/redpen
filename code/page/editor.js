@@ -564,7 +564,6 @@ export class DiffView {
       askSession: this.askSession,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
-      markPosted: this.handlers.markPosted,
       setResolves: this.handlers.setResolves,
     }));
     // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
@@ -1140,8 +1139,10 @@ const shownSettled = new Set();
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
-// foot, what becomes of it (a push sends it, or it waits there to be submitted), said as its state and not as
-// an answer, and what is done to it: Accept, on one the agent made, which makes it the user's as it reads
+// foot, its one state and what is done to it. The state: Draft, while it is the agent's, to accept or reword;
+// the forge's ready (Not posted yet), once it is the user's, accepted or their own, or resolves its thread;
+// Pending, pushed to the forge and waiting there. Posted, which the forge's own comments tell, it is no draft:
+// the thread has it as its own. What is done: Accept, on a Draft, which makes it the user's as it reads
 // (on.acceptDraft(id)); Edit, which rewords it; Ask, which opens a reply under it that asks the
 // agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
 // paste there (on.copy(thread)), while it is not there; and the way to it there, or to its lines there. on:
@@ -1161,7 +1162,7 @@ function draftCard(thread, draft, on) {
   const isResolving = thread.resolves === true;
   if (isResolving) {
     said.appendChild(document.createElement('b')).textContent = 'Resolved';
-    said.append(` with ${draft.draftedBy ? `${draft.draftedBy}'s` : 'your'} reply${to}, a draft for ${thread.goesTo} · ${time}`);
+    said.append(` with ${draft.draftedBy ? `${draft.draftedBy}'s` : 'your'} reply${to}, for ${thread.goesTo} · ${time}`);
   } else {
     said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
     said.append(`${thread.replyTo ? ` of a reply${to}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${time}`);
@@ -1175,14 +1176,18 @@ function draftCard(thread, draft, on) {
   }
   const foot = card.appendChild(document.createElement('div'));
   foot.className = 'foot';
-  // Its state in a word or two, a hint: what becomes of it, the longer words, shows on hover.
+  // Its one state in a word or two, a hint: what becomes of it, the longer words, shows on hover. The
+  // agent's is a Draft until the user makes it theirs: accepted as it reads, reworded, or the thread
+  // resolved with it, which takes it as it reads too; then it waits to be sent (the forge's ready).
+  const forge = forgeOf(on.delivery);
   const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
+  const isReady = isReadyDraft(thread, forge);
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: { draft: 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
+    className: 'status', textContent: isReady ? forge.ready : { draft: 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words,
+    title: isReady ? forge.readyTitle : words,
   }));
-  // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
-  if (draft.draftedBy && on.acceptDraft) {
-    button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = 'Make it your draft, as it reads';
+  if (draft.draftedBy && !isResolving && on.acceptDraft) {
+    button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = `Make it yours, as it reads: ${forge?.ready?.toLowerCase() || 'your draft'}`;
   }
   // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
   // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,
@@ -1201,14 +1206,11 @@ function draftCard(thread, draft, on) {
   if (on.reply && !isResolving) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
-  // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge; Mark
-  // posted, once the user posted it there, takes it off the drafts left to post. redpen posts nothing itself.
+  // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge. redpen
+  // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again.
   if (on.copy && draft.state === 'draft') {
     const copying = button(foot, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', () => on.copy(thread), 'quiet');
     copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
-  }
-  if (on.markPosted && draft.state === 'draft') {
-    button(foot, 'Mark posted', () => on.markPosted(draft.id), 'quiet').title = markPostedTitle(thread.goesTo);
   }
   // The way there, but where Copy & open goes there already.
   if (thread.url || (thread.lineUrl && !(on.copy && draft.state === 'draft'))) {
@@ -1302,9 +1304,12 @@ export function remoteWay(thread) {
   return way;
 }
 
-// What a draft's Mark posted does (name, the forge's): redpen posts nothing there, the user does by hand.
-export const markPostedTitle = name => `You posted it on ${name} yourself (redpen does not post it): take it off the drafts left to post. `
-  + `One whose words show on ${name} drops off by itself`;
+// Whether a draft for a forge (its thread) is the user's to send there, the forge's ready, and no longer the
+// agent's Draft: accepted or their own, or one that resolves its thread.
+export const isReadyDraft = (thread, forge) => {
+  const draft = thread.entries[0];
+  return draft.state === 'draft' && Boolean(forge?.ready) && (!draft.draftedBy || thread.resolves === true);
+};
 
 // What a draft of a reply does to the thread it answers, where it resolves or reopens it (thread.settles).
 export const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');

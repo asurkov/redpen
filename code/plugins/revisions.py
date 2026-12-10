@@ -949,31 +949,17 @@ class Source:
                 if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING') and not self.is_posted(c, said)]
 
     def is_posted(self, comment, said):
-        """Whether a draft was posted on the forge by hand: the user marked it so (posted, Posted on the page),
-        or the forge's comments have its text, as written, but for spaces (said, the forge's said()): a
+        """Whether a draft was posted on the forge, which the user does by hand: the forge's comments have its
+        text, as written, but for spaces, in a comment made after the draft was (said, the forge's said()): a
         reply's in the thread it answers, another's as the first comment of a thread on its file, so that a
-        "Done" posted in one thread does not take a "Done" drafted for another."""
+        "Done" posted in one thread does not take a "Done" drafted for another, nor one said there before
+        the draft was made. One marked so by hand (posted), as the page once did, stays posted."""
         if comment.get('posted'):
             return True
-        if comment.get('replyTo'):
-            return (comment['replyTo'], said_form(comment.get('text'))) in said
-        return bool(comment.get('path')) and (f"file:{os.path.relpath(comment['path'], self.of['repo'])}", said_form(comment.get('text'))) in said
-
-    def mark_posted(self, comment_id, posted):
-        """Marks a draft posted on the forge by hand, which takes it off the page and out of what is left to
-        post, or, its Undo, a draft again; True where the comment is one of the drafts."""
-        if not self.forge:
-            return False
-        drafts = self.drafts()
-        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
-        if not found:
-            return False
-        if posted:
-            found['posted'] = redpen.now()
-        else:
-            found.pop('posted', None)
-        self.keep_drafts(drafts)
-        return True
+        where = comment['replyTo'] if comment.get('replyTo') \
+            else f"file:{os.path.relpath(comment['path'], self.of['repo'])}" if comment.get('path') else None
+        posted, drafted = moment(said.get((where, said_form(comment.get('text'))))), moment(comment.get('time'))
+        return bool(posted and (not drafted or posted >= drafted))
 
     def drafted_threads(self):
         """The drafts for the forge, each a thread of one comment: 'draft' until a push sent it as it reads,
@@ -1309,6 +1295,22 @@ def said_form(text):
     return ' '.join((text or '').split())
 
 
+def said_at(said, key, time):
+    """Keeps in said, a forge's said(), when a comment (key, its thread and text) was said, the latest of
+    those that read the same."""
+    if time and (key not in said or moment(time) > moment(said[key])):
+        said[key] = time
+
+
+def moment(time):
+    """A time as records and forges write it (ISO 8601, a Z for UTC too), to compare; None where it is none."""
+    try:
+        found = datetime.datetime.fromisoformat(time.replace('Z', '+00:00'))
+    except (AttributeError, ValueError):
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=datetime.timezone.utc)
+
+
 class GitHub:
     """A PR's forge, to its review (the Source): what GitHub last said of the PR (review/github.json, as
     base/github.py's fetch() leaves it), its threads there, and the ways to it. A thread takes a reply
@@ -1380,18 +1382,18 @@ class GitHub:
                 'prShownHunks': self.source.shown_hunks(relative)}
 
     def said(self):
-        """The PR's comments on GitHub as is_posted() matches a draft by them, {(thread, text)}: each with its
-        thread's id, and a thread's first with its file too (file:<path>), as a draft on lines names no
-        thread. Not the pending review's, which are drafts pushed from here."""
+        """The PR's comments on GitHub as is_posted() matches a draft by them, {(thread, text): when it was
+        last said}: each with its thread's id, and a thread's first with its file too (file:<path>), as a
+        draft on lines names no thread. Not the pending review's, which are drafts pushed from here."""
         data = self.source.forge_cache().get('data') or {}
         pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
-        out = set()
+        out = {}
         for c in data.get('review') or []:
             if c.get('pull_request_review_id') not in pending:
                 text = said_form(c.get('body'))
-                out.add((f"gh-{c.get('in_reply_to_id') or c.get('id')}", text))
+                said_at(out, (f"gh-{c.get('in_reply_to_id') or c.get('id')}", text), c.get('created_at'))
                 if not c.get('in_reply_to_id') and c.get('path'):
-                    out.add((f"file:{c['path']}", text))
+                    said_at(out, (f"file:{c['path']}", text), c.get('created_at'))
         return out
 
     def review_states(self):
@@ -1586,14 +1588,15 @@ class Gerrit:
         return {'prAnchor': urllib.parse.quote(self.named(relative))}
 
     def said(self):
-        """The CL's comments on Gerrit as is_posted() matches a draft by them, {(thread, text)}: each with its
-        thread's id, and a thread's first with its file too (file:<path>, the description's COMMIT_MSG), as a
-        draft on lines names no thread."""
-        out = set()
+        """The CL's comments on Gerrit as is_posted() matches a draft by them, {(thread, text): when it was
+        last said}: each with its thread's id, and a thread's first with its file too (file:<path>, the
+        description's COMMIT_MSG), as a draft on lines names no thread."""
+        out = {}
         for thread in self.api.threads((self.source.forge_cache().get('data') or {}).get('comments') or []):
-            root = thread['comments'][0]['id']
-            out.add((f"file:{(thread['comments'][0].get('path') or '').lstrip('/')}", said_form(thread['comments'][0].get('text'))))
-            out.update((f'gr-{root}', said_form(c.get('text'))) for c in thread['comments'])
+            root = thread['comments'][0]
+            said_at(out, (f"file:{(root.get('path') or '').lstrip('/')}", said_form(root.get('text'))), root.get('time'))
+            for c in thread['comments']:
+                said_at(out, (f"gr-{root['id']}", said_form(c.get('text'))), c.get('time'))
         return out
 
     def review_states(self):

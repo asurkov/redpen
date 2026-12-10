@@ -345,7 +345,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   that has a draft of a reply has none of these: one reply at a time, done on the draft itself.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, or
   **Resolve** on a draft of a reply resolves the thread here: it folds to one line, "Resolved here, its
-  draft below", and its draft reads **Resolved** with your reply, with no Edit nor Ask, only **Reopen**
+  draft below", and its draft reads **Resolved** with your reply, **Not posted yet**, with no Accept, Edit nor Ask, only **Reopen**
   (which takes Ack or Done away, and leaves a written reply open, to edit). **Copy & open**'s toast says to
   tick (untick) Resolved on Gerrit as you post it.
   A comment on any line or file of the CL is a draft too.
@@ -356,9 +356,11 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
   **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab, to paste it there. Its
-  **Mark posted** then takes it off the drafts and their count (the toast's **Undo** brings it back); a draft
-  whose words Gerrit's thread already has, but for spaces (a reply's in its thread, another's as the first
-  comment of a thread on its file), counts as posted by itself once the page reads Gerrit again. There is no
+  card has one state: **Draft** while it is yours (Claude's), with **Accept**; **Not posted yet** once the
+  user accepted or reworded it, wrote it, or resolved the thread with it. Nothing marks it posted by hand:
+  a draft whose words Gerrit's thread has, but for spaces, in a comment made after the draft (a reply's in
+  its thread, another's as the first comment of a thread on its file) is posted, and leaves the drafts and
+  their count once the page reads Gerrit again; one reworded while pasting is deleted with its ✕. There is no
   **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
   CL's Reply would answer none. The Comments drawer's **Copy all as Markdown** copies them as one text,
   each its place linked, for a chat or a mail. A push is

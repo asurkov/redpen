@@ -14,7 +14,8 @@
 // whether Copy N drafts stands in Push's place where it cannot: a PR's review takes them all as one text
 // in its body, while a CL's replies are posted each in its own thread, which a draft's own Copy serves,
 // and one text of them all pasted in the CL's Reply would answer no thread; send, sent and
-// submitted, the words for that; goes(inText),
+// submitted, the words for that; ready, the state of a draft that is the user's to send, accepted or
+// written by them, or one that resolves its thread, and readyTitle, what becomes of it; goes(inText),
 // what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
 // for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
 // settled(resolved, word), what it did: {said, undo: the word of the way back, where there is one};
@@ -30,6 +31,7 @@ export const forges = {
     pushed: inText => `In your pending review${inText ? '\'s text' : ''} on GitHub: submit it there`,
     goes: inText => `A draft until Push sends it to your pending review on GitHub${!inText ? ''
       : `, in the review's text: ${inText === 'lines' ? 'no hunk of the PR\'s diff has these lines' : 'it is on no lines of the PR\'s diff'}`}`,
+    ready: 'Not pushed yet', readyTitle: 'Yours, as it reads: Push sends it to your pending review on GitHub',
     ranged: 'drag over their numbers',
     settleTitle: isResolved => `${isResolved ? 'Reopen' : 'Resolve'} the conversation on GitHub`,
     settled: resolved => ({ said: resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', undo: resolved ? 'Reopen' : null }),
@@ -42,6 +44,8 @@ export const forges = {
     pushNeeds: 'Push, which saves them as your drafts on the CL, is parked: it needs REDPEN_GERRIT_PUSH in the environment of redpen\'s server, and depot_tools\' sign-in to Gerrit (git-credential-luci)',
     pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
     goes: () => 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it',
+    ready: 'Not posted yet',
+    readyTitle: 'Yours to post on Gerrit, which redpen does not do: Copy & open takes it there. Once Gerrit shows it, the page takes it off the drafts as it reads the CL again',
     ranged: 'select them',
     quickReplies: ['Ack', 'Done'],
     settleTitle: isResolved => `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on Gerrit`,
