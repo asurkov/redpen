@@ -2709,6 +2709,28 @@ class GerritChange(unittest.TestCase):
         self.assertEqual((review.reader_of(name), (review.store / f'{name}-since/review/reached-by').exists()), ('other', False))
         self.assertNotIn(f'{name}-since', review.heard('asker'))
 
+    def test_an_open_page_of_the_view_since_the_patch_set_sees_an_edit_made_after_an_accept(self):
+        # The work tree reworded three since the patch set; the view's page accepts it, then the work tree
+        # adds a line, the page open all along: its poll reads the work tree again.
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        is_run_now = mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        with is_run_now:
+            review.Review(name).source.on_page_load(threading.Lock())
+        since = review.Review(f'{name}-since')
+        key = listed(since)['a.cc']['key']
+        since.apply(key, 'accept', None, scratch.expected(since, key, 'accept'))
+        self.assertIsNone(listed(since)['a.cc']['pending'])
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nadded\nfour\n'})
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            since.source.on_poll(threading.Lock())
+        self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
+
     def test_a_patch_set_replayed_onto_another_base_keeps_lines_both_added_next_to_each_other(self):
         top = repo({'h': 'a\nb\nc\n'})
         parent = git(top, 'rev-parse', 'HEAD').strip()

@@ -1273,7 +1273,11 @@ class Source:
         threading.Thread(target=run, daemon=True).start()
 
     def on_poll(self, lock):
-        pass
+        """A work tree's CL review reads the work tree again behind its open page too, at most once in
+        reread_gap seconds: else an edit made while the page is open, one a comment asked for, shows only
+        once the page loads again."""
+        if self.forge and self.of.get('tree'):
+            reread(self.review, lock)
 
     def ask_forge(self):
         """Asks the forge for the change's comments and the change itself again (its fetch()) and keeps what
