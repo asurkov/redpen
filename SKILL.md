@@ -313,6 +313,14 @@ drafted on either under its thread on both, wherever the thread stands there.
 The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
 reworking the CL is led to its threads, not to a page of its own edits alone.
 
+Its header's **Whole CL ▾** switches it to **Since patch set N** and back: what the work tree changed
+since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto
+the review's base for that (its own change merged into the base's texts, lines both added next to each
+other both kept), so a CL rebased onto a newer main shows nothing main brought in. The CL's files with
+no change since are listed in **All**, so every thread opens at its lines in either view. The patch set's
+commit is fetched from Gerrit's git host when the checkout has it not, the first time either page loads;
+until then the menu is not there.
+
 The page is a PR's review in Gerrit's words (above), with these differences:
 
 - The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.

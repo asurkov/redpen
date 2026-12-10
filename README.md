@@ -751,6 +751,16 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   it yet, so the threads stand at their lines in the code being reworked, and one whose lines were edited
   away is outdated. A page load reads the work tree again (`reread()`), at most every 30 s, git outside the
   records' lock (`gathered()` before `read()`): in Chromium's work tree that takes seconds.
+- Beside it, its view since the latest patch set (`since_review()`, `cl-<host>-<N>-<hash>-tree-since`),
+  read with it from the same texts at each reread: its older texts are the patch set's (its commit, as
+  Gerrit's change names it, fetched from `refs/changes/` by the git host's address where the clone has it
+  not) rebased onto the review's base, `git merge-file --union` of base, the patch set's parent and the
+  patch set (`replayed()`), so a rebase onto a newer main adds nothing to it, where diffing the patch set
+  itself would show all main changed in those files. It lists every file of the tree's review, those with
+  no change since too (`lists_unchanged`, in All), so a thread stands at its lines in both; one on the
+  base's lines is found in the base's text from git. Its page is not a review a session made
+  (`made_reviews()`, `tree_review()` leave it out); the header's view menu (`views()`) is in the place of
+  the round's button.
 - Gerrit is read with no credential, as a public change is, by its REST API: the change
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first

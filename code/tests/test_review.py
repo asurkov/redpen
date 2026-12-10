@@ -2621,6 +2621,61 @@ class GerritChange(unittest.TestCase):
         # A file no file of the review is like stays on the description's.
         self.assertEqual(threads['gr-c8']['key'], files['COMMIT_MSG']['key'])
 
+    def test_a_work_tree_review_has_a_view_since_the_latest_patch_set_rebased_onto_its_base(self):
+        # The patch set is the CL's commit on the old base; the clone rebased it onto a newer one, which adds
+        # five and u.cc, and reworded three since, not committed yet.
+        git(self.top, 'checkout', '-q', self.base)
+        write(self.top, {'a.cc': 'one\ntwo\nthree\nfour\nfive\n', 'u.cc': 'u1\n'})
+        git(self.top, 'add', 'u.cc')
+        git(self.top, 'commit', '-qam', 'Upstream')
+        git(self.top, 'checkout', '-q', '-b', 'rebased')
+        git(self.top, 'cherry-pick', self.head)
+        local = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\nfive\n'})
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        cl = 'https://gerrit.example.com/c/proj/src/+/77'
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, local, None, '', cl, True)
+        tree = review.Review(name)
+        self.assertEqual([view['name'] for view in tree.listing()['views']], [name])
+        with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
+            tree.source.on_page_load(threading.Lock())
+        since = review.Review(f'{name}-since')
+        self.assertEqual(since.source.of['since']['patchSet'], 3)
+        self.assertEqual([(view['name'], view['isChosen']) for view in since.listing()['views']], [(name, False), (f'{name}-since', True)])
+        # Every file of the CL, none the new base brought in; a.cc's one change since the patch set is three's.
+        files = listed(since)
+        self.assertEqual(set(files), {'a.cc', 'b.cc', 'COMMIT_MSG'})
+        self.assertEqual(since.opened(files['a.cc']['key'])['texts']['orig']['text'], 'one\nTWO\nnew\nthree\nfour\nfive\n')
+        self.assertEqual(since.opened(files['b.cc']['key'])['texts']['orig']['text'], 'B1\n')
+        self.assertEqual((files['b.cc']['pending'], files['b.cc']['all']), (None, {'added': 0, 'removed': 0}))
+        self.assertEqual(set(listed(tree)), {'a.cc', 'b.cc', 'COMMIT_MSG'})
+        # The threads at their lines in both views; one on the base's line the patch set replaced, outdated.
+        for rv in (tree, since):
+            threads = {thread['id']: thread for thread in rv.listing()['threads']}
+            on = lambda id: tuple(threads[id].get(name) for name in ('start', 'end', 'quote', 'isOutdated'))
+            self.assertEqual(on('gr-c1'), (2, 2, 'TWO', None))
+            self.assertEqual(on('gr-c4'), (3, 3, 'three', True))
+            self.assertEqual(threads['gr-c6']['key'], files['COMMIT_MSG']['key'])
+        self.assertTrue({thread['id']: thread for thread in since.listing()['threads']}['gr-c5'].get('isOutdated'))
+        # The view is the work tree review's page, not a review a session made.
+        self.assertEqual(review.tree_review([f'{self.top}/a.cc']), name)
+
+    def test_a_patch_set_replayed_onto_another_base_keeps_lines_both_added_next_to_each_other(self):
+        top = repo({'h': 'a\nb\nc\n'})
+        parent = git(top, 'rev-parse', 'HEAD').strip()
+        write(top, {'h': 'a\nb\nmine\nc\n'})
+        git(top, 'commit', '-qam', 'Patch set')
+        uploaded = git(top, 'rev-parse', 'HEAD').strip()
+        git(top, 'checkout', '-q', parent)
+        write(top, {'h': 'a\nb\ntheirs\nc\n'})
+        git(top, 'commit', '-qam', 'Upstream')
+        based = git(top, 'rev-parse', 'HEAD').strip()
+        replayed = review.KINDS['revisions'].replayed(top, based, parent, uploaded, 'h')
+        self.assertEqual(replayed, b'a\nb\ntheirs\nmine\nc\n')
+        self.assertEqual(review.KINDS['revisions'].replayed(top, based, parent, parent, 'h'), b'a\nb\ntheirs\nc\n')
+
     def test_the_threads_print_with_their_ids_for_the_agent(self):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):

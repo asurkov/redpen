@@ -827,6 +827,10 @@ class Review:
             for view, (a, b) in {'pending': ('base', 'disk'), 'accepted': ('orig', 'base'), 'all': ('orig', 'disk')}.items():
                 if None not in (mode[a], mode[b]) and mode[a] != mode[b]:
                     files[-1][view] = files[-1][view] or {'added': 0, 'removed': 0}
+            if getattr(self.source, 'lists_unchanged', False):
+                # A view that lists another review's files, those with no change in it too (a CL work tree's
+                # since its latest patch set): in All, so that their threads open there.
+                files[-1]['all'] = files[-1]['all'] or {'added': 0, 'removed': 0}
             if file.get('link'):
                 # A link, or a file a link took the place of or gave its place to: whole.
                 texts = {name: self.read(file, name, place) for name, place in places.items()}
@@ -2624,10 +2628,10 @@ def holds_all(review, paths):
 def tree_review(paths):
     """The CL's review of a work tree (--cl --tree) that holds all the files, the one made last, whoever
     made it: a session reworking a CL edits the work tree another session reviews it in. None where none
-    does."""
+    does. Not its view since the latest patch set, a page of the same review."""
     found = []
     for folder, info in KINDS['revisions'].records():
-        if not (info.get('tree') and info.get('cl')):
+        if not (info.get('tree') and info.get('cl')) or info.get('since'):
             continue
         try:
             review = Review(folder.name)
@@ -2641,14 +2645,15 @@ def tree_review(paths):
 def made_reviews(session):
     """The reviews the session made (a git review, a PR's or a CL's, the Google Docs'), each as (when it was
     made, the review, when anything was last done in it: made again, commented, drafted). Not its rounds:
-    pages of what a commit took, to read."""
+    pages of what a commit took, to read; nor a CL work tree's view since the latest patch set, a page of
+    the work tree's review."""
     made = []
     for name in owned(session) if session else []:
         try:
             review = Review(name)
         except Refusal:
             continue
-        if review.source.kind == 'round':
+        if review.source.kind == 'round' or review.source.info().get('since'):
             continue
         marks = [review.record / f'{review.source.kind}.json', review.folder / 'journal.json', review.folder / 'sent.jsonl']
         last = max((mark.stat().st_mtime for mark in marks if mark.exists()), default=0)

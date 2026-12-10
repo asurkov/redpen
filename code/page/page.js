@@ -108,6 +108,9 @@ const state = {
   isReadOnly: false,
   rounds: [],
   round: null,
+  // A CL work tree's review's views, a page each, which the round's button switches between in its place:
+  // [{name, label, note, title, isChosen}] (views() in plugins/revisions.py).
+  changeViews: [],
   // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
   // as kept for every review's page and apart for the doc page; whether the page is the doc page, a
   // review of docs alone laid out as a doc to read (layPage()); the views the switch offers for the open
@@ -534,6 +537,7 @@ async function refresh() {
   state.isReadOnly = Boolean(listing.isReadOnly);
   state.rounds = listing.rounds || [];
   state.round = listing.round || null;
+  state.changeViews = listing.views || [];
   drawRounds();
   // Not while every change it could take is committed already (from a terminal, say).
   byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
@@ -1122,6 +1126,16 @@ function fileActionsOf(view) {
 // each commit closed, a page of its own each (the server makes it as it is asked for).
 function drawRounds() {
   const made = byId('roundButton');
+  // A CL work tree's review has views in its place, a page each: the whole CL, and what changed since the
+  // latest patch set.
+  const chosenView = state.changeViews.find(view => view.isChosen);
+  if (state.changeViews.length > 1 && chosenView) {
+    made.hidden = false;
+    made.textContent = `${chosenView.label} ▾`;
+    made.title = `${chosenView.title}. Click for the other view`;
+    made.classList.toggle('chosen', chosenView !== state.changeViews[0]);
+    return;
+  }
   made.hidden = !state.rounds.length && !state.round;
   made.textContent = state.round ? `Round ${state.round.commit} ▾` : 'Current round ▾';
   made.title = state.round ? `A closed round, to read: what the commit ${state.round.commit} took of the session's changes${state.round.subject ? ` (${state.round.subject})` : ''}. Click for the other rounds`
@@ -1130,6 +1144,12 @@ function drawRounds() {
 }
 
 function roundItems(areAllShown = false) {
+  if (state.changeViews.length > 1) {
+    return state.changeViews.map(view => ({
+      label: view.label, note: view.note, title: view.title, isChosen: view.isChosen,
+      act: () => !view.isChosen && location.assign(`../${view.name}/${location.hash}`),
+    }));
+  }
   const files = count => `${count} file${count === 1 ? '' : 's'}`;
   // The newest ones, and the one shown; the older ones wait behind a line of their own.
   const shown = areAllShown ? state.rounds : state.rounds.filter((round, index) => index < shownRounds || round.id === state.round?.id);
