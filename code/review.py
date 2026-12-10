@@ -2593,27 +2593,49 @@ def waited_reviews(session):
 
 def current_review(session, paths):
     """The review that shows the session's work now, its record's name: the git review the session made
-    last (review.py --git), while that is the one the user reviews in, else the session's own. With the
-    files in question given (the ones a turn edited, or the session's with changes pending), the git
-    review if it holds them all: in its work tree and in its scope. With none, the git review if it was
-    made after the session's last recorded edit. A git review nothing was done in for active_seconds is
-    left out. None where the session has neither."""
+    last (review.py --git), while that is the one the user reviews in; else a CL's review of its work tree
+    (--cl --tree) that holds the files, whoever made it, as the CL's threads stand beside the code being
+    reworked there; else the session's own. With the files in question given (the ones a turn edited, or
+    the session's with changes pending), a review if it holds them all: in its work tree and in its scope.
+    With none, the git review if it was made after the session's last recorded edit. A git review nothing
+    was done in for active_seconds is left out. None where the session has neither."""
     try:
         own = Review(session)
     except Refusal:
         own = None
     made = [(updated, review) for updated, review, last in made_reviews(session) if time.time() - last < active_seconds]
-    if not made:
-        return own.session if own else None
-    updated, review = max(made, key=lambda found: found[0])
-    if paths:
-        top = review.top() or ''
-        scope, is_docs = review.scope()
-        holds = lambda path: path.startswith(top) and review.in_scope({'path': path, 'movedFrom': None}, scope, is_docs, top)
-        is_made = bool(top) and all(holds(os.path.realpath(path)) or holds(path) for path in paths)
-    else:
-        is_made = own is None or updated > str(own.source.info().get('updated') or '')
-    return review.session if is_made or own is None else own.session
+    if made:
+        updated, review = max(made, key=lambda found: found[0])
+        is_made = holds_all(review, paths) if paths else own is None or updated > str(own.source.info().get('updated') or '')
+        if is_made or own is None:
+            return review.session
+    tree = tree_review(paths) if paths else None
+    return tree or (own.session if own else None)
+
+
+def holds_all(review, paths):
+    """Whether the review holds every one of the files: in its work tree and in its scope."""
+    top = review.top() or ''
+    scope, is_docs = review.scope()
+    holds = lambda path: path.startswith(top) and review.in_scope({'path': path, 'movedFrom': None}, scope, is_docs, top)
+    return bool(top) and all(holds(os.path.realpath(path)) or holds(path) for path in paths)
+
+
+def tree_review(paths):
+    """The CL's review of a work tree (--cl --tree) that holds all the files, the one made last, whoever
+    made it: a session reworking a CL edits the work tree another session reviews it in. None where none
+    does."""
+    found = []
+    for folder, info in KINDS['revisions'].records():
+        if not (info.get('tree') and info.get('cl')):
+            continue
+        try:
+            review = Review(folder.name)
+        except Refusal:
+            continue
+        if holds_all(review, paths):
+            found.append((str(info.get('updated') or ''), review.session))
+    return max(found)[1] if found else None
 
 
 def made_reviews(session):

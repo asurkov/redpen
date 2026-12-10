@@ -310,6 +310,8 @@ and the CL's threads stand at their lines there, a thread whose lines were edite
 page for the code being reworked and what the CL's reviewers said of it. It is a review of its own beside
 the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
 drafted on either under its thread on both, wherever the thread stands there.
+The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
+reworking the CL is led to its threads, not to a page of its own edits alone.
 
 The page is a PR's review in Gerrit's words (above), with these differences:
 

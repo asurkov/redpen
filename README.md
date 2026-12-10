@@ -940,7 +940,9 @@ in the tab it opened before while that tab stays open, and brings the pane to th
 
 The review that opens is the one that shows the session's work (`review.py --current`): the git review
 the session made last (`review.py --git`) if it holds the files in question, in its work tree and its
-scope, else the session's own. The files in question are the ones the turn edited, at a turn's end; from
+scope; else a CL's work tree review (`--cl --tree`) that holds them, whoever made it, the one made
+last, so a session reworking a CL is led to the CL's threads beside its edits; else the session's own.
+The files in question are the ones the turn edited, at a turn's end; from
 the row or the pane, the ones with changes pending. So a session that reviews through a scoped git review
 is led to that one, and to its own for what the scope leaves out. A git review nothing was done in for
 twelve hours is not one. While the session's own review has nothing pending and a git review it made is

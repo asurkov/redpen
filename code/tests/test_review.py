@@ -2521,6 +2521,21 @@ class GerritChange(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
 
+    def test_a_session_editing_a_cl_s_work_tree_opens_its_work_tree_review_whoever_made_it(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        who, a = scratch.session(), str(self.top / 'a.cc')
+        scratch.hook('pre', who, self.top, 'Edit', {'file_path': a})
+        write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nthree\nfour\n'})
+        scratch.hook('post', who, self.top, 'Edit', {'file_path': a})
+        # No work tree review yet: the session's own; the CL's own review is of its commit, not of the edits.
+        self.assertEqual(review.current_review(who, [a]), who)
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            tree = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, 'another', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        # Made by another session, it shows the CL's threads beside this one's edits: the one the row opens.
+        self.assertEqual(review.current_review(who, [a]), tree)
+        # A file outside its work tree is not its: the session's own review shows that.
+        self.assertEqual(review.current_review(who, [a, str(scratch.home / 'elsewhere.py')]), who)
+
     def test_a_work_tree_review_and_the_cl_s_own_keep_the_same_drafts_a_reply_under_its_thread_on_both(self):
         git(self.top, 'checkout', '-q', 'cl')
         write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nthree\nfour\n'})
