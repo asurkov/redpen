@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, marked, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, lastSaid, loaded, markPostedTitle, marked, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -3361,7 +3361,7 @@ function threadState(thread) {
   const last = thread.entries.at(-1);
   const marks = [thread.isResolved && 'resolved', thread.isOutdated && 'outdated'].filter(Boolean).map(mark => ` · ${mark}`).join('');
   return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${marks}`
-    : thread.goesTo ? { draft: `${thread.replyTo ? `reply${settlesWords(thread)}, ` : ''}not ${forge().sent}`, pushed: `pending on ${thread.goesTo}` }[last.state]
+    : thread.goesTo ? { draft: `draft${thread.replyTo ? ` reply${settlesWords(thread)}` : ''}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
@@ -3437,7 +3437,7 @@ function renderComments() {
     if (thread.goesTo && last.state === 'draft') {
       button(head, thread.lineUrl ? 'Copy & open ↗' : 'Copy', () => copyDraft(thread, where), 'quiet').title =
         `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
-      button(head, 'Posted', () => markPosted(last.id), 'quiet').title = `Posted on ${forge().name} by hand: take it off the drafts to post`;
+      button(head, 'Mark posted', () => markPosted(last.id), 'quiet').title = markPostedTitle(forge().name);
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     // Under it, its kind, where it stands, with how many words were said where more than one, and its last
@@ -3619,7 +3619,7 @@ async function copyDraft(thread, where = threadWhere(thread)) {
   const isCopied = await copying;
   // A reply that resolves its thread, or reopens it, does so with Resolved ticked, or unticked, in Gerrit's box.
   const tick = { true: ', tick Resolved', false: ', untick Resolved' }[thread.settles] || '';
-  toast(isCopied ? `Copied the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${where}`}, then mark it Posted`
+  toast(isCopied ? `Copied the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${where}`}, then Mark posted`
     : 'Copying failed: the page could not reach the clipboard');
 }
 
@@ -3628,7 +3628,7 @@ function setResolves(id, resolved) {
   return posted('/resolves', { id, resolved });
 }
 
-// A draft posted on its forge by hand (Posted): off the drafts to post, with an Undo that makes it one again.
+// A draft posted on its forge by hand (Mark posted): off the drafts to post, with an Undo that makes it one again.
 function markPosted(id) {
   return posted('/posted', { id, posted: true }, {
     taken: () => toast(`Marked posted on ${forge().name}: it is off the drafts`, 'Undo', () => posted('/posted', { id, posted: false })),

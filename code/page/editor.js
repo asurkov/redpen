@@ -1161,7 +1161,7 @@ function draftCard(thread, draft, on) {
   // Its state in a word or two, a hint: what becomes of it, the longer words, shows on hover.
   const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: { draft: `Not ${forgeOf(on.delivery)?.sent}`, pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
+    className: 'status', textContent: { draft: 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
   // A reply where a reply resolves its thread (a CL's on Gerrit): its Resolved, as Gerrit's reply box has it,
   // ticked or not at a click (on.setResolves(id, resolved)); whether the thread is resolved once it is posted.
@@ -1179,14 +1179,14 @@ function draftCard(thread, draft, on) {
   if (on.reply) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
-  // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge; Posted,
-  // once it is posted there, takes it off the drafts left to post.
+  // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge; Mark
+  // posted, once the user posted it there, takes it off the drafts left to post. redpen posts nothing itself.
   if (on.copy && draft.state === 'draft') {
     const copying = button(foot, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', () => on.copy(thread), 'quiet');
     copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
   }
   if (on.markPosted && draft.state === 'draft') {
-    button(foot, 'Posted', () => on.markPosted(draft.id), 'quiet').title = `Posted on ${thread.goesTo} by hand: take it off the drafts to post`;
+    button(foot, 'Mark posted', () => on.markPosted(draft.id), 'quiet').title = markPostedTitle(thread.goesTo);
   }
   // The way there, but where Copy & open goes there already.
   if (thread.url || (thread.lineUrl && !(on.copy && draft.state === 'draft'))) {
@@ -1279,6 +1279,10 @@ export function remoteWay(thread) {
   link.rel = 'noopener';
   return way;
 }
+
+// What a draft's Mark posted does (name, the forge's): redpen posts nothing there, the user does by hand.
+export const markPostedTitle = name => `You posted it on ${name} yourself (redpen does not post it): take it off the drafts left to post. `
+  + `One whose words show on ${name} drops off by itself`;
 
 // What a draft of a reply does to the thread it answers, where it resolves or reopens it (thread.settles).
 export const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');

@@ -824,7 +824,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
   own **Copy & open** takes its text and, in the same click, opens the thread it answers
   (`…/+/N/comment/<id>/`) or its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
-  `#b<line>` on the base) in a new tab (`copyDraft()`). **Posted** marks a draft posted by hand (POST
+  `#b<line>` on the base) in a new tab (`copyDraft()`). **Mark posted** marks a draft posted by hand (POST
   `/posted` `{id, posted}`, `Source.mark_posted()`: `posted`, its time, on the draft; `false` is its Undo),
   and `Source.drafted()` leaves out a draft so marked, or one whose words a comment on the forge has, but
   for spaces (`is_posted()`, by the forge's `said()` from the record's copy of it: a reply's in the thread

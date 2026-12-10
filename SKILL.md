@@ -351,7 +351,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
   **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab, to paste it there. Its
-  **Posted** then takes it off the drafts and their count (the toast's **Undo** brings it back); a draft
+  **Mark posted** then takes it off the drafts and their count (the toast's **Undo** brings it back); a draft
   whose words Gerrit's thread already has, but for spaces (a reply's in its thread, another's as the first
   comment of a thread on its file), counts as posted by itself once the page reads Gerrit again. There is no
   **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
