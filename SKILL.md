@@ -345,8 +345,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   that has a draft of a reply has none of these: one reply at a time, done on the draft itself.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, or
   **Resolve** on a draft of a reply resolves the thread here: it folds to one line, "Resolved here by a
-  draft to post", its replies, your asks and Claude's answers, and its draft hidden till you open it (or step
-  to it; the line keeps the draft's **Copy & open thread**), and its draft reads **Resolved** with your reply, **Not posted yet**, with no Accept, Edit nor Ask, only **Reopen**
+  draft to post", its replies, your asks and Claude's answers, and its draft hidden till you open it (stepping
+  to it keeps it folded; the line keeps the draft's **Copy & open thread**), and its draft reads **Resolved** with your reply, **Not posted yet**, with no Accept, Edit nor Ask, only **Reopen**
   (which takes Ack or Done away, and leaves a written reply open, to edit). **Copy & open**'s toast says to
   tick (untick) Resolved on Gerrit as you post it.
   A comment on any line or file of the CL is a draft too.

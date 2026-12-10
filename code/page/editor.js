@@ -916,8 +916,8 @@ export function threadBox(thread, writing, on) {
     head.append(Object.assign(document.createElement('span'), { className: 'place', textContent: on.head }), spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
-  // A thread resolved on its forge is one line until opened, or stepped to: who began it, how many words it
-  // has and its first; opened, all of it, as an open one shows: its words, what was said with the agent under
+  // A thread resolved on its forge, or here by its draft, is one line until opened, stepped to or not: who
+  // began it, how many words it has and its first; opened, all of it, as an open one shows: its words, what was said with the agent under
   // it, and its draft of a reply, a box of its own drawn only then (isFoldedAway()). A reply written in it
   // opens it, and it stays open once the reply is sent, for the answer to come.
   let body = box;
@@ -928,7 +928,7 @@ export function threadBox(thread, writing, on) {
   if (isSettled && !writing) {
     const fold = box.appendChild(document.createElement('details'));
     fold.className = 'settledFold';
-    fold.open = Boolean(on.isCurrent) || shownSettled.has(thread.id);
+    fold.open = shownSettled.has(thread.id);
     // Opened or closed by hand: kept through the redraws, and its draft drawn or put away with it.
     const wasOpen = fold.open;
     fold.addEventListener('toggle', () => {
@@ -1200,11 +1200,11 @@ const shownLong = new Set();
 const shownWhole = new Set();
 
 // Whether a thread is a draft of a reply in a thread resolved elsewhere that is folded (threadBox()), and so is
-// not drawn: not while the draft or its thread is stepped to or written in (open, their ids).
-export function isFoldedAway(thread, threads, ...open) {
-  const answered = thread.replyTo && !open.includes(thread.id) && threads.find(other => other.id === thread.replyTo);
+// not drawn: not while the draft is stepped to or written in, nor its thread written in (current, writing: ids).
+export function isFoldedAway(thread, threads, current, writing) {
+  const answered = thread.replyTo && ![current, writing].includes(thread.id) && threads.find(other => other.id === thread.replyTo);
   return Boolean(answered && (answered.isResolved || answered.isResolvedHere)
-    && !open.includes(answered.id) && !shownSettled.has(answered.id));
+    && answered.id !== writing && !shownSettled.has(answered.id));
 }
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
