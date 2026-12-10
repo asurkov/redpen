@@ -770,7 +770,6 @@ class CurrentReview(unittest.TestCase):
                 os.utime(review.store / made / 'review' / mark, (old, old))
         self.assertEqual(review.current_review(who, [d]), who)
 
-
     def test_a_pr_review_a_session_made_is_its_current_one_and_its_page(self):
         top, who = repo({'a.md': 'a1\n'}), scratch.session()
         base = git(top, 'rev-parse', 'HEAD').strip()

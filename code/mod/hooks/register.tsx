@@ -611,6 +611,29 @@ let marksAtStart: Map<string, number> | undefined
 let isBrowserUsed = false
 let isReviewMade = false
 // A shell command that makes or refreshes a git review of the session's.
+// The band's row: "redpen" as a small, muted header over the title, whose first letter it lines up with,
+// and the title, wrapping rather than cut, with the count of the other files changed
+// and the buttons beside it.
+function headed(ui: ReturnType<EngineInterface['ui']['resolve']>, title: string, rest: number, buttons: unknown[]) {
+  const { Box, Text } = ui
+  return (
+    <Box flexDirection="column" width="100%">
+      <Box key="head">
+        <Text size="caption" weight="medium" dimColor>redpen</Text>
+      </Box>
+      <Box key="row" flexDirection="row" gap={1} alignItems="center" width="100%">
+        <Box key="what" flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
+          <Box key="title" flexShrink={1} minWidth={0}>
+            <Text wrap="wrap">{title}</Text>
+          </Box>
+          {rest > 0 && <Box key="more"><Text dimColor>{`+${rest}`}</Text></Box>}
+        </Box>
+        {buttons}
+      </Box>
+    </Box>
+  )
+}
+
 const makesReview = /\breview\.py\b[^|;&\n]*\s--git\b/
 // A turn's end would have opened the review, but no window of the desktop app showed the session (a side
 // session another one started, say): it opens when one first does. And one that used the Browser pane itself
@@ -774,13 +797,13 @@ export const register: Register = on => {
     return attached
   })
 
-  // One row above the prompt while the session's work has changes, always one line: redpen, what is new
+  // A row above the prompt while the session's work has changes, under a quiet redpen header: what is new
   // since you last looked (or the count of the files changed), the way to the review, which leaves the side
   // of the window to the page, and ×. What it says takes the room the band has left (the row is as wide as
   // the band), so the buttons stand at the band's trailing end whatever the title's length: a short title
-  // leaves them there, a long one is cut at its end before them. Review leads, as the surface marks its
-  // main button. Closed, it stays away until the session edits a file of the work again. A phone has no
-  // page to open.
+  // leaves them there, a long one wraps before them onto a second line. Review leads, as the surface marks
+  // its main button. Closed, it stays away until the session edits a file of the work again. A phone has
+  // no page to open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'mobile') return next(e)
     if (e.props.hasSurvey) {
@@ -796,21 +819,13 @@ export const register: Register = on => {
         return next(e)
       }
       traceRow($, e.surface, `shown: the git review ${shown.title || ''}`.trim())
-      const { Box, Text, Button } = $.ui.resolve(e)
+      const { Button } = $.ui.resolve(e)
       const opened = (surface: string) => showRedpen($, surface, undefined, [], { ...shown, isOwn: false })
         .catch(error => trace($, `the page did not open: ${error}`))
-      return (
-        <Box flexDirection="row" gap={1} alignItems="center" width="100%">
-          <Box key="what" flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
-            <Text dimColor>redpen ·</Text>
-            <Box key="title" flexShrink={1} minWidth={0}>
-              <Text wrap="truncate-end">{shown.title || 'git review'}</Text>
-            </Box>
-          </Box>
-          <Button key="redpen" label="Review" variant="primary" onPress={press => void opened(press.surface)} />
-          <Button key="close" label="×" plain role="dismiss" onPress={() => void update($, isMadeClosed, () => true)} />
-        </Box>
-      )
+      return headed($.ui.resolve(e), shown.title || 'git review', 0, [
+        <Button key="redpen" label="Review" variant="primary" onPress={press => void opened(press.surface)} />,
+        <Button key="close" label="×" plain role="dismiss" onPress={() => void update($, isMadeClosed, () => true)} />,
+      ])
     }
     const now: Record<string, number> = await read($, marks)
     const looked: Record<string, number> = (await read($, lookedMarks)) ?? now
@@ -821,22 +836,13 @@ export const register: Register = on => {
     }
     const { title, rest } = newest(fresh, changed, now, await read($, overview))
     traceRow($, e.surface, `shown: ${title}`)
-    const { Box, Text, Button } = $.ui.resolve(e)
-    return (
-      <Box flexDirection="row" gap={1} alignItems="center" width="100%">
-        <Box key="what" flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
-          <Text dimColor>redpen ·</Text>
-          <Box key="title" flexShrink={1} minWidth={0}>
-            <Text wrap="truncate-end">{title}</Text>
-          </Box>
-          {rest > 0 && <Box key="more"><Text dimColor>{`+${rest}`}</Text></Box>}
-        </Box>
-        <Button key="redpen" label="Review" variant="primary" onPress={press => void look($, false).then(() => openRedpen($, press.surface))} />
-        {/* Accept all accepts in the session's own review: not offered while Review leads to a git review it made. */}
-        {!(await read($, made)) && <Button key="acceptAll" label="Accept all" dimColor onPress={() => void acceptAll($)} />}
-        <Button key="close" label="×" plain role="dismiss" onPress={() => void look($, true)} />
-      </Box>
-    )
+    const { Button } = $.ui.resolve(e)
+    return headed($.ui.resolve(e), title, rest, [
+      <Button key="redpen" label="Review" variant="primary" onPress={press => void look($, false).then(() => openRedpen($, press.surface))} />,
+      // Accept all accepts in the session's own review: not offered while Review leads to a git review it made.
+      !(await read($, made)) && <Button key="acceptAll" label="Accept all" dimColor onPress={() => void acceptAll($)} />,
+      <Button key="close" label="×" plain role="dismiss" onPress={() => void look($, true)} />,
+    ])
   })
 
   on('ui.render', { component: 'Pane', requestId: paneId }, async ($, e) => {

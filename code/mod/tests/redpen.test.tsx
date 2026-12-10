@@ -888,13 +888,16 @@ test("the row's buttons stand at the band's trailing end whatever the title's le
   await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
   for (const surface of ['desktop', 'terminal'] as const) {
     const band = await $.ui.mount({ ...bandSite, surface })
-    // The row is as wide as the band, and what it says takes the room the buttons leave: cut at its end
-    // where it is long, never pushing them out or leaving them behind it where it is short.
-    const row = await band.find({ type: 'Box' })
+    // redpen heads the row as a small, muted caption above the title.
+    expect((await band.find({ key: 'head' }))?.text).toBe('redpen')
+    expect(((await band.find({ key: 'head' }))?.children[0] as { props: object }).props).toMatchObject({ size: 'caption', dimColor: true })
+    // The row is as wide as the band, and what it says takes the room the buttons leave: wrapped onto a
+    // second line where it is long, never pushing them out or leaving them behind it where it is short.
+    const row = await band.find({ key: 'row' })
     expect(row?.props).toMatchObject({ flexDirection: 'row', width: '100%' })
     expect((await band.find({ key: 'what' }))?.props).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 })
     expect((await band.find({ key: 'title' }))?.props).toMatchObject({ flexShrink: 1, minWidth: 0 })
-    expect(((await band.find({ key: 'title' }))?.children[0] as { props: { wrap?: string } }).props.wrap).toBe('truncate-end')
+    expect(((await band.find({ key: 'title' }))?.children[0] as { props: object }).props).toMatchObject({ wrap: 'wrap' })
     // The buttons are the row's own children, after what it says; Review leads.
     const kids = (row?.children as { props: { key?: string } }[]).map(child => child.props.key)
     expect(kids).toEqual(['what', 'redpen', 'acceptAll', 'close'])
