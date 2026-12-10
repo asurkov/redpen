@@ -985,13 +985,6 @@ export function threadBox(thread, writing, on) {
     said.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
     said.append(` ${new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
     head.append(spring());
-    // An answer in a conversation on a PR's page is a draft for GitHub at a click, the conversation under it;
-    // one under a thread on Gerrit, a draft of a reply in that thread.
-    if ((isConversation || isTheirs) && entry.by === 'claude' && on.draftThread) {
-      button(head, 'Draft this', () => on.draftThread(thread.id, entry.time), 'quiet')
-        .title = isTheirs ? `Make this answer a draft of a reply in the thread on ${thread.origin}, ${on.agent}'s to accept or edit`
-          : `Make this answer a draft for ${forge.name}, ${on.agent}'s to accept or edit; the conversation stays under it`;
-    }
     entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });
     leftWhy(row, entry);
     // The change the agent made in answer: a way to it, while the page lists its file.
@@ -1005,6 +998,17 @@ export function threadBox(thread, writing, on) {
       } else {
         way.textContent = `Changed ${name}`;
       }
+    }
+    // An answer in a conversation on a PR's page is a draft for GitHub at a click, the conversation under it;
+    // one under a thread on Gerrit, a draft of a reply in that thread. Under the answer, where its reading
+    // ends, not in its head.
+    if ((isConversation || isTheirs) && entry.by === 'claude' && on.draftThread) {
+      const entryFoot = row.appendChild(document.createElement('div'));
+      entryFoot.className = 'foot';
+      entryFoot.append(spring());
+      button(entryFoot, 'Draft this', () => on.draftThread(thread.id, entry.time), 'quiet')
+        .title = isTheirs ? `Make this answer a draft of a reply in the thread on ${thread.origin}, ${on.agent}'s to accept or edit`
+          : `Make this answer a draft for ${forge.name}, ${on.agent}'s to accept or edit; the conversation stays under it`;
     }
   };
   (draft ? [] : thread?.entries || []).forEach(drawEntry);
