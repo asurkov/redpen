@@ -386,7 +386,7 @@ class Source:
             return extra
         told = forge.facts()
         return {**extra, 'forge': forge.key,
-                'toPush': sum(1 for c in self.drafts()['comments'] if (c.get('pushed') or {}).get('body') != c.get('text')),
+                'toPush': sum(1 for _, is_pushed in self.drafted() if not is_pushed),
                 # Whether a push can reach the forge: where it cannot, the page offers the drafts to copy instead.
                 'canPush': forge.can_push(),
                 # The review's text by its hash, '' with none: Copy drafts copies it at their head.
@@ -826,10 +826,39 @@ class Source:
 
     def drafted(self):
         """The drafts that are still drafts here, [(comment, whether your pending review has it as it
-        reads)]: not those of a review you submitted, which are GitHub's own threads now."""
+        reads)]: not those of a review you submitted, which are GitHub's own threads now; nor those posted on
+        the forge by hand (is_posted())."""
         states = self.forge.review_states()
+        said = self.forge.said()
         return [(c, bool(c.get('pushed')) and c['pushed'].get('body') == c.get('text')) for c in self.drafts()['comments']
-                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')]
+                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING') and not self.is_posted(c, said)]
+
+    def is_posted(self, comment, said):
+        """Whether a draft was posted on the forge by hand: the user marked it so (posted, Posted on the page),
+        or the forge's comments have its text, as written, but for spaces (said, the forge's said()): a
+        reply's in the thread it answers, another's as the first comment of a thread on its file, so that a
+        "Done" posted in one thread does not take a "Done" drafted for another."""
+        if comment.get('posted'):
+            return True
+        if comment.get('replyTo'):
+            return (comment['replyTo'], said_form(comment.get('text'))) in said
+        return bool(comment.get('path')) and (f"file:{os.path.relpath(comment['path'], self.of['repo'])}", said_form(comment.get('text'))) in said
+
+    def mark_posted(self, comment_id, posted):
+        """Marks a draft posted on the forge by hand, which takes it off the page and out of what is left to
+        post, or, its Undo, a draft again; True where the comment is one of the drafts."""
+        if not self.forge:
+            return False
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found:
+            return False
+        if posted:
+            found['posted'] = redpen.now()
+        else:
+            found.pop('posted', None)
+        self.keep_drafts(drafts)
+        return True
 
     def drafted_threads(self):
         """The drafts for the forge, each a thread of one comment: 'draft' until a push sent it as it reads,
@@ -1131,6 +1160,11 @@ class Source:
         return {'head': head, 'isMoved': (base, head) != (self.of['base'], self.of['head'])}
 
 
+def said_form(text):
+    """A comment's text as comments are matched by it: its words, whatever spaces are between them."""
+    return ' '.join((text or '').split())
+
+
 class GitHub:
     """A PR's forge, to its review (the Source): what GitHub last said of the PR (review/github.json, as
     base/github.py's fetch() leaves it), its threads there, and the ways to it. A thread takes a reply
@@ -1200,6 +1234,21 @@ class GitHub:
         shows them, the lines it takes a comment on (shown_hunks())."""
         return {'prAnchor': self.api.file_anchor(relative), 'prHunks': self.source.hunks(relative),
                 'prShownHunks': self.source.shown_hunks(relative)}
+
+    def said(self):
+        """The PR's comments on GitHub as is_posted() matches a draft by them, {(thread, text)}: each with its
+        thread's id, and a thread's first with its file too (file:<path>), as a draft on lines names no
+        thread. Not the pending review's, which are drafts pushed from here."""
+        data = self.source.forge_cache().get('data') or {}
+        pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
+        out = set()
+        for c in data.get('review') or []:
+            if c.get('pull_request_review_id') not in pending:
+                text = said_form(c.get('body'))
+                out.add((f"gh-{c.get('in_reply_to_id') or c.get('id')}", text))
+                if not c.get('in_reply_to_id') and c.get('path'):
+                    out.add((f"file:{c['path']}", text))
+        return out
 
     def review_states(self):
         """The PR's reviews on GitHub, each one's state by its id: a pushed draft's is PENDING until submitted."""
@@ -1391,6 +1440,17 @@ class Gerrit:
         """A file's place in the CL's patch set, which the patch set's address goes before (prFilesUrl), a
         slash between them, and a line may follow."""
         return {'prAnchor': urllib.parse.quote(self.named(relative))}
+
+    def said(self):
+        """The CL's comments on Gerrit as is_posted() matches a draft by them, {(thread, text)}: each with its
+        thread's id, and a thread's first with its file too (file:<path>, the description's COMMIT_MSG), as a
+        draft on lines names no thread."""
+        out = set()
+        for thread in self.api.threads((self.source.forge_cache().get('data') or {}).get('comments') or []):
+            root = thread['comments'][0]['id']
+            out.add((f"file:{(thread['comments'][0].get('path') or '').lstrip('/')}", said_form(thread['comments'][0].get('text'))))
+            out.update((f'gr-{root}', said_form(c.get('text'))) for c in thread['comments'])
+        return out
 
     def review_states(self):
         """A pushed draft's state by its id on Gerrit: sent, once it is one of the CL's comments there,

@@ -2494,6 +2494,29 @@ class GerritChange(unittest.TestCase):
             self.rv.source.add_drafts({'comments': [{'thread': 'gr-none', 'text': 'Where?'}]})
         self.assertIn('no thread gr-none', str(refused.exception))
 
+    def test_a_draft_posted_by_hand_is_marked_so_or_found_in_its_thread_and_leaves_the_drafts(self):
+        source = self.rv.source
+        kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done.'}, {'thread': 'gr-c1', 'text': 'Done.'},
+                                               {'path': 'b.cc', 'start': 1, 'text': 'Why  upper\ncase?'}]})
+        ids = [comment['id'] for comment, _ in kept]
+        drafted = lambda: [comment['id'] for comment, _ in source.drafted()]
+        self.assertEqual(self.rv.listing()['toPush'], 3)
+        # Marked posted by hand: off the drafts, the copy and the count; its Undo makes it a draft again.
+        self.assertTrue(source.mark_posted(ids[2], True))
+        self.assertEqual((drafted(), self.rv.listing()['toPush'], source.drafts_text()['count']), (ids[:2], 2, 2))
+        self.assertTrue(source.mark_posted(ids[2], False))
+        self.assertEqual(drafted(), ids)
+        self.assertFalse(source.mark_posted('none', True))
+        # Gerrit's thread has a reply that reads as the draft does: posted, and the same words drafted for
+        # another thread are not. One on lines is posted once a thread there starts with its words.
+        cache = source.forge_cache()
+        cache['data']['comments'] += [
+            {**cache['data']['comments'][3], 'id': 'c4r', 'replies': 'c4', 'text': ' Done.\n', 'time': '2026-12-09T10:00:00Z'},
+            {**cache['data']['comments'][0], 'id': 'cb', 'path': 'b.cc', 'start': 1, 'end': 1, 'text': 'Why upper case?', 'time': '2026-12-09T10:00:01Z'}]
+        review.write_atomic(source.review.folder / 'gerrit.json', json.dumps(cache).encode())
+        self.assertEqual((drafted(), self.rv.listing()['toPush']), ([ids[1]], 1))
+        self.assertEqual([each['id'] for each in self.rv.listing()['threads'] if each.get('goesTo')], [ids[1]])
+
     def test_a_work_tree_review_has_the_cl_s_threads_at_their_lines_in_the_edits_not_committed(self):
         git(self.top, 'checkout', '-q', 'cl')
         # Uncommitted: a line put over the patch set's TWO, three reworded, and a new file.

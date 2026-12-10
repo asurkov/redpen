@@ -2913,6 +2913,7 @@ function pageThread(thread, writing, on) {
     askDelivery: state.askDelivery,
     canAsk: state.canAsk,
     copy: copyDraft,
+    markPosted,
     ...on,
   });
   if (isFocused) {
@@ -3424,7 +3425,9 @@ function renderComments() {
         textContent: `${forge().name} ↗`, title: thread.replyTo ? `The thread it answers on ${forge().name}` : `${where} among the ${forge().change}'s files on ${forge().name}` }));
     }
     if (thread.goesTo && last.state === 'draft') {
-      button(head, 'Copy', () => copyDraft(thread, where), 'quiet').title = `Copy the comment as written, to paste at ${where} on ${forge().name}`;
+      button(head, thread.lineUrl ? 'Copy & open ↗' : 'Copy', () => copyDraft(thread, where), 'quiet').title =
+        `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
+      button(head, 'Posted', () => markPosted(last.id), 'quiet').title = `Posted on ${forge().name} by hand: take it off the drafts to post`;
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     // Under it, its kind, where it stands, with how many words were said where more than one, and its last
@@ -3466,8 +3469,18 @@ function drawResolvedButton() {
   toggle.title = state.showResolved ? `Hide the ${count} threads resolved on ${forge().name}` : `Show the ${count} threads resolved on ${forge().name}`;
 }
 
+// The Comments drawer's Copy all as Markdown: on a forge that takes each draft in its own thread (not
+// copiesAll, a CL's Gerrit), the drafts left to post as one Markdown text, each its place linked, its quote
+// and its text, for a chat or a mail; on the CL they are posted one at a time (Copy & open).
+function drawCopyAllButton() {
+  const copying = byId('copyAllButton');
+  copying.hidden = !state.toPush || forge().copiesAll;
+  copying.title = `Copy the ${state.toPush} draft${state.toPush === 1 ? '' : 's'} not ${forge().sent} as one Markdown text, each with its place linked to its thread or its lines on ${forge().name}: for a chat or a mail, not to paste on the ${forge().change}`;
+}
+
 function drawComments() {
   drawResolvedButton();
+  drawCopyAllButton();
   if (!byId('comments').hidden && JSON.stringify([orderedThreads(), state.agent]) !== commentsDrawn) {
     renderComments();
   }
@@ -3585,11 +3598,24 @@ async function copyDrafts() {
   }
 }
 
-// A draft's own Copy: its text as written, to paste at its lines on GitHub, which the toast opens.
+// A draft's own Copy & open: its text as written, and its thread or its lines on the forge opened in a new
+// tab, to paste it there. The clipboard is asked before the tab opens, while the page still has the focus;
+// the tab opens in the click itself, which a browser lets open one.
 async function copyDraft(thread, where = threadWhere(thread)) {
-  const isCopied = await copied(thread.entries[0].text);
-  toast(isCopied ? `Copied the ${thread.replyTo ? 'reply: paste it in its thread' : `comment: paste it at ${where}`}` : 'Copying failed: the page could not reach the clipboard',
-    isCopied && thread.lineUrl ? `Open its ${thread.replyTo ? 'thread' : 'lines'} ↗` : null, () => window.open(thread.lineUrl, '_blank', 'noopener'));
+  const copying = copied(thread.entries[0].text);
+  if (thread.lineUrl) {
+    window.open(thread.lineUrl, '_blank', 'noopener');
+  }
+  const isCopied = await copying;
+  toast(isCopied ? `Copied the ${thread.replyTo ? 'reply: paste it in its thread' : `comment: paste it at ${where}`}, then mark it Posted`
+    : 'Copying failed: the page could not reach the clipboard');
+}
+
+// A draft posted on its forge by hand (Posted): off the drafts to post, with an Undo that makes it one again.
+function markPosted(id) {
+  return posted('/posted', { id, posted: true }, {
+    taken: () => toast(`Marked posted on ${forge().name}: it is off the drafts`, 'Undo', () => posted('/posted', { id, posted: false })),
+  });
 }
 
 // What the user does to a comment or a thread, asked of the server (path, body) in turn with the page's
@@ -3788,7 +3814,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, threadSteps: threadStepsOf });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, markPosted, threadSteps: threadStepsOf });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
@@ -3821,6 +3847,7 @@ async function main() {
   });
   // The count of threads is a way to their list; ‹ and › beside it step through them, as Shift+t and t do.
   byId('threadsButton').addEventListener('click', toggleThreadsList);
+  byId('copyAllButton').addEventListener('click', copyDrafts);
   byId('resolvedButton').addEventListener('click', () => {
     state.showResolved = !state.showResolved;
     localStorage.setItem(keptResolvedShown, state.showResolved ? 'yes' : '');

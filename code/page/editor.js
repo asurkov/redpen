@@ -560,6 +560,7 @@ export class DiffView {
       askDelivery: this.askDelivery,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
+      markPosted: this.handlers.markPosted,
     }));
     // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
     // its right, as a thread open under a rendered passage has them beside its Close (the page's threadStepsOf()).
@@ -1167,10 +1168,17 @@ function draftCard(thread, draft, on) {
   if (on.reply) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
+  // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge; Posted,
+  // once it is posted there, takes it off the drafts left to post.
   if (on.copy && draft.state === 'draft') {
-    button(foot, 'Copy', () => on.copy(thread), 'quiet').title = `Copy the comment as written, to paste on ${thread.goesTo}`;
+    const copying = button(foot, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', () => on.copy(thread), 'quiet');
+    copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
   }
-  if (thread.url || thread.lineUrl) {
+  if (on.markPosted && draft.state === 'draft') {
+    button(foot, 'Posted', () => on.markPosted(draft.id), 'quiet').title = `Posted on ${thread.goesTo} by hand: take it off the drafts to post`;
+  }
+  // The way there, but where Copy & open goes there already.
+  if (thread.url || (thread.lineUrl && !(on.copy && draft.state === 'draft'))) {
     const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
     if (!thread.url) {
       way.querySelector('a').title = thread.replyTo ? `The thread it answers on ${thread.goesTo}`

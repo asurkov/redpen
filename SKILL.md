@@ -331,10 +331,15 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - **Resolve** on a thread (**Reopen** on a resolved one) drafts the reply that does it, "Done" or
   "Reopened", said to resolve or reopen the thread; a second click's draft takes the first's place. The
   thread is resolved once the user posts it on Gerrit, with **Resolved** ticked there.
-- Nothing is posted to Gerrit from here: each draft's own **Copy** takes its text, to paste in its
-  thread on Gerrit (**Gerrit ↗** beside it, or the toast's **Open its thread ↗**). There is no
+- Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
+  **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
+  copies its text and opens its thread, or its lines, on Gerrit in a new tab, to paste it there. Its
+  **Posted** then takes it off the drafts and their count (the toast's **Undo** brings it back); a draft
+  whose words Gerrit's thread already has, but for spaces (a reply's in its thread, another's as the first
+  comment of a thread on its file), counts as posted by itself once the page reads Gerrit again. There is no
   **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
-  CL's Reply would answer none. A push is
+  CL's Reply would answer none. The Comments drawer's **Copy all as Markdown** copies them as one text,
+  each its place linked, for a chat or a mail. A push is
   parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: only a server started with
   `REDPEN_GERRIT_PUSH` in its environment offers **Push N to Gerrit**, which saves the drafts on the CL
   as drafts of the user's own, a reply in its thread, for them to send there (**Reply**), with

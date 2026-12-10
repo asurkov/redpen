@@ -4091,7 +4091,7 @@ def page_commit(h, session, body):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|posted|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4145,6 +4145,12 @@ def post(h, path, body):
         return send_json(h, {})
     if found.group(2) == 'draft-thread':
         return send_json(h, review.draft_thread(body.get('id'), body.get('answer')))
+    if found.group(2) == 'posted':
+        # A draft posted on its forge by hand (Posted), or, its Undo, a draft again.
+        mark = getattr(review.source, 'mark_posted', None)
+        if not mark or not mark(body.get('id'), body.get('posted') is not False):
+            raise Refusal(404, 'The page has no such draft.')
+        return send_json(h, {})
     review.uncomment(body.get('id'))
     send_json(h, {})
 

@@ -785,7 +785,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
   files, so none goes into a review's text for want of a hunk.
 - A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
-  with its own **Copy**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
+  with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
   (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
@@ -803,9 +803,15 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   environment stands in for it. The listing's `canPush` says whether there is one: where not, the page
   offers no **Copy N drafts**, as a PR's does (`forges.js`'s `copiesAll`): Gerrit takes a reply in its
   own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
-  own **Copy** takes its text, with **Gerrit ↗** to the thread it answers (`…/+/N/comment/<id>/`) or
-  to its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`, `#b<line>` on the base).
-  GET `/drafts` (`Source.drafts_text()`) still gives them all as Markdown. What the page
+  own **Copy & open** takes its text and, in the same click, opens the thread it answers
+  (`…/+/N/comment/<id>/`) or its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
+  `#b<line>` on the base) in a new tab (`copyDraft()`). **Posted** marks a draft posted by hand (POST
+  `/posted` `{id, posted}`, `Source.mark_posted()`: `posted`, its time, on the draft; `false` is its Undo),
+  and `Source.drafted()` leaves out a draft so marked, or one whose words a comment on the forge has, but
+  for spaces (`is_posted()`, by the forge's `said()` from the record's copy of it: a reply's in the thread
+  it answers, another's as the first comment of a thread on its file): it is off the page, `toPush` and
+  GET `/drafts`. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
+  GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
   says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,
