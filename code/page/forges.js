@@ -9,15 +9,18 @@
 // its comments are drafts for: change, what a change is called there; pushes, whether the drafts go as a
 // review of their own, with its text, submitted from here (a PR's to GitHub as your pending review: Push,
 // Submit) or each as a draft of its own that the user sends there (a CL's to Gerrit: Push, or by hand,
-// Copy drafts); held, where a pushed draft waits, pushTitle, what Push does, pushNeeds, what it needs where
-// the server cannot (the listing's canPush), and thenWay, the toast's way there after it; send, sent and
+// each draft's own Copy); held, where a pushed draft waits, pushTitle, what Push does, pushNeeds, what it
+// needs where the server cannot (the listing's canPush), and thenWay, the toast's way there after it; copiesAll,
+// whether Copy N drafts stands in Push's place where it cannot: a PR's review takes them all as one text
+// in its body, while a CL's replies are posted each in its own thread, which a draft's own Copy serves,
+// and one text of them all pasted in the CL's Reply would answer no thread; send, sent and
 // submitted, the words for that; goes(inText),
 // what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
 // for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
 // settled(resolved), what it did: {said, undo: the word of the way back, where there is one}.
 export const forges = {
   github: {
-    name: 'GitHub', change: 'PR', at: 'on', pushes: true, send: 'push', sent: 'pushed', submitted: 'submitted',
+    name: 'GitHub', change: 'PR', at: 'on', pushes: true, copiesAll: true, send: 'push', sent: 'pushed', submitted: 'submitted',
     who: author => `@${author}`,
     held: 'your pending review on GitHub', thenWay: 'Submit it there ↗',
     pushTitle: 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there',
@@ -30,7 +33,7 @@ export const forges = {
     settled: resolved => ({ said: resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', undo: resolved ? 'Reopen' : null }),
   },
   gerrit: {
-    name: 'Gerrit', change: 'CL', at: 'on', pushes: false, send: 'post', sent: 'posted', submitted: 'sent',
+    name: 'Gerrit', change: 'CL', at: 'on', pushes: false, copiesAll: false, send: 'post', sent: 'posted', submitted: 'sent',
     who: author => author,
     held: 'your drafts on Gerrit', thenWay: 'Send them there ↗',
     pushTitle: 'Save your comments on the CL as drafts of yours, which Gerrit shows you alone until you send them there (Reply)',

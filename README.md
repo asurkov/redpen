@@ -784,8 +784,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   instead, a conversation under it that stays on the page, and **Draft this** on an answer makes that
   the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
   files, so none goes into a review's text for want of a hunk.
-- A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: the page offers
-  **Copy N drafts**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
+- A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
+  with its own **Copy**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
   (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
@@ -801,9 +801,11 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   server's PATH or your own shell's), asked at each push and never kept, and asked only for a
   `*.googlesource.com` host, so its token goes to no other; `REDPEN_GERRIT_TOKEN` in the server's
   environment stands in for it. The listing's `canPush` says whether there is one: where not, the page
-  offers **Copy N drafts** (GET `/drafts`, `Source.drafts_text()`), each draft with a link to the
-  thread it answers (`…/+/N/comment/<id>/`) or to its lines in the latest patch set
-  (`…/+/N/<patch set>/<path>#<line>`, `#b<line>` on the base), its quote and its text. What the page
+  offers no **Copy N drafts**, as a PR's does (`forges.js`'s `copiesAll`): Gerrit takes a reply in its
+  own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
+  own **Copy** takes its text, with **Gerrit ↗** to the thread it answers (`…/+/N/comment/<id>/`) or
+  to its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`, `#b<line>` on the base).
+  GET `/drafts` (`Source.drafts_text()`) still gives them all as Markdown. What the page
   says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,

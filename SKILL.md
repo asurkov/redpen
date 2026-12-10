@@ -331,8 +331,10 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - **Resolve** on a thread (**Reopen** on a resolved one) drafts the reply that does it, "Done" or
   "Reopened", said to resolve or reopen the thread; a second click's draft takes the first's place. The
   thread is resolved once the user posts it on Gerrit, with **Resolved** ticked there.
-- Nothing is posted to Gerrit from here: **Copy N drafts** takes the drafts as Markdown, each with the
-  link to the thread it answers or to its lines in the latest patch set, to post by hand. A push is
+- Nothing is posted to Gerrit from here: each draft's own **Copy** takes its text, to paste in its
+  thread on Gerrit (**Gerrit ↗** beside it, or the toast's **Open its thread ↗**). There is no
+  **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
+  CL's Reply would answer none. A push is
   parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: only a server started with
   `REDPEN_GERRIT_PUSH` in its environment offers **Push N to Gerrit**, which saves the drafts on the CL
   as drafts of the user's own, a reply in its thread, for them to send there (**Reply**), with

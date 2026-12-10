@@ -2692,7 +2692,7 @@ function reviewFoot(review, count) {
   const head = foot.appendChild(document.createElement('div'));
   head.className = 'itemHead';
   head.append(span('title', `To ${forge().name}`));
-  if (state.toPush) {
+  if (state.toPush && forge().copiesAll) {
     // Asked for as the drafts change, so that the copy on its click need not wait.
     draftsText();
     button(head, `${copyDraftsLabel()}${unacceptedNote()}`, copyDrafts, 'quiet').title = copyDraftsTitle();
@@ -2716,7 +2716,9 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     row.before(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: `${forge().pushNeeds}. To post the review by hand, copy its text and its comments together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`,
+      textContent: `${forge().pushNeeds}. ${forge().copiesAll
+        ? `To post the review by hand, copy its text and its comments together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`
+        : `To post them by hand, copy each with its own Copy and paste it in its thread or at its lines on ${forge().name}.`}`,
     }));
     row.append(span('spring', ''));
     if (state.pr) {
@@ -3534,7 +3536,9 @@ function copyDraftsTitle() {
 }
 function drawPush() {
   const pushing = byId('pushButton');
-  pushing.hidden = !state.toPush;
+  // Where it cannot push, it copies them all, on a forge that takes them so (copiesAll); else a draft's
+  // own Copy is the way.
+  pushing.hidden = !state.toPush || (!state.canPush && !forge().copiesAll);
   // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
   pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ` to ${forge().name}`)]
     : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
