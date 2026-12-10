@@ -985,10 +985,6 @@ export function threadBox(thread, writing, on) {
     said.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
     said.append(` ${new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
     head.append(spring());
-    // Each word of the discussion under a draft takes a reply: the one box, at the discussion's end, where it will stand.
-    if (canReply) {
-      button(head, 'Reply', on.reply, 'quiet').title = `Reply to ${on.agent} about the draft`;
-    }
     // An answer in a conversation on a PR's page is a draft for GitHub at a click, the conversation under it;
     // one under a thread on Gerrit, a draft of a reply in that thread.
     if ((isConversation || isTheirs) && entry.by === 'claude' && on.draftThread) {
@@ -1105,6 +1101,11 @@ export function threadBox(thread, writing, on) {
       button(foot, `Draft for ${forge.name}`, () => on.draftThread(thread.id), 'quiet').title = hasAnswer
         ? `Make ${on.agent}'s last answer a draft for ${forge.name}, to accept or edit; the conversation stays under it`
         : `Make your comment a draft for ${forge.name}; the conversation stays under it`;
+    }
+    // The discussion under a draft takes a reply at its end, under its last word, where the reading ends
+    // and the box will stand: not in each word's head, a scroll back from the end of a long answer.
+    if (canReply && thread.asked?.length) {
+      button(foot, 'Reply', on.reply, 'quiet').title = `Reply to ${on.agent} about the draft`;
     }
     if (!draft && thread.entries.some(entry => entry.state !== 'draft')) {
       button(foot, 'Reply', on.reply, 'quiet');
