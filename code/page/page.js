@@ -521,6 +521,9 @@ async function refresh() {
   // When what is asked of the agent under a draft for GitHub reaches it.
   state.askDelivery = listing.askDelivery;
   diffView.askDelivery = listing.askDelivery;
+  // And the session it reaches, where that is not the review's own (goesWords()'s to).
+  state.askSession = listing.askSession;
+  diffView.askSession = listing.askSession;
   // A session taking the review over (or leaving it) changes what a comment does: the buttons and tooltips
   // that say so are drawn again (isAskChanged), the open file's and the overview's.
   const isAskChanged = state.canAsk !== undefined && state.canAsk !== listing.canAsk;
@@ -2933,6 +2936,7 @@ function pageThread(thread, writing, on) {
     openable: state.files.map(file => file.key),
     since: sinceOf(thread),
     askDelivery: state.askDelivery,
+    askSession: state.askSession,
     canAsk: state.canAsk,
     copy: copyDraft,
     markPosted,

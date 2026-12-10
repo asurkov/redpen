@@ -2585,6 +2585,15 @@ class GerritChange(unittest.TestCase):
             review.main()
         self.assertEqual((review.Review(tree).reached_session(), tree in review.heard(who), tree in review.heard('another')),
                          ('another', False, True))
+        # The page names that session, which made it: no record, so by its id.
+        self.assertEqual(review.Review(tree).listing()['askSession'], 'session another')
+        # A session reading the CL's threads (its tab moved to the page by hand) works the CL: tied to it, by title.
+        with mock.patch('sys.argv', ['review.py', '--session', who, '--threads', tree]), \
+                mock.patch.object(self.gerrit, 'fetch', return_value=self.told()), contextlib.redirect_stdout(io.StringIO()):
+            review.main()
+        self.assertEqual((review.Review(tree).reached_session(), tree in review.heard(who)), (who, True))
+        self.assertEqual(review.Review(tree).listing()['askSession'], review.info_of(review.store / who)['title'])
+        self.assertIsNone(review.Review(who).listing()['askSession'])
 
     def test_a_work_tree_review_and_the_cl_s_own_keep_the_same_drafts_a_reply_under_its_thread_on_both(self):
         git(self.top, 'checkout', '-q', 'cl')

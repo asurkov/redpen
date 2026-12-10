@@ -315,6 +315,8 @@ drafted on either under its thread on both, wherever the thread stands there.
 The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
 reworking the CL is led to its threads, not to a page of its own edits alone. Opened so, its comments
 and thread asks (**Ask Claude**) reach that session, until the one that made it runs `--tree` again.
+A session that runs `--threads` or `--draft` on a CL's review takes its asks the same way, however its
+tab reached the page; the page names the session an ask goes to.
 
 Its header's **Whole CL ▾** switches it to **Since patch set N** and back: what the work tree changed
 since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto

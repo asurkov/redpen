@@ -973,7 +973,9 @@ scope; else a CL's work tree review (`--cl --tree`) that holds them, whoever mad
 last, so a session reworking a CL is led to the CL's threads beside its edits; else the session's own.
 A review made by another session that opens so (the work tree review) is tied to this one, in its
 `review/reached-by`: its comments, a thread's Ask Claude among them, reach this session (`heard()`), by
-the mod's prompt or the next message, not the one that made it, till that one makes it again.
+the mod's prompt or the next message, not the one that made it, till that one makes it again. A session
+that runs `--threads` or `--draft` on it is tied so too, for a tab moved to the page by hand; and the page
+names the session an ask reaches (`askSession`, `goesWords()`'s `to`), where that is not the review's own.
 The files in question are the ones the turn edited, at a turn's end; from
 the row or the pane, the ones with changes pending. So a session that reviews through a scoped git review
 is led to that one, and to its own for what the scope leaves out. A git review nothing was done in for

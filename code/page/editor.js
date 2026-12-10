@@ -15,10 +15,10 @@ const languageByEnding = {
 const languageByName = { DEPS: 'python' };
 const barHeight = 24;
 // What stands in a thread for the agent's answer until it comes, by what became of the user's comment;
-// agent: the one the review's comments go to, Claude or Codex; delivery and inText, as goesWords() takes
+// agent: the one the review's comments go to, Claude or Codex; delivery, inText and to, as goesWords() takes
 // them.
-export const awaitedWords = (agent, delivery, inText) => ({
-  draft: goesWords(agent, delivery, inText),
+export const awaitedWords = (agent, delivery, inText, to) => ({
+  draft: goesWords(agent, delivery, inText, to),
   pushed: forgeOf(delivery)?.pushed(inText),
   sent: `Waiting for ${agent} to take it…`,
   taken: `${agent} is answering…`,
@@ -30,12 +30,15 @@ export const awaitedWords = (agent, delivery, inText) => ({
 // sends it; 'gerrit', a CL review's, to Gerrit once you post it there yourself; else with
 // the user's next message in the chat. inText: why a PR's comment has no line GitHub takes one on, so that
 // the push puts it in the review's text, by its place: 'lines', it is on lines no hunk of the diff has;
-// 'place', on none, a whole file, a folder or an item of the overview.
-export const goesWords = (agent, delivery, inText) => {
+// 'place', on none, a whole file, a folder or an item of the overview. to: the title of the session it
+// reaches where that is not the review's own (a CL's review, made or opened from a session): named, so an
+// ask tied to another session than the one in use says so.
+export const goesWords = (agent, delivery, inText, to) => {
   const forge = forgeOf(delivery);
+  const who = to ? `${agent} in “${to}”` : agent;
   return forge ? forge.goes(inText)
-    : delivery === 'now' ? `Goes to ${agent} at once` : delivery === 'turn' ? `Goes to ${agent} when its turn ends`
-      : `Goes to ${agent} with your next message in the chat`;
+    : delivery === 'now' ? `Goes to ${who} at once` : delivery === 'turn' ? `Goes to ${who} when its turn ends`
+      : `Goes to ${who} with your next message ${to ? 'there' : 'in the chat'}`;
 };
 
 // What the page calls a comment on a part of the review, by the review's delivery: a PR's or a CL's review's
@@ -558,6 +561,7 @@ export class DiffView {
       openable: this.openable(),
       since: this.handlers.sinceOf?.(thread),
       askDelivery: this.askDelivery,
+      askSession: this.askSession,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
       markPosted: this.handlers.markPosted,
@@ -738,6 +742,7 @@ export class DiffView {
       agent: this.agent,
       delivery: this.delivery,
       askDelivery: this.askDelivery,
+      askSession: this.askSession,
       canAsk: this.canAsk,
       head: words.head(target.isFile ? 'the whole file' : `${target.isRemoved ? 'the removed ' : ''}${lines}`),
       placeholder: words.placeholder(target.isFile ? 'file' : 'change'),
@@ -1019,7 +1024,8 @@ export function threadBox(thread, writing, on) {
   // What is asked of the agent under a draft for elsewhere, or under a thread there, goes its own way (on.askDelivery).
   const isAsked = Boolean((draft || thread?.origin) && thread.asked?.length);
   const awaited = draft && !isAsked ? null
-    : awaitedWords(on.agent, isAsked ? on.askDelivery : talked, isAsked || isConversation ? null : thread?.inText)[last?.state];
+    : awaitedWords(on.agent, isAsked ? on.askDelivery : talked, isAsked || isConversation ? null : thread?.inText,
+      isAsked || talked === on.askDelivery ? on.askSession : null)[last?.state];
   // An answer waited for stands where it will come; a draft for elsewhere awaits none, and says in its own
   // block what becomes of it (draftCard()).
   if (last?.by === 'user' && awaited) {
@@ -1062,7 +1068,8 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText), spring());
+    foot.append(goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText,
+      draft || talked === on.askDelivery ? on.askSession : null), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);

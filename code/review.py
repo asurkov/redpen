@@ -906,6 +906,9 @@ class Review:
                 # Whether a session made the review, which can be asked: a PR review's comment may then be a
                 # conversation with it, Ask Claude, beside a draft for GitHub.
                 'canAsk': bool(self.reached_session()),
+                # The session it reaches, by its title, where that is not the review's own: the page names it
+                # beside where an ask goes, so a review tied to another session than the one in use shows it.
+                'askSession': self.reached_title(),
                 # Whether a git review's files are still being found.
                 'isScanning': is_scanning,
                 # How many files the scope (a patch, a git review's paths or docs) shows; None for the whole.
@@ -1449,6 +1452,14 @@ class Review:
         --git last ('' where none did); the one that last opened it from its row where that is another
         (review/reached-by)."""
         return reader_of(self.session) or self.source.reached_session()
+
+    def reached_title(self):
+        """The title of the session the review's comments reach, where that is another than the review's own
+        (a CL's review made or opened from a session); None for its own, or where none is reached."""
+        reached = self.reached_session()
+        if not reached or reached == self.session:
+            return None
+        return (info_of(store / reached) or {}).get('title') or f'session {reached[:8]}'
 
     def delivery(self):
         """When a comment made now reaches Claude (see delivery() in ../base/channel.py), or where it goes
@@ -4315,10 +4326,14 @@ def main():
         return answer(args.session, args.answer, args.change)
     if args.outline is not None:
         return outline(args.outline or args.session)
-    if args.draft:
-        return draft(args.draft)
-    if args.threads:
-        return forge_threads(args.threads)
+    if args.draft or args.threads:
+        # The session drafting or reading a CL's threads works the CL: the page's asks reach it, wherever the
+        # tab came from (the row, or moved there by hand), as they reach the one that opened it from its row.
+        try:
+            reach(args.draft or args.threads, args.session)
+        except (Refusal, OSError):
+            pass
+        return draft(args.draft) if args.draft else forge_threads(args.threads)
     if args.generated:
         return print('\n'.join(sorted(generated_paths([os.path.abspath(path) for path in args.generated]))))
     if args.ask_overview:
