@@ -102,13 +102,35 @@
 }
 
 .thread .settledFold summary {
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--dim);
   font-size: 12px;
-  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
+}
+
+/* Its words cut to the line; its fold's mark drawn, a flex summary having none. */
+.thread .settledFold summary > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thread .settledFold summary::before {
+  content: '▸';
+}
+
+.thread .settledFold[open] > summary::before {
+  content: '▾';
+}
+
+/* Its draft's Copy & open, while the draft is folded with it. */
+.thread .settledFold[open] > summary > button {
+  display: none;
 }
 
 .thread .settledFold .folded {

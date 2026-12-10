@@ -796,7 +796,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
   shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,
   it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
-  in `threadBox()`); stepped to, it is open; the drawer lists it dimmed. A PR's, with a token, has
+  in `threadBox()`): folded with it are what was said with Claude under it and its draft of a reply, a box
+  of its own that `mark()` and the rendered doc leave out till it opens (`isFoldedAway()`), the line keeping the draft's **Copy & open thread** (`replyDraft`); stepped to, or
+  a reply written in it, it is open, and its draft stepped to is drawn; the drawer lists it dimmed. A PR's, with a token, has
   **Reopen** where an open one has **Resolve**.
 - A thread takes a reply from here: **Reply** at its foot opens the box, **Save draft** keeps what is
   written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown under

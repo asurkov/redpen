@@ -9,7 +9,7 @@
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, lastSaid } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isFoldedAway, lastSaid } from '../editor.js';
 import { forgeOf } from '../forges.js';
 import { linesTarget, wordsLines } from '../places.js';
 import { byId, span } from '../ui.js';
@@ -1226,7 +1226,9 @@ function drawRenderedThreads(isForced = false) {
   // In a change of several blocks, the thread stepped to shows with those of its own block alone, under
   // that block: one of another block is another place's, and its icon there shows it.
   const stepped = !renderedView.block && all.find(thread => thread.id === state.thread);
-  const threads = stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all;
+  // A draft of a reply in a folded resolved thread waits for the thread to be opened.
+  const threads = (stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all)
+    .filter(thread => !isFoldedAway(thread, all, state.thread, writing?.thread));
   const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), state.threads.length]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
@@ -1238,6 +1240,7 @@ function drawRenderedThreads(isForced = false) {
   };
   const boxes = threads.map(thread => {
     const box = threadBox(thread, writing?.thread === thread.id ? writing : null, {
+      replyDraft: thread.replied && state.threads.find(other => other.id === thread.replied),
       send: (text, asked) => {
         // An answer goes to the thread's file: a spec's doc shows those of its other files too.
         const { key, side, start, end, quote, anchor, anchorSide } = thread;

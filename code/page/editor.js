@@ -426,13 +426,16 @@ export class DiffView {
   // them what was said, in a zone. A poll that found nothing new leaves them alone.
   mark(threads) {
     const model = this.shown.getModel();
+    // A draft of a reply in a folded resolved thread waits for the thread to be opened.
+    const all = threads;
+    threads = all.filter(thread => !isFoldedAway(thread, all, this.currentThread, this.reply?.thread));
     const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id,
       this.currentThread && this.handlers.threadSteps?.({ id: this.currentThread }).textContent]);
     if (!model || drawing === this.threadsDrawn) {
       return;
     }
     this.threadsDrawn = drawing;
-    this.threads = threads;
+    this.threads = all;
     const placed = threads.map(thread => ({ thread, lines: this.placeOf(thread, model) })).filter(({ lines }) => lines);
     this.marks.set(placed.filter(({ lines }) => !lines.isRemoved && !lines.isFile).map(({ thread, lines }) => {
       const kind = lastSaid(thread).by === 'claude' ? 'answered' : 'commented';
@@ -564,6 +567,7 @@ export class DiffView {
       askSession: this.askSession,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
+      replyDraft: thread.replied && this.threads.find(other => other.id === thread.replied),
       setResolves: this.handlers.setResolves,
     }));
     // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
@@ -912,17 +916,43 @@ export function threadBox(thread, writing, on) {
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
   // A thread resolved on its forge is one line until opened, or stepped to: who began it, how many words it
-  // has and its first; opened, all of it, as an open one shows. Not while a reply is written in it, nor
-  // once the agent was asked about it.
+  // has and its first; opened, all of it, as an open one shows: its words, what was said with the agent under
+  // it, and its draft of a reply, a box of its own drawn only then (isFoldedAway()). A reply written in it
+  // opens it, and it stays open once the reply is sent, for the answer to come.
   let body = box;
-  if ((thread?.isResolved || thread?.isResolvedHere) && !writing && !thread.asked?.length) {
+  const isSettled = Boolean(thread?.isResolved || thread?.isResolvedHere);
+  if (isSettled && writing) {
+    shownSettled.add(thread.id);
+  }
+  if (isSettled && !writing) {
     const fold = box.appendChild(document.createElement('details'));
     fold.className = 'settledFold';
     fold.open = Boolean(on.isCurrent) || shownSettled.has(thread.id);
-    fold.addEventListener('toggle', () => shownSettled[fold.open ? 'add' : 'delete'](thread.id));
+    // Opened or closed by hand: kept through the redraws, and its draft drawn or put away with it.
+    const wasOpen = fold.open;
+    fold.addEventListener('toggle', () => {
+      if (fold.open !== wasOpen) {
+        shownSettled[fold.open ? 'add' : 'delete'](thread.id);
+        if (thread.replied) {
+          on.redraw?.();
+        }
+      }
+    });
     const count = thread.entries.length;
-    fold.appendChild(document.createElement('summary')).textContent = `Resolved ${thread.isResolved ? `on ${thread.origin}` : 'here, its draft below'} · ${whoSaid(thread.entries[0], on.agent)}`
-      + `${count > 1 ? ` · ${count} said` : ''} · ${thread.entries[0].text.trim().split('\n')[0]}`;
+    const asked = thread.asked?.length;
+    const summary = fold.appendChild(document.createElement('summary'));
+    summary.appendChild(document.createElement('span')).textContent = `Resolved ${thread.isResolved ? `on ${thread.origin}` : 'here by a draft to post'} · ${whoSaid(thread.entries[0], on.agent)}`
+      + `${count > 1 ? ` · ${count} said` : ''}${asked ? ` · ${asked} with ${on.agent}` : ''}${thread.replied && thread.isResolved ? ' · a draft' : ''}`
+      + ` · ${thread.entries[0].text.trim().split('\n')[0]}`;
+    // Folded, its draft of a reply, hidden with it, is posted from the line: Copy & open, as on the draft.
+    const replyDraft = on.replyDraft;
+    if (on.copy && replyDraft?.entries[0].state === 'draft') {
+      const copying = button(summary, replyDraft.lineUrl ? 'Copy & open thread ↗' : 'Copy', event => {
+        event.preventDefault();
+        on.copy(replyDraft);
+      }, 'quiet');
+      copying.title = `Copy the draft of the reply as written${replyDraft.lineUrl ? ', and open the thread' : ''}, to paste on ${replyDraft.goesTo}`;
+    }
     body = fold.appendChild(document.createElement('div'));
     body.className = 'folded';
   }
@@ -1037,7 +1067,7 @@ export function threadBox(thread, writing, on) {
   drawAll(draft ? [] : thread?.entries || []);
   // What was said with the agent under a thread from elsewhere, apart from the thread's own words.
   if (thread?.origin && thread.asked?.length) {
-    discussion = box.appendChild(document.createElement('div'));
+    discussion = body.appendChild(document.createElement('div'));
     discussion.className = 'discussion';
     discussion.appendChild(discussionCaption('div', on.agent, `stays here, not sent to ${thread.origin}`));
   }
@@ -1167,6 +1197,14 @@ const shownSettled = new Set();
 // And the long threads, and the long words, the user opened whole: by thread id, by entry id.
 const shownLong = new Set();
 const shownWhole = new Set();
+
+// Whether a thread is a draft of a reply in a thread resolved elsewhere that is folded (threadBox()), and so is
+// not drawn: not while the draft or its thread is stepped to or written in (open, their ids).
+export function isFoldedAway(thread, threads, ...open) {
+  const answered = thread.replyTo && !open.includes(thread.id) && threads.find(other => other.id === thread.replyTo);
+  return Boolean(answered && (answered.isResolved || answered.isResolvedHere)
+    && !open.includes(answered.id) && !shownSettled.has(answered.id));
+}
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
