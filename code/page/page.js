@@ -3617,8 +3617,15 @@ async function copyDraft(thread, where = threadWhere(thread)) {
     window.open(thread.lineUrl, '_blank', 'noopener');
   }
   const isCopied = await copying;
-  toast(isCopied ? `Copied the ${thread.replyTo ? 'reply: paste it in its thread' : `comment: paste it at ${where}`}, then mark it Posted`
+  // A reply that resolves its thread, or reopens it, does so with Resolved ticked, or unticked, in Gerrit's box.
+  const tick = { true: ', tick Resolved', false: ', untick Resolved' }[thread.settles] || '';
+  toast(isCopied ? `Copied the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${where}`}, then mark it Posted`
     : 'Copying failed: the page could not reach the clipboard');
+}
+
+// A draft of a reply's Resolved, ticked or not (draftCard()): whether its thread is resolved once it is posted.
+function setResolves(id, resolved) {
+  return posted('/resolves', { id, resolved });
 }
 
 // A draft posted on its forge by hand (Posted): off the drafts to post, with an Undo that makes it one again.
@@ -3741,11 +3748,12 @@ function push() {
 }
 
 // Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back. A CL's on Gerrit, where
-// nothing is sent from here, gets a draft of the reply that does it, to push or post with the other drafts.
-function settle(id, resolved) {
-  return posted('/github-resolve', { id, resolved }, {
+// nothing is sent from here, gets a draft of the reply that does it, Gerrit's quick reply (word: Ack or
+// Done), to post with the other drafts.
+function settle(id, resolved, word) {
+  return posted('/github-resolve', { id, resolved, ...(word ? { text: word } : {}) }, {
     taken: () => {
-      const { said, undo } = forge().settled(resolved);
+      const { said, undo } = forge().settled(resolved, word);
       toast(said, undo, () => settle(id, false));
     },
   });
@@ -3824,7 +3832,7 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, markPosted, threadSteps: threadStepsOf });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, markPosted, setResolves, threadSteps: threadStepsOf });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

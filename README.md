@@ -781,20 +781,27 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   file of the CL's commit that the work tree renamed is on the renamed file (`Gerrit.renamed_to()`: a file
   of the review the commit has not, of the same kind, whose text is most like the commit's, half alike at
   least), its note saying the name it was made on.
-- **Resolve** and **Reopen** on a CL's thread are the buttons a PR's thread has (`elsewhereFoot()` in
-  `editor.js`, by the thread's `canSettle`), but draft the reply that does it (`Source.settled_draft()`:
-  "Done" or "Reopened", `settles`), one for a thread, which the user posts on Gerrit.
+- Where a PR's thread has **Resolve**, an open CL's thread has Gerrit's quick replies, **Ack** and
+  **Done** (`elsewhereFoot()` in `editor.js`, by the forge's `quickReplies` in `forges.js`), each a draft
+  of the reply that resolves it (POST `/github-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
+  `settles`), one for a thread, which the user posts on Gerrit. A thread with a draft of a reply
+  (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
+- A draft of a reply has its **Resolved** (`resolves` in `drafted_threads()`: its `settles`, else the
+  thread's state now), ticked at a click (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
+  keeps `settles` only where it changes the thread); `review.py --draft` takes `resolved` beside a
+  thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
   shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,
   it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
   in `threadBox()`); stepped to, it is open; the drawer lists it dimmed. A PR's, with a token, has
   **Reopen** where an open one has **Resolve**.
-- A thread takes a reply from here: **Reply** at its foot opens the box, **Draft reply** keeps what is
+- A thread takes a reply from here: **Reply** at its foot opens the box, **Save draft** keeps what is
   written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown under
-  the thread ("Your draft of a reply to … for Gerrit"); **Ask Claude** asks the session about the thread
-  instead, a conversation under it that stays on the page, and **Draft this** on an answer makes that
-  the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
+  the thread ("Your draft of a reply to … for Gerrit"); **Ask Claude** asks the session to draft it, with
+  what is written or, empty, "Draft the reply to this thread", and the ask says how
+  (`Source.reply_drafting()`: `--draft` with the thread's id, or its draft's to reword); **Draft this** on
+  an answer still makes that the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's
   files, so none goes into a review's text for want of a hunk.
 - A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
   with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment

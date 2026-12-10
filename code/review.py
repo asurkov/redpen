@@ -4078,7 +4078,9 @@ def elsewhere(h, session, what, body):
     if what == 'github-submit':
         return review.source.submit(body.get('event'), lock)
     if what == 'github-resolve':
-        return review.source.settle(body.get('id'), body.get('resolved') is True, lock)
+        # text: a quick reply's word, "Ack" or "Done", where a reply resolves the thread (a CL's on Gerrit).
+        return review.source.settle(body.get('id'), body.get('resolved') is True, lock,
+                                    *([body['text']] if isinstance(body.get('text'), str) else []))
     if what == 'github-catch-up':
         return review.source.catch_up(lock)
     return review.source.publish(lock) if what == 'gdocs-publish' else review.source.refresh(lock)
@@ -4096,7 +4098,7 @@ def page_commit(h, session, body):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|posted|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|posted|resolves|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4150,6 +4152,13 @@ def post(h, path, body):
         return send_json(h, {})
     if found.group(2) == 'draft-thread':
         return send_json(h, review.draft_thread(body.get('id'), body.get('answer')))
+    if found.group(2) == 'resolves':
+        # A draft of a reply's Resolved, ticked or not: whether its thread is resolved once it is posted.
+        set_resolves = getattr(review.source, 'set_resolves', None)
+        if not set_resolves:
+            raise Refusal(400, 'Not a review whose replies resolve threads.')
+        set_resolves(body.get('id'), body.get('resolved') is True)
+        return send_json(h, {})
     if found.group(2) == 'posted':
         # A draft posted on its forge by hand (Posted), or, its Undo, a draft again.
         mark = getattr(review.source, 'mark_posted', None)

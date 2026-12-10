@@ -561,6 +561,7 @@ export class DiffView {
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
       markPosted: this.handlers.markPosted,
+      setResolves: this.handlers.setResolves,
     }));
     // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
     // its right, as a thread open under a rendered passage has them beside its Close (the page's threadStepsOf()).
@@ -1031,7 +1032,7 @@ export function threadBox(thread, writing, on) {
   foot.className = 'foot';
   if (writing) {
     const input = discussion.appendChild(document.createElement('textarea'));
-    input.placeholder = isTheirs ? `Your reply in the thread on ${thread.origin}, a draft until you ${placeOf(thread).send} it${on.canAsk ? `; or ask ${on.agent} about the thread` : ''}`
+    input.placeholder = isTheirs ? `Your reply in the thread on ${thread.origin}, a draft until you ${placeOf(thread).send} it${on.canAsk ? `; or what ${on.agent} should say in it, empty for ${on.agent} to draft it` : ''}`
       : isAsked ? `Reply to ${on.agent} about the draft`
         : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
           : thread ? `Reply to ${on.agent}` : isAsking ? `Ask ${on.agent} about it, or draft a comment for ${forge.name}` : on.placeholder;
@@ -1047,9 +1048,11 @@ export function threadBox(thread, writing, on) {
         writing.hasKeys = false;
       }
     }));
-    // In a thread on the forge, the agent is asked once it was asked there before; else the reply is drafted.
-    const isAskingThere = isTheirs && isAsked && on.canAsk;
-    const send = (asked = isAsking || isAskingThere ? { ask: true } : {}) => input.value.trim() && on.send(input.value, asked);
+    // In a thread on the forge the reply is a draft, Enter's, or asked of the agent to draft (Ask), with
+    // what it should say, or nothing: then it drafts the reply as it sees fit.
+    const askedDraft = `Draft the reply to this thread${thread?.origin ? ` on ${thread.origin}` : ''}.`;
+    const send = (asked = isAsking ? { ask: true } : {}) => (input.value.trim() || (isTheirs && asked.ask))
+      && on.send(input.value.trim() || askedDraft, asked);
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -1058,7 +1061,7 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, draft || isAskingThere ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText), spring());
+    foot.append(goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
@@ -1072,21 +1075,21 @@ export function threadBox(thread, writing, on) {
     if (isAsking) {
       button(foot, `Draft for ${forge.name}`, () => send({}), 'quiet').title = goesWords(on.agent, on.delivery, on.inText);
     }
-    // In a thread on the forge: the reply drafted for it, and the agent asked about the thread, the other
-    // one beside the one Enter sends.
+    // In a thread on the forge: the agent asked to draft the reply, beside the draft Enter saves.
     if (isTheirs && on.canAsk) {
-      button(foot, isAskingThere ? 'Draft reply' : `Ask ${on.agent}`, () => send(isAskingThere ? {} : { ask: true }), 'quiet')
-        .title = isAskingThere ? goesWords(on.agent, on.delivery) : `Ask ${on.agent} about the thread, under it: it stays here, not sent to ${thread.origin}`;
+      button(foot, `Ask ${on.agent}`, () => send({ ask: true }), 'quiet')
+        .title = `Ask ${on.agent} to draft the reply, as what you wrote says, or as it sees fit with nothing written: the draft is yours to accept, edit or post`;
     }
-    button(foot, isTheirs ? (isAskingThere ? `Ask ${on.agent}` : 'Draft reply')
+    button(foot, isTheirs ? 'Save draft'
       : isAsked ? 'Add reply' : draft ? `Ask ${on.agent}` : thread ? 'Add reply' : isAsking ? `Ask ${on.agent}`
         : commentWords(on.agent, on.delivery).verb, () => send(), 'main');
     writing.input = input;
   } else if (thread.origin) {
     elsewhereFoot(foot, thread, on.settle);
-    // A thread that takes a reply from here: a draft for the forge, which shows after the thread.
-    if (isTheirs && on.reply) {
-      button(foot, 'Reply', on.reply, 'quiet').title = `Draft a reply in the thread, to ${placeOf(thread).send} to ${thread.origin}${on.canAsk ? `, or ask ${on.agent} about it` : ''}`;
+    // A thread that takes a reply from here: a draft for the forge, which shows after the thread, written or
+    // drafted by the agent from the same box; one at a time, so none while the thread has one (replied).
+    if (isTheirs && on.reply && !thread.replied) {
+      button(foot, 'Reply', on.reply, 'quiet').title = `Write a reply, a draft to ${placeOf(thread).send} on ${thread.origin}${on.canAsk ? `, or ask ${on.agent} to draft it` : ''}`;
     }
   } else {
     // A conversation on a PR's page, turned into a draft for GitHub: the agent's last answer, else the comment.
@@ -1160,6 +1163,14 @@ function draftCard(thread, draft, on) {
   foot.append(Object.assign(document.createElement('span'), {
     className: 'status', textContent: { draft: `Not ${forgeOf(on.delivery)?.sent}`, pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
+  // A reply where a reply resolves its thread (a CL's on Gerrit): its Resolved, as Gerrit's reply box has it,
+  // ticked or not at a click (on.setResolves(id, resolved)); whether the thread is resolved once it is posted.
+  if (typeof thread.resolves === 'boolean') {
+    const tick = button(foot, `${thread.resolves ? '☑' : '☐'} Resolved`, () => on.setResolves?.(draft.id, !thread.resolves), 'quiet tick');
+    tick.setAttribute('aria-pressed', String(thread.resolves));
+    tick.title = thread.resolves ? `Posted, it resolves the thread: tick Resolved as you post it on ${thread.goesTo}. Click to leave the thread open`
+      : `Posted, it leaves the thread open: Resolved unticked as you post it on ${thread.goesTo}. Click to resolve the thread with it`;
+  }
   // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
   if (draft.draftedBy && on.acceptDraft) {
     button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = 'Make it your draft, as it reads';
@@ -1274,10 +1285,22 @@ export const settlesWords = thread => ({ true: ' that resolves the thread', fals
 
 // A thread's foot where it is from elsewhere (a PR's on GitHub, a CL's on Gerrit, a Google Doc's): a way to
 // the thread there, where it has one; and Resolve where it can be resolved from here (settle(id, resolved)):
-// on GitHub at the click, on Gerrit by a reply drafted for it, posted there by hand.
+// on GitHub at the click. On Gerrit, where a reply resolves its thread, an open thread has Gerrit's quick
+// replies instead, Ack and Done, each a draft of that reply with its Resolved ticked (settle(id, true, word)),
+// posted there by hand; none while the thread has a draft of a reply (replied), whose own Resolved says it.
 export function elsewhereFoot(foot, thread, settle) {
   if (thread.url || thread.lineUrl) {
     foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
+  }
+  const place = placeOf(thread);
+  if (place?.quickReplies) {
+    if (thread.canSettle && !thread.isResolved && !thread.replied) {
+      for (const word of place.quickReplies) {
+        button(foot, word, () => settle(thread.id, true, word), 'quiet').title
+          = `Draft "${word}", which resolves the thread once you post it on ${thread.origin}`;
+      }
+    }
+    return;
   }
   if (thread.canSettle) {
     const isResolved = Boolean(thread.isResolved);

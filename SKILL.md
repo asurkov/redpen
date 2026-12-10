@@ -335,12 +335,19 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on; with
   `--tree`, one on a file of the CL that the work tree renamed is on the file as named now, at its lines,
   its note saying the name it was made on.
-- **Reply** in a thread drafts a reply to it (**Draft reply**), or asks you about it (**Ask Claude**): the
-  ask reaches you with "Ask:" before it, and the user turns your answer into the draft with **Draft this**.
+- Every action on a thread makes or edits a draft; nothing is posted. An open thread's foot has Gerrit's
+  quick replies, **Ack** and **Done**, each a draft of that word with its **Resolved** ticked, and
+  **Reply**, one box for the reply: **Save draft** (Enter) keeps what is written as the draft, **Ask
+  Claude** asks you to draft it, as what is written says, or as you see fit with nothing written. A thread
+  that has a draft of a reply has none of these: one reply at a time, done on the draft itself.
+- A draft of a reply has **☐ Resolved** / **☑ Resolved**, as Gerrit's reply box has: whether the thread is
+  resolved once it is posted, as the thread is now till ticked otherwise; its head says "that resolves
+  (reopens) the thread" where it changes it, and **Copy & open**'s toast says to tick (untick) Resolved.
   A comment on any line or file of the CL is a draft too.
-- **Resolve** on a thread (**Reopen** on a resolved one) drafts the reply that does it, "Done" or
-  "Reopened", said to resolve or reopen the thread; a second click's draft takes the first's place. The
-  thread is resolved once the user posts it on Gerrit, with **Resolved** ticked there.
+- **Ask Claude** under a thread reaches you with "Ask:" before it and the `--draft` line to use: draft the
+  reply with `{"thread": "<id>", "text", "resolved": true|false}` (`true` where the reply says it is done),
+  or reword the thread's draft by its id (`{"id", "text", "resolved"}`), then say in a line with
+  `--answer` what you drafted.
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
   **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab, to paste it there. Its
@@ -362,8 +369,10 @@ drafts that answer it already (reword one by its id rather than draft a second):
 python3 ~/.claude/skills/redpen/code/review.py --threads <review>
 ```
 
-then draft a reply in each, `{"comments": [{"thread": "<thread id>", "text": "<the reply>"}]}` on `--draft`'s
-stdin (above), for the user to read, reword and post. A change of the code a thread asks for, make in the
+then draft a reply in each, `{"comments": [{"thread": "<thread id>", "text": "<the reply>", "resolved": true}]}`
+on `--draft`'s stdin (above), for the user to read, reword and post; `resolved` ticks the draft's Resolved
+(`true` for a reply that says it is done, `false` for one that waits on the reviewer; left out, the thread
+stays as it is). A change of the code a thread asks for, make in the
 checkout as any edit: it is reviewed in the session's own review, and the CL's review shows it once it is
 amended into the CL's commit and the command is run again. A change to propose without making it goes in
 the reply as a suggested change (a fenced `suggestion` block, which **Suggest** in the box writes).

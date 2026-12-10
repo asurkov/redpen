@@ -2799,6 +2799,38 @@ class GerritChange(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             self.rv.source.settle('gr-none', True, threading.Lock())
 
+    def test_gerrit_s_quick_replies_and_a_reply_s_resolved_are_drafts_and_nothing_else(self):
+        source, lock = self.rv.source, threading.Lock()
+        shown = lambda id: next(t for t in self.rv.listing()['threads'] if t['id'] == id)
+        # Ack, as Gerrit's quick reply: a draft that resolves the thread, its Resolved ticked.
+        got = source.settle('gr-c4', True, lock, 'Ack')
+        draft = shown(got['drafted'])
+        self.assertEqual((draft['entries'][0]['text'], draft['settles'], draft['resolves']), ('Ack', True, True))
+        self.assertEqual(shown('gr-c4')['replied'], got['drafted'])
+        with self.assertRaises(review.Refusal):
+            source.settle('gr-c4', True, lock, 'Sure')
+        # Unticked, it leaves the thread open, as it is: nothing said of the thread.
+        source.set_resolves(got['drafted'], False)
+        draft = shown(got['drafted'])
+        self.assertEqual(('settles' in draft, draft['resolves']), (False, False))
+        # A thread with a draft of a reply of its own takes no quick reply: its Resolved says it.
+        with self.assertRaises(review.Refusal):
+            source.settle('gr-c4', True, lock, 'Done')
+        # The agent's draft says its Resolved; reworded, it says it anew.
+        (kept, _), = source.add_drafts({'comments': [{'thread': 'gr-c1', 'text': 'Done, lower case now.', 'resolved': True}]})
+        self.assertEqual((shown(kept['id'])['settles'], shown(kept['id'])['resolves']), (True, True))
+        source.add_drafts({'comments': [{'id': kept['id'], 'text': 'Kept upper case.', 'resolved': False}]})
+        self.assertEqual(shown(kept['id'])['resolves'], False)
+        # On a resolved thread a reply keeps it resolved unless unticked, which reopens it.
+        (kept, _), = source.add_drafts({'comments': [{'thread': 'gr-c3', 'text': 'Thanks.'}]})
+        self.assertEqual(shown(kept['id'])['resolves'], True)
+        source.set_resolves(kept['id'], False)
+        self.assertEqual(shown(kept['id'])['settles'], False)
+        # An ask under a thread is for the reply's draft, by its id where there is one.
+        asked = source.draft_asked({'id': 'q1', 'thread': 'gr-c1', 'text': 'Say why.'})
+        self.assertIn(f'reword its draft {source.drafts()["comments"][1]["id"]}', asked)
+        self.assertIn('"resolved": true|false', asked)
+
     def test_the_page_loading_asks_gerrit_again_once_what_it_has_is_old(self):
         told = self.told()
         write(self.rv.folder, {'gerrit.json': json.dumps({**told, 'checked': time.time() - self.gerrit.FRESH - 1})})

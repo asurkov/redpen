@@ -593,6 +593,9 @@ class Source:
             for name in placed_by:
                 comment.pop(name, None)
             comment.update({name: theirs[name] for name in placed_by if theirs.get(name) is not None}, replyTo=theirs['id'])
+            # The agent's draft says whether it resolves the thread (add_drafts()'s resolved).
+            if isinstance(body.get('settles'), bool) and self.forge.settles_by_reply:
+                comment['settles'] = body['settles']
             drafts = self.drafts()
             drafts['comments'].append(comment)
             self.keep_drafts(drafts)
@@ -814,8 +817,12 @@ class Source:
                 elif not isinstance(item.get('text'), str) or not item['text'].strip():
                     problems.append(f'{where} says nothing.')
                 else:
+                    # Its Resolved, where a reply settles the thread (Gerrit): ticked or not as the thread is now, unless said.
+                    settles = item.get('resolved') if isinstance(item.get('resolved'), bool) and self.forge.settles_by_reply \
+                        and item['resolved'] != bool(thread.get('isResolved')) else None
                     bodies.append({**{name: thread[name] for name in placed_by if thread.get(name) is not None},
-                                   'text': item['text'], 'draftedBy': review.agent(), 'replyTo': thread['id']})
+                                   'text': item['text'], 'draftedBy': review.agent(), 'replyTo': thread['id'],
+                                   **({'settles': settles} if settles is not None else {})})
                 continue
             if isinstance(item, dict) and item.get('id') is not None:
                 # A draft there is, reworded: by its id, its place kept.
@@ -825,7 +832,7 @@ class Source:
                 elif not isinstance(item.get('text'), str) or not item['text'].strip():
                     problems.append(f'{where} says nothing.')
                 else:
-                    reworded.append((found, item['text'].strip()[:4000]))
+                    reworded.append((found, item['text'].strip()[:4000], item.get('resolved')))
                 continue
             if not isinstance(item, dict) or not isinstance(item.get('path'), str):
                 problems.append(f'{where} names no path.')
@@ -870,12 +877,18 @@ class Source:
         if problems:
             raise redpen.Refusal(400, 'No draft was kept:\n' + '\n'.join(problems))
         # One reworded is the agent's draft as it reads now, whoever wrote it before, and to accept anew.
-        for found, text in reworded:
+        for found, text, resolved in reworded:
             found.update(text=text, draftedBy=review.agent())
             found.pop('accepted', None)
+            if isinstance(resolved, bool) and found.get('replyTo') and self.forge.settles_by_reply:
+                answered = theirs.get(found['replyTo'])
+                if answered and bool(answered.get('isResolved')) == resolved:
+                    found.pop('settles', None)
+                else:
+                    found['settles'] = resolved
         if reworded:
             self.keep_drafts(drafts)
-        kept = [found for found, _ in reworded] + [review.comment(body) for body in bodies]
+        kept = [found for found, _, _ in reworded] + [review.comment(body) for body in bodies]
         return [(comment, self.pushed_form(comment)['path'] is not None) for comment in kept]
 
     def draft_asked(self, comment):
@@ -891,7 +904,8 @@ class Source:
             said = [line for entry in theirs['entries'] for line in (f"{entry.get('author')}:", redpen.fenced(entry.get('text') or ''))]
             return '\n'.join([f"Thread {theirs['id']} on {self.forge.name}, {theirs.get('note') or 'open'}, on "
                               f"{self.pushed_form({**theirs, 'id': theirs['id']})['where']} (comment {comment.get('id')}, asked under it):",
-                              *said, f"Ask: {comment['text']}"])
+                              *said, f"Ask: {comment['text']}",
+                              *self.reply_drafting(theirs)])
         if not found:
             return '\n'.join([f"A draft the page has no more, {comment['thread']} (comment {comment.get('id')}, a reply under it):",
                               f"Reply: {comment['text']}"])
@@ -900,6 +914,15 @@ class Source:
                           f"(comment {comment.get('id')}, a reply under it):",
                           redpen.fenced(found.get('text') or ''), f"Reply: {comment['text']}"])
 
+    def reply_drafting(self, thread):
+        """What an ask under a thread of the forge's is for, said to the agent: the reply's draft, made or
+        reworded by review.py --draft, with its Resolved where a reply settles the thread."""
+        mine = [c for c, _ in self.drafted() if c.get('replyTo') == thread['id']]
+        resolved = ', "resolved": true|false' if self.forge.settles_by_reply else ''
+        how = (f'reword its draft {mine[-1]["id"]}: {{"comments": [{{"id": "{mine[-1]["id"]}", "text": "…"{resolved}}}]}}' if mine
+               else f'{{"comments": [{{"thread": "{thread["id"]}", "text": "…"{resolved}}}]}}')
+        return [f'Draft the reply in the thread with review.py --draft, {how}; then say in a line what you drafted (--answer).']
+
     def threads(self):
         """The threads the review adds to its own: a PR's or a CL's threads on its forge, each with the drafts
         that answer it after it, then the other drafts for the forge."""
@@ -907,7 +930,9 @@ class Source:
             return []
         drafted, out = self.drafted_threads(), []
         for thread in self.forge.threads():
-            out += [thread] + [draft for draft in drafted if draft.get('replyTo') == thread['id']]
+            replies = [draft for draft in drafted if draft.get('replyTo') == thread['id']]
+            # A thread with a draft of a reply says so (replied, its id): its draft is answered there, not again.
+            out += [{**thread, 'replied': replies[-1]['id']} if replies else thread] + replies
         return out + [draft for draft in drafted if all(draft is not listed for listed in out)]
 
     def drafted(self):
@@ -969,8 +994,12 @@ class Source:
             out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
                         **({'replyTo': c['replyTo'], 'replyToAuthor': answered['entries'][-1].get('author') if answered else None}
                            if c.get('replyTo') else {}),
-                        # One that resolves the thread it answers, or reopens it (settled_draft()).
+                        # One that resolves the thread it answers, or reopens it (settled_draft(), set_resolves()), and,
+                        # where a reply settles a thread (Gerrit), whether the thread is resolved once it is posted
+                        # (resolves), its Resolved: as it is now, unless the draft settles it.
                         **({'settles': c['settles']} if isinstance(c.get('settles'), bool) else {}),
+                        **({'resolves': c['settles'] if isinstance(c.get('settles'), bool) else bool(answered and answered.get('isResolved'))}
+                           if c.get('replyTo') and self.forge.settles_by_reply else {}),
                         **({'inText': 'lines' if has_lines else 'place'} if not self.pushed_form(c)['path'] else {}),
                         **({'url': self.forge.files_url(pinned=False)} if is_pushed else {}),
                         'entries': [{'id': c['id'], 'by': 'user', 'time': c.get('time'), 'text': c.get('text'),
@@ -1142,13 +1171,14 @@ class Source:
         at = 0 if side == 'L' else 2
         return any(hunk[at] <= start and end <= hunk[at] + hunk[at + 1] - 1 for hunk in self.shown_hunks(relative))
 
-    def settle(self, thread_id, resolved, lock):
+    def settle(self, thread_id, resolved, lock, text=None):
         """Resolves a PR's thread on GitHub, or reopens it, as its Resolve conversation does, on the user's
         click alone; the record's copy then says what GitHub answered. Returns {resolved, by}. A CL's thread
-        on Gerrit, which takes nothing from here, is resolved or reopened by a reply drafted in it (settled_draft())."""
+        on Gerrit, which takes nothing from here, is resolved by a reply drafted in it, Gerrit's quick reply
+        "Ack" or "Done" (text), or reopened by one (settled_draft())."""
         if self.forge and self.forge.settles_by_reply:
             with lock:
-                return self.settled_draft(thread_id, resolved)
+                return self.settled_draft(thread_id, resolved, text)
         root = thread_id[3:] if isinstance(thread_id, str) and thread_id.startswith('gh-') else None
         with lock:
             named = next((t for t in self.forge_cache().get('threads') or [] if str(t.get('root')) == root), None) \
@@ -1168,20 +1198,44 @@ class Source:
             redpen.write_atomic(self.review.folder / 'github.json', json.dumps(cache, ensure_ascii=False).encode())
         return got
 
-    def settled_draft(self, thread_id, resolved):
-        """Drafts the reply that resolves a thread of the forge's (a CL's on Gerrit), "Done", or reopens it,
-        for the user to post with the other drafts: the one such draft of the thread, a second click's in place
-        of the first's. Returns {drafted: its id, resolved}."""
+    def settled_draft(self, thread_id, resolved, text=None):
+        """Drafts the reply that resolves a thread of the forge's (a CL's on Gerrit), as Gerrit's quick replies
+        do, "Ack" or "Done" (text, "Done" by default), or reopens it, "Reopened", for the user to post with the
+        other drafts: the one such draft of the thread, a second click's in place of the first's. A thread
+        with a draft of a reply of another kind has its own Resolved to tick (set_resolves()), and takes no
+        second. Returns {drafted: its id, resolved}."""
         theirs = next((t for t in self.forge.threads() if t['id'] == thread_id), None)
         if not theirs:
             raise redpen.Refusal(404, f'The {self.forge.change} has no such thread on {self.forge.name}.')
+        if text not in (None, 'Ack', 'Done'):
+            raise redpen.Refusal(400, 'A quick reply is "Ack" or "Done".')
         drafts = self.drafts()
-        drafts['comments'] = [c for c in drafts['comments'] if not (c.get('replyTo') == thread_id and 'settles' in c)]
+        if any(c.get('replyTo') == thread_id and 'settles' not in c for c, _ in self.drafted()):
+            raise redpen.Refusal(409, 'The thread has a draft of a reply already: tick its Resolved.')
+        drafts['comments'] = [c for c in drafts['comments'] if not (c.get('replyTo') == thread_id and 'settles' in c and not c.get('posted'))]
         draft = {**{name: theirs[name] for name in placed_by if theirs.get(name) is not None}, 'id': f'{time.time_ns():x}',
-                 'time': redpen.now(), 'text': 'Done' if resolved else 'Reopened', 'replyTo': thread_id, 'settles': resolved}
+                 'time': redpen.now(), 'text': (text or 'Done') if resolved else 'Reopened', 'replyTo': thread_id, 'settles': resolved}
         drafts['comments'].append(draft)
         self.keep_drafts(drafts)
         return {'drafted': draft['id'], 'resolved': resolved}
+
+    def set_resolves(self, comment_id, resolved):
+        """Ticks a draft of a reply's Resolved, or unticks it, as Gerrit's reply box has it: whether the thread
+        it answers is resolved once it is posted. Kept (settles) only where that is not how the thread is now,
+        so a reply that leaves the thread as it is says nothing of it. A forge that resolves no thread by a
+        reply (GitHub) has none."""
+        if not self.forge or not self.forge.settles_by_reply:
+            raise redpen.Refusal(400, f'A reply on {self.forge.name if self.forge else "no forge"} resolves no thread.')
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found or not found.get('replyTo'):
+            raise redpen.Refusal(404, 'The page has no such draft of a reply.')
+        theirs = next((t for t in self.forge.threads() if t['id'] == found['replyTo']), None)
+        if theirs and bool(theirs.get('isResolved')) == resolved:
+            found.pop('settles', None)
+        else:
+            found['settles'] = resolved
+        self.keep_drafts(drafts)
 
     def on_page_load(self, lock):
         """A PR's comments on GitHub, a CL's on Gerrit, are asked for again as its page loads, once they are

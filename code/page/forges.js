@@ -17,7 +17,9 @@
 // submitted, the words for that; goes(inText),
 // what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
 // for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
-// settled(resolved), what it did: {said, undo: the word of the way back, where there is one}.
+// settled(resolved, word), what it did: {said, undo: the word of the way back, where there is one};
+// quickReplies, where a reply resolves its thread as it is posted (a CL's on Gerrit, whose reply box has
+// Resolved to tick), the words of the replies that do, drafted at a click as Gerrit's own quick replies are.
 export const forges = {
   github: {
     name: 'GitHub', change: 'PR', at: 'on', pushes: true, copiesAll: true, send: 'push', sent: 'pushed', submitted: 'submitted',
@@ -41,8 +43,9 @@ export const forges = {
     pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
     goes: () => 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it',
     ranged: 'select them',
+    quickReplies: ['Ack', 'Done'],
     settleTitle: isResolved => `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on Gerrit`,
-    settled: resolved => ({ said: `Drafted the reply that ${resolved ? 'resolves' : 'reopens'} the thread: it does once you post it on Gerrit` }),
+    settled: (resolved, word) => ({ said: `Drafted ${word ? `"${word}"` : 'the reply'}, which ${resolved ? 'resolves' : 'reopens'} the thread once you post it on Gerrit with Resolved ${resolved ? 'ticked' : 'unticked'}` }),
   },
   gdocs: { name: 'Google Docs', at: 'in', who: author => author },
 };
