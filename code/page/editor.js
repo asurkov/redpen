@@ -1126,8 +1126,13 @@ export function threadBox(thread, writing, on) {
         on.cancel();
       }
     });
-    foot.append(goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText,
-      draft || talked === on.askDelivery ? on.askSession : null), spring());
+    // Where the comment goes, a note of its own (.goesNote): where the row has no room for it beside the
+    // buttons, it takes a line of its own over them, not a narrow column between.
+    foot.append(Object.assign(document.createElement('span'), {
+      className: 'goesNote',
+      textContent: goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText,
+        draft || talked === on.askDelivery ? on.askSession : null),
+    }), spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);

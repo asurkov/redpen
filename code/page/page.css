@@ -964,6 +964,17 @@ body.unfocused .changeBar.current::after {
   user-select: none;
 }
 
+/* The note of where a comment goes, beside the box's buttons while the row has room for it whole; else
+   on a line of its own over them, the buttons at the right under it, as a box over the code is narrow. */
+.foot:has(> .goesNote) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.foot > .goesNote {
+  flex: 0 1 auto;
+}
+
 .commentBox textarea {
   font: inherit;
   color: var(--ink);
