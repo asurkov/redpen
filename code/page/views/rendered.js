@@ -9,7 +9,7 @@
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isFoldedAway, lastSaid } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid } from '../editor.js';
 import { forgeOf } from '../forges.js';
 import { linesTarget, wordsLines } from '../places.js';
 import { byId, span } from '../ui.js';
@@ -868,7 +868,7 @@ function reloadHomes() {
 // by the change's lines in that file (threadPlaced()).
 function renderedThreads(change) {
   const meets = (lines, start, end) => Boolean(lines) && start <= lines[1] && lines[0] <= end;
-  return state.threads.filter(thread => {
+  return placedThreads().filter(thread => {
     if (!change) {
       return Boolean(thread.isFile) && isOfDoc(thread);
     }
@@ -882,6 +882,11 @@ function renderedThreads(change) {
     return thread.anchorSide === 'disk' && (placed.right ? meets(placed.right, thread.anchor, thread.anchor)
       : Boolean(placed.spans?.some(part => Math.max(1, part.rightStart) === thread.anchor)));
   });
+}
+
+// The threads that stand at their own place: not a draft of a reply, which stands in its thread's box.
+function placedThreads() {
+  return state.threads.filter(thread => !isNestedReply(thread, state.threads));
 }
 
 // The path of the file a thread is on, where that is another file than the open one; none for the open
@@ -935,7 +940,7 @@ function threadSpots() {
     return spots;
   }
   const onChanges = new Set(renderedView.changes.flatMap(change => renderedThreads({ ...change, placed: state.rendered.lines?.[change.key] })));
-  for (const thread of state.threads) {
+  for (const thread of placedThreads()) {
     if (thread.isFile || thread.side !== shownSide() || onChanges.has(thread)) {
       continue;
     }
@@ -1226,10 +1231,9 @@ function drawRenderedThreads(isForced = false) {
   // In a change of several blocks, the thread stepped to shows with those of its own block alone, under
   // that block: one of another block is another place's, and its icon there shows it.
   const stepped = !renderedView.block && all.find(thread => thread.id === state.thread);
-  // A draft of a reply in a folded resolved thread waits for the thread to be opened.
-  const threads = (stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all)
-    .filter(thread => !isFoldedAway(thread, all, state.thread, writing?.thread));
-  const drawing = JSON.stringify([threads, writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), state.threads.length]);
+  const threads = stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all;
+  // A thread's draft of a reply is drawn in its box, and drawn anew with it.
+  const drawing = JSON.stringify([threads.map(thread => [thread, state.threads.find(other => other.id === thread.replied)]), writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), state.threads.length]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }
@@ -1238,9 +1242,12 @@ function drawRenderedThreads(isForced = false) {
     state.renderedReply = null;
     drawRenderedThreads(true);
   };
-  const boxes = threads.map(thread => {
-    const box = threadBox(thread, writing?.thread === thread.id ? writing : null, {
-      replyDraft: thread.replied && state.threads.find(other => other.id === thread.replied),
+  // A thread's box, with its draft of a reply in it.
+  const boxOf = thread => {
+    const replyDraft = thread.replied && state.threads.find(other => other.id === thread.replied);
+    return threadBox(thread, writing?.thread === thread.id ? writing : null, {
+      replyDraft,
+      replyBox: replyDraft && (() => boxOf(replyDraft)),
       send: (text, asked) => {
         // An answer goes to the thread's file: a spec's doc shows those of its other files too.
         const { key, side, start, end, quote, anchor, anchorSide } = thread;
@@ -1252,6 +1259,9 @@ function drawRenderedThreads(isForced = false) {
         drawRenderedThreads(true);
       },
     });
+  };
+  const boxes = threads.map(thread => {
+    const box = boxOf(thread);
     // One on the whole of a spec's other file says which: the open file's are said by the file bar.
     const other = thread.isFile && state.files.find(file => file.path === otherPath(thread));
     if (other) {

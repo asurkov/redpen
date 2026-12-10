@@ -342,7 +342,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   quick replies, **Ack** and **Done**, each a draft of that word with its **Resolved** ticked, and
   **Reply**, one box for the reply: **Save draft** (Enter) keeps what is written as the draft, **Ask
   Claude** asks you to draft it, as what is written says, or as you see fit with nothing written. A thread
-  that has a draft of a reply has none of these: one reply at a time, done on the draft itself.
+  that has a draft of a reply has none of these: one reply at a time, done on the draft itself, which
+  stands in the thread's box, at its end: ‹ › step to the two as one, and count them once.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, or
   **Resolve** on a draft of a reply resolves the thread here: it folds to one line, "Resolved here by a
   draft to post", its replies, your asks and Claude's answers, and its draft hidden till you open it (stepping

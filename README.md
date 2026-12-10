@@ -797,13 +797,14 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
   shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,
   it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
-  in `threadBox()`): folded with it are what was said with Claude under it and its draft of a reply, a box
-  of its own that `mark()` and the rendered doc leave out till it opens (`isFoldedAway()`), the line keeping the draft's **Copy & open thread** (`replyDraft`); stepped to, it stays
-  folded; a reply written in it opens it, and its draft stepped to is drawn; the drawer lists it dimmed. A PR's, with a token, has
+  in `threadBox()`): folded with it are what was said with Claude under it and its draft of a reply, the line
+  keeping the draft's **Copy & open thread** (`replyDraft`); stepped to, it stays folded; a reply written in
+  it opens it, and so does its draft's row in the drawer; the drawer lists it dimmed. A PR's, with a token, has
   **Reopen** where an open one has **Resolve**.
 - A thread takes a reply from here: **Reply** at its foot opens the box, **Save draft** keeps what is
-  written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown under
-  the thread ("Your draft of a reply to … for Gerrit"); **Ask Claude** asks the session to draft it, with
+  written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown in
+  the thread's box, at its end ("Your draft of a reply to … for Gerrit"; `replyBox()`, `isNestedReply()`):
+  one place, one step of ‹ › and one in their count, `mark()` and the rendered doc drawing no box of its own; **Ask Claude** asks the session to draft it, with
   what is written or, empty, "Draft the reply to this thread", and the ask says how
   (`Source.reply_drafting()`: `--draft` with the thread's id, or its draft's to reword); **Draft this** on
   an answer still makes that the reply's draft. A comment on any line or file is a draft too: Gerrit takes one anywhere in the CL's

@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isReadyDraft, lastSaid, loaded, marked, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, isNestedReply, isReadyDraft, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -1484,10 +1484,11 @@ function open({ key, line }) {
 
 // The threads in the order a reader meets them: the files as the server orders them for reading (a file's
 // readingOrder: the tree's order, a spec's files in the order the spec includes them), a file's by their
-// lines; those on no file of the list last.
-function orderedThreads() {
+// lines; those on no file of the list last. A draft of a reply is its thread's, stepped to and counted as
+// that thread (isNestedReply()): left out, but where the list is of every comment (withReplies).
+function orderedThreads(withReplies = false) {
   const rank = new Map(state.files.map((file, index) => [file.key, file.readingOrder ?? index]));
-  return [...state.threads].sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.start - b.start);
+  return state.threads.filter(thread => withReplies || !isNestedReply(thread, state.threads)).sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.start - b.start);
 }
 
 // The forge of the review's change (forges.js): GitHub for a PR's review, Gerrit for a CL's, as the
@@ -1520,6 +1521,14 @@ function toggleThreadsList() {
 
 // Shows a thread: its file at its lines, in a view that has the text it is on.
 async function showThread(thread) {
+  // A draft of a reply shows in its thread, which is stepped to, opened for it where folded.
+  if (isNestedReply(thread, state.threads)) {
+    openSettled(thread.replyTo);
+    // Drawn anew, though nothing of the threads changed: the fold opens.
+    diffView.threadsDrawn = null;
+    state.renderedDrawn = null;
+    thread =state.threads.find(other => other.id === thread.replyTo);
+  }
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
   state.isThreadLeft = false;
@@ -1880,7 +1889,7 @@ function acceptAll() {
 function drawProgress() {
   byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
   const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
-  const count = state.threads.length;
+  const count = orderedThreads().length;
   byId('threadSteps').hidden = !count;
   // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
   const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
@@ -2821,7 +2830,7 @@ async function copyReviewText(body) {
 }
 
 // A PR review's drafts for GitHub, in the order the threads are stepped through.
-const draftThreads = () => orderedThreads().filter(thread => thread.goesTo);
+const draftThreads = () => orderedThreads(true).filter(thread => thread.goesTo);
 
 // How many of a PR review's drafts for GitHub the agent made and the user has not accepted (Accept or Edit
 // at the draft's foot): of all of them, which a submit makes public, or of those your pending review has not
@@ -3396,7 +3405,7 @@ function commentHref(thread) {
 // stands, and its last word's first line. The drawer's head counts each kind.
 let commentsDrawn = '';
 function renderComments() {
-  const threads = orderedThreads();
+  const threads = orderedThreads(true);
   commentsDrawn = JSON.stringify([threads, state.agent]);
   const counts = {};
   for (const thread of threads) {
@@ -3493,7 +3502,7 @@ function drawCopyAllButton() {
 function drawComments() {
   drawResolvedButton();
   drawCopyAllButton();
-  if (!byId('comments').hidden && JSON.stringify([orderedThreads(), state.agent]) !== commentsDrawn) {
+  if (!byId('comments').hidden && JSON.stringify([orderedThreads(true), state.agent]) !== commentsDrawn) {
     renderComments();
   }
   const foot = byId('outline').querySelector('.reviewFoot');

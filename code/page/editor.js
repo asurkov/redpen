@@ -427,10 +427,10 @@ export class DiffView {
   // them what was said, in a zone. A poll that found nothing new leaves them alone.
   mark(threads) {
     const model = this.shown.getModel();
-    // A draft of a reply in a folded resolved thread waits for the thread to be opened.
+    // A draft of a reply stands in its thread's box, not under the lines of its own.
     const all = threads;
-    threads = all.filter(thread => !isFoldedAway(thread, all, this.currentThread, this.reply?.thread));
-    const drawing = JSON.stringify([threads, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id,
+    threads = all.filter(thread => !isNestedReply(thread, all));
+    const drawing = JSON.stringify([all, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id,
       this.currentThread && this.handlers.threadSteps?.({ id: this.currentThread }).textContent]);
     if (!model || drawing === this.threadsDrawn) {
       return;
@@ -538,12 +538,31 @@ export class DiffView {
     return { start: within(start), end: within(end) };
   }
 
-  // A thread's zone: its box (threadBox()), with the reply being written in it.
+  // A thread's zone: its box (threadBoxOf()).
   threadNode(thread) {
     // As a change's bar: the box is a child of the zone's node, lifted over the text layer.
     const zone = document.createElement('div');
     zone.style.zIndex = '10';
-    const box = zone.appendChild(threadBox(thread, this.reply?.thread === thread.id ? this.reply : null, {
+    const box = zone.appendChild(this.threadBoxOf(thread));
+    // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
+    // its right, as a thread open under a rendered passage has them beside its Close (the page's threadStepsOf()).
+    const steps = thread.id === this.currentThread && this.handlers.threadSteps?.(thread);
+    if (steps && steps.childNodes.length) {
+      const head = box.insertBefore(document.createElement('div'), box.firstChild);
+      head.className = 'head';
+      head.append(spring(), steps);
+    }
+    // The editor must not take the thread's keys and clicks for its own.
+    for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
+      box.addEventListener(name, event => event.stopPropagation());
+    }
+    return zone;
+  }
+
+  // A thread's box (threadBox()), with the reply being written in it, and its draft of a reply in it.
+  threadBoxOf(thread) {
+    const replyDraft = thread.replied && this.threads.find(other => other.id === thread.replied);
+    return threadBox(thread, this.reply?.thread === thread.id ? this.reply : null, {
       agent: this.agent,
       delivery: this.delivery,
       isCurrent: thread.id === this.currentThread,
@@ -568,22 +587,10 @@ export class DiffView {
       askSession: this.askSession,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
-      replyDraft: thread.replied && this.threads.find(other => other.id === thread.replied),
+      replyDraft,
+      replyBox: replyDraft && (() => this.threadBoxOf(replyDraft)),
       setResolves: this.handlers.setResolves,
-    }));
-    // The thread stepped to: ‹ and › to the previous and the next thread, its place between them, over it at
-    // its right, as a thread open under a rendered passage has them beside its Close (the page's threadStepsOf()).
-    const steps = thread.id === this.currentThread && this.handlers.threadSteps?.(thread);
-    if (steps && steps.childNodes.length) {
-      const head = box.insertBefore(document.createElement('div'), box.firstChild);
-      head.className = 'head';
-      head.append(spring(), steps);
-    }
-    // The editor must not take the thread's keys and clicks for its own.
-    for (const name of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown']) {
-      box.addEventListener(name, event => event.stopPropagation());
-    }
-    return zone;
+    });
   }
 
   // Draws the changes the diff editor by has found, once it has compared its texts, or says there
@@ -894,7 +901,8 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // by draftThread(id, answer), its text the agent's answer of that time, else its last, else the comment;
 // resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
 // files the page can open; since, what became of the lines the thread quotes ({was, now}, the page's
-// sinceOf()), where they changed. For a comment being written: its placeholder; inText, why a PR's would go into
+// sinceOf()), where they changed; replyDraft, the thread's draft of a reply, and replyBox(), its box, drawn in
+// this one. For a comment being written: its placeholder; inText, why a PR's would go into
 // the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
 // Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
 // which its ✕ closes, with no Cancel.
@@ -918,8 +926,8 @@ export function threadBox(thread, writing, on) {
   }
   // A thread resolved on its forge, or here by its draft, is one line until opened, stepped to or not: who
   // began it, how many words it has and its first; opened, all of it, as an open one shows: its words, what was said with the agent under
-  // it, and its draft of a reply, a box of its own drawn only then (isFoldedAway()). A reply written in it
-  // opens it, and it stays open once the reply is sent, for the answer to come.
+  // it, and its draft of a reply (on.replyBox()). A reply written in it opens it, and it stays open once the
+  // reply is sent, for the answer to come.
   let body = box;
   const isSettled = Boolean(thread?.isResolved || thread?.isResolvedHere);
   if (isSettled && writing) {
@@ -929,14 +937,11 @@ export function threadBox(thread, writing, on) {
     const fold = box.appendChild(document.createElement('details'));
     fold.className = 'settledFold';
     fold.open = shownSettled.has(thread.id);
-    // Opened or closed by hand: kept through the redraws, and its draft drawn or put away with it.
+    // Opened or closed by hand: kept through the redraws.
     const wasOpen = fold.open;
     fold.addEventListener('toggle', () => {
       if (fold.open !== wasOpen) {
         shownSettled[fold.open ? 'add' : 'delete'](thread.id);
-        if (thread.replied) {
-          on.redraw?.();
-        }
       }
     });
     const count = thread.entries.length;
@@ -1173,6 +1178,10 @@ export function threadBox(thread, writing, on) {
   if (foot.childNodes.length) {
     discussion.appendChild(foot);
   }
+  // Its draft of a reply, a box of its own in it, at its end: in its fold where it is folded.
+  if (on.replyBox) {
+    body.appendChild(on.replyBox());
+  }
   return box;
 }
 
@@ -1199,12 +1208,15 @@ const shownSettled = new Set();
 const shownLong = new Set();
 const shownWhole = new Set();
 
-// Whether a thread is a draft of a reply in a thread resolved elsewhere that is folded (threadBox()), and so is
-// not drawn: not while the draft is stepped to or written in, nor its thread written in (current, writing: ids).
-export function isFoldedAway(thread, threads, current, writing) {
-  const answered = thread.replyTo && ![current, writing].includes(thread.id) && threads.find(other => other.id === thread.replyTo);
-  return Boolean(answered && (answered.isResolved || answered.isResolvedHere)
-    && answered.id !== writing && !shownSettled.has(answered.id));
+// Whether a thread is a draft of a reply to another of threads, and so stands in that thread's box
+// (threadBox()'s on.replyBox), not apart: stepped to, counted and placed as that thread.
+export function isNestedReply(thread, threads) {
+  return Boolean(thread.replyTo && threads.some(other => other.id === thread.replyTo));
+}
+
+// Opens the fold of a thread resolved elsewhere, its draft of a reply to be seen (id, the thread's).
+export function openSettled(id) {
+  shownSettled.add(id);
 }
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
