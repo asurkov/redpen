@@ -975,8 +975,8 @@ export function threadBox(thread, writing, on) {
   if (isConversation) {
     box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge.name}`));
   }
-  const drawEntry = entry => {
-    const row = discussion.appendChild(document.createElement('div'));
+  const drawEntry = (entry, into = discussion) => {
+    const row = into.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
@@ -1011,14 +1011,37 @@ export function threadBox(thread, writing, on) {
           : `Make this answer a draft for ${forge.name}, ${on.agent}'s to accept or edit; the conversation stays under it`;
     }
   };
-  (draft ? [] : thread?.entries || []).forEach(drawEntry);
+  // A long thread shows its first word and its last two, the ones between folded to a line that names who
+  // said them and opens them (shownLong); all of it while it is stepped to, or a reply is written in it.
+  const drawAll = list => {
+    const isFolded = list.length > 3 && !writing && !on.isCurrent && !shownLong.has(thread.id);
+    if (!isFolded) {
+      return list.forEach(entry => drawEntry(entry));
+    }
+    drawEntry(list[0]);
+    const between = list.slice(1, -2);
+    const who = [...new Set(between.map(entry => whoSaid(entry, on.agent)))].join(', ');
+    const more = discussion.appendChild(document.createElement('button'));
+    more.className = 'quiet moreSaid';
+    more.textContent = `${between.length} more · ${who}`;
+    more.title = 'Show every word of the thread';
+    // Opened in place: the page's redraws draw nothing anew while the threads are as they were.
+    more.addEventListener('click', () => {
+      shownLong.add(thread.id);
+      const opened = document.createDocumentFragment();
+      between.forEach(entry => drawEntry(entry, opened));
+      more.replaceWith(opened);
+    });
+    list.slice(-2).forEach(entry => drawEntry(entry));
+  };
+  drawAll(draft ? [] : thread?.entries || []);
   // What was said with the agent under a thread from elsewhere, apart from the thread's own words.
   if (thread?.origin && thread.asked?.length) {
     discussion = box.appendChild(document.createElement('div'));
     discussion.className = 'discussion';
     discussion.appendChild(discussionCaption('div', on.agent, `stays here, not sent to ${thread.origin}`));
   }
-  (thread?.asked || []).forEach(drawEntry);
+  drawAll(thread?.asked || []);
   const last = lastSaid(thread);
   // What is asked of the agent under a draft for elsewhere, or under a thread there, goes its own way (on.askDelivery).
   const isAsked = Boolean((draft || thread?.origin) && thread.asked?.length);
@@ -1141,6 +1164,9 @@ function discussionCaption(tag, agent, rest) {
 const shownDiscussions = new Set();
 // And the threads resolved elsewhere that the user opened.
 const shownSettled = new Set();
+// And the long threads, and the long words, the user opened whole: by thread id, by entry id.
+const shownLong = new Set();
+const shownWhole = new Set();
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
@@ -1316,6 +1342,31 @@ export const isReadyDraft = (thread, forge) => {
   return draft.state === 'draft' && Boolean(forge?.ready) && (!draft.draftedBy || thread.resolves === true);
 };
 
+// A long word (said, its drawing in row) shows its first eight lines or so, a fade over where it is cut,
+// and Show all under it, which opens it whole (shownWhole, by its id, through the redraws). Long, as it
+// is laid out: one that fits shows neither the fade nor Show all, measured again as its width changes.
+function capped(row, said, id) {
+  if (shownWhole.has(id)) {
+    return;
+  }
+  said.classList.add('capped');
+  const more = row.appendChild(document.createElement('button'));
+  more.className = 'quiet showAll';
+  more.textContent = 'Show all';
+  const fit = new ResizeObserver(() => {
+    const isCut = said.scrollHeight > said.clientHeight + 1;
+    said.classList.toggle('fits', !isCut);
+    more.hidden = !isCut;
+  });
+  fit.observe(said);
+  more.addEventListener('click', () => {
+    shownWhole.add(id);
+    fit.disconnect();
+    said.classList.remove('capped', 'fits');
+    more.remove();
+  });
+}
+
 // What a draft of a reply does to the thread it answers, where it resolves or reopens it (thread.settles).
 export const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');
 
@@ -1376,7 +1427,7 @@ export function entrySaid(row, head, entry, quote, on) {
     if (entry.state === 'draft') {
       button(head, '✕', () => on.uncomment(entry.id), 'quiet').title = 'Delete the comment';
     }
-    row.appendChild(marked(entry.text, quote));
+    capped(row, row.appendChild(marked(entry.text, quote)), entry.id);
     return;
   }
   const input = row.appendChild(document.createElement('textarea'));

@@ -152,6 +152,27 @@
   margin-bottom: 0;
 }
 
+/* A long word, cut at its first eight lines or so, fading out over Show all (capped() in editor.js). */
+.thread .said.capped {
+  max-height: 10.5em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 70%, transparent);
+}
+
+.thread .said.capped.fits {
+  mask-image: none;
+}
+
+.thread .showAll[hidden] {
+  display: none;
+}
+
+.thread .showAll,
+.thread .moreSaid {
+  align-self: flex-start;
+  color: var(--dim);
+}
+
 .thread .said ul,
 .thread .said ol {
   padding-left: 22px;
