@@ -896,9 +896,10 @@ export function threadBox(thread, writing, on) {
   // A PR's or a CL's review's comment says its kind by its colour (thread.css); a thread on the forge that is
   // resolved there, that it is (a CL's on Gerrit, which shows those too).
   const forge = forgeOf(on.delivery);
+  // One resolved here by a draft of a reply not posted yet (isResolvedHere) shows as resolved too.
   if (thread && forge) {
     box.dataset.kind = threadKind(thread);
-    box.classList.toggle('settled', Boolean(thread.isResolved));
+    box.classList.toggle('settled', Boolean(thread.isResolved || thread.isResolvedHere));
   }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
@@ -910,13 +911,13 @@ export function threadBox(thread, writing, on) {
   // has and its first; opened, all of it, as an open one shows. Not while a reply is written in it, nor
   // once the agent was asked about it.
   let body = box;
-  if (thread?.isResolved && !writing && !thread.asked?.length) {
+  if ((thread?.isResolved || thread?.isResolvedHere) && !writing && !thread.asked?.length) {
     const fold = box.appendChild(document.createElement('details'));
     fold.className = 'settledFold';
     fold.open = Boolean(on.isCurrent) || shownSettled.has(thread.id);
     fold.addEventListener('toggle', () => shownSettled[fold.open ? 'add' : 'delete'](thread.id));
     const count = thread.entries.length;
-    fold.appendChild(document.createElement('summary')).textContent = `Resolved on ${thread.origin} · ${whoSaid(thread.entries[0], on.agent)}`
+    fold.appendChild(document.createElement('summary')).textContent = `Resolved ${thread.isResolved ? `on ${thread.origin}` : 'here, its draft below'} · ${whoSaid(thread.entries[0], on.agent)}`
       + `${count > 1 ? ` · ${count} said` : ''} · ${thread.entries[0].text.trim().split('\n')[0]}`;
     body = fold.appendChild(document.createElement('div'));
     body.className = 'folded';
@@ -1146,9 +1147,18 @@ function draftCard(thread, draft, on) {
   // One the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
   // Whose, where to and when in one span: copied, one line.
   const said = head.appendChild(document.createElement('span'));
-  said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
-  // One that answers a thread there says so, and whom.
-  said.append(`${thread.replyTo ? ` of a reply${thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : ''}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  // One that answers a thread there says so, and whom. A reply that resolves its thread (resolves, a CL's on
+  // Gerrit) says that first: the thread's state is the news, the reply the comment that goes with it.
+  const time = new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const to = thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : '';
+  const isResolving = thread.resolves === true;
+  if (isResolving) {
+    said.appendChild(document.createElement('b')).textContent = 'Resolved';
+    said.append(` with ${draft.draftedBy ? `${draft.draftedBy}'s` : 'your'} reply${to}, a draft for ${thread.goesTo} · ${time}`);
+  } else {
+    said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
+    said.append(`${thread.replyTo ? ` of a reply${to}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${time}`);
+  }
   head.append(spring());
   entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
   leftWhy(card, draft);
@@ -1163,20 +1173,25 @@ function draftCard(thread, draft, on) {
   foot.append(Object.assign(document.createElement('span'), {
     className: 'status', textContent: { draft: 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words, title: words,
   }));
-  // A reply where a reply resolves its thread (a CL's on Gerrit): its Resolved, as Gerrit's reply box has it,
-  // ticked or not at a click (on.setResolves(id, resolved)); whether the thread is resolved once it is posted.
-  if (typeof thread.resolves === 'boolean') {
-    const tick = button(foot, `${thread.resolves ? '☑' : '☐'} Resolved`, () => on.setResolves?.(draft.id, !thread.resolves), 'quiet tick');
-    tick.setAttribute('aria-pressed', String(thread.resolves));
-    tick.title = thread.resolves ? `Posted, it resolves the thread: tick Resolved as you post it on ${thread.goesTo}. Click to leave the thread open`
-      : `Posted, it leaves the thread open: Resolved unticked as you post it on ${thread.goesTo}. Click to resolve the thread with it`;
-  }
   // The agent's draft is the user's own once accepted as it reads, or reworded (Edit).
   if (draft.draftedBy && on.acceptDraft) {
     button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = 'Make it your draft, as it reads';
   }
-  button(foot, 'Edit', () => startEdit(draft, on.redraw), 'quiet').title = 'Reword the comment';
-  if (on.reply) {
+  // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
+  // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,
+  // which takes a quick reply (Ack, Done) away and leaves a written one open (on.setResolves(id, resolved)).
+  if (isResolving) {
+    const isQuick = placeOf(thread)?.quickReplies?.includes(draft.text?.trim());
+    button(foot, 'Reopen', () => (isQuick ? on.uncomment(draft.id) : on.setResolves?.(draft.id, false)), 'quiet').title = isQuick
+      ? `Take "${draft.text.trim()}" away: the thread is open again` : 'Leave the thread open: the reply stays, a draft to edit';
+  } else {
+    if (typeof thread.resolves === 'boolean') {
+      button(foot, 'Resolve', () => on.setResolves?.(draft.id, true), 'quiet')
+        .title = `Resolve the thread with this reply: post it on ${thread.goesTo} with Resolved ticked`;
+    }
+    button(foot, 'Edit', () => startEdit(draft, on.redraw), 'quiet').title = 'Reword the comment';
+  }
+  if (on.reply && !isResolving) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
   // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge; Mark

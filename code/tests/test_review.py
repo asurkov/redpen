@@ -2834,13 +2834,13 @@ class GerritChange(unittest.TestCase):
         got = source.settle('gr-c4', True, lock, 'Ack')
         draft = shown(got['drafted'])
         self.assertEqual((draft['entries'][0]['text'], draft['settles'], draft['resolves']), ('Ack', True, True))
-        self.assertEqual(shown('gr-c4')['replied'], got['drafted'])
+        self.assertEqual((shown('gr-c4')['replied'], shown('gr-c4').get('isResolvedHere')), (got['drafted'], True))
         with self.assertRaises(review.Refusal):
             source.settle('gr-c4', True, lock, 'Sure')
         # Unticked, it leaves the thread open, as it is: nothing said of the thread.
         source.set_resolves(got['drafted'], False)
         draft = shown(got['drafted'])
-        self.assertEqual(('settles' in draft, draft['resolves']), (False, False))
+        self.assertEqual(('settles' in draft, draft['resolves'], 'isResolvedHere' in shown('gr-c4')), (False, False, False))
         # A thread with a draft of a reply of its own takes no quick reply: its Resolved says it.
         with self.assertRaises(review.Refusal):
             source.settle('gr-c4', True, lock, 'Done')
@@ -2851,7 +2851,7 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(shown(kept['id'])['resolves'], False)
         # On a resolved thread a reply keeps it resolved unless unticked, which reopens it.
         (kept, _), = source.add_drafts({'comments': [{'thread': 'gr-c3', 'text': 'Thanks.'}]})
-        self.assertEqual(shown(kept['id'])['resolves'], True)
+        self.assertEqual((shown(kept['id'])['resolves'], 'isResolvedHere' in shown('gr-c3')), (True, False))
         source.set_resolves(kept['id'], False)
         self.assertEqual(shown(kept['id'])['settles'], False)
         # An ask under a thread is for the reply's draft, by its id where there is one.

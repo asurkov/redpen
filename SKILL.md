@@ -341,9 +341,11 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   **Reply**, one box for the reply: **Save draft** (Enter) keeps what is written as the draft, **Ask
   Claude** asks you to draft it, as what is written says, or as you see fit with nothing written. A thread
   that has a draft of a reply has none of these: one reply at a time, done on the draft itself.
-- A draft of a reply has **☐ Resolved** / **☑ Resolved**, as Gerrit's reply box has: whether the thread is
-  resolved once it is posted, as the thread is now till ticked otherwise; its head says "that resolves
-  (reopens) the thread" where it changes it, and **Copy & open**'s toast says to tick (untick) Resolved.
+- Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, or
+  **Resolve** on a draft of a reply resolves the thread here: it folds to one line, "Resolved here, its
+  draft below", and its draft reads **Resolved** with your reply, with no Edit nor Ask, only **Reopen**
+  (which takes Ack or Done away, and leaves a written reply open, to edit). **Copy & open**'s toast says to
+  tick (untick) Resolved on Gerrit as you post it.
   A comment on any line or file of the CL is a draft too.
 - **Ask Claude** under a thread reaches you with "Ask:" before it and the `--draft` line to use: draft the
   reply with `{"thread": "<id>", "text", "resolved": true|false}` (`true` where the reply says it is done),

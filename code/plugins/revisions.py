@@ -932,7 +932,11 @@ class Source:
         for thread in self.forge.threads():
             replies = [draft for draft in drafted if draft.get('replyTo') == thread['id']]
             # A thread with a draft of a reply says so (replied, its id): its draft is answered there, not again.
-            out += [{**thread, 'replied': replies[-1]['id']} if replies else thread] + replies
+            # One whose draft resolves it, still open on the forge, is resolved here (isResolvedHere): the page
+            # shows it as resolved, its draft the comment that goes with it, to post by hand.
+            resolved_here = bool(replies and replies[-1].get('resolves') and not thread.get('isResolved'))
+            out += [{**thread, 'replied': replies[-1]['id'], **({'isResolvedHere': True} if resolved_here else {})}
+                    if replies else thread] + replies
         return out + [draft for draft in drafted if all(draft is not listed for listed in out)]
 
     def drafted(self):

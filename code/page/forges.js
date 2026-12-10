@@ -45,7 +45,7 @@ export const forges = {
     ranged: 'select them',
     quickReplies: ['Ack', 'Done'],
     settleTitle: isResolved => `Draft the reply that ${isResolved ? 'reopens' : 'resolves'} the thread, to post on Gerrit`,
-    settled: (resolved, word) => ({ said: `Drafted ${word ? `"${word}"` : 'the reply'}, which ${resolved ? 'resolves' : 'reopens'} the thread once you post it on Gerrit with Resolved ${resolved ? 'ticked' : 'unticked'}` }),
+    settled: (resolved, word) => ({ said: resolved ? `Resolved here with "${word || 'Done'}", a draft: post it on Gerrit with Resolved ticked` : 'Reopened here, a draft: post it on Gerrit with Resolved unticked' }),
   },
   gdocs: { name: 'Google Docs', at: 'in', who: author => author },
 };

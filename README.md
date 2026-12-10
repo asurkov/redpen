@@ -786,9 +786,11 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   of the reply that resolves it (POST `/github-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
   `settles`), one for a thread, which the user posts on Gerrit. A thread with a draft of a reply
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
-- A draft of a reply has its **Resolved** (`resolves` in `drafted_threads()`: its `settles`, else the
-  thread's state now), ticked at a click (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
-  keeps `settles` only where it changes the thread); `review.py --draft` takes `resolved` beside a
+- A draft of a reply resolves its thread or not (`resolves` in `drafted_threads()`: its `settles`, else the
+  thread's state now); one that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
+  which folds as a resolved one, and its card (`draftCard()`) reads **Resolved** with **Reopen** alone,
+  an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
+  keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
