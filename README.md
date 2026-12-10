@@ -747,7 +747,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`branch.<name>.gerritissue`), else `HEAD`; the base `--base`, else the head's parent. The review is
   named by the CL and the checkout (`cl-<host>-<N>-<hash>`), so an amended head keeps what was accepted.
 - `--tree` makes a review of its own beside it (`cl-<host>-<N>-<hash>-tree`), whose newer texts are the
-  work tree's, untracked files among them (`tree_texts()`): the CL's commit with the edits not amended into
+  work tree's, untracked files among them, but a tool's own in a hidden folder (`.claude/`, `.wptcache/`)
+  (`tree_texts()`): the CL's commit with the edits not amended into
   it yet, so the threads stand at their lines in the code being reworked, and one whose lines were edited
   away is outdated. A page load reads the work tree again (`reread()`), at most every 30 s, git outside the
   records' lock (`gathered()` before `read()`): in Chromium's work tree that takes seconds.

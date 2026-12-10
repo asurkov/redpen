@@ -2632,6 +2632,9 @@ class GerritChange(unittest.TestCase):
         git(self.top, 'cherry-pick', self.head)
         local = git(self.top, 'rev-parse', 'HEAD').strip()
         write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\nfive\n'})
+        # Untracked: a tool's file in a hidden folder, which neither view lists.
+        (self.top / '.cache').mkdir()
+        write(self.top, {'.cache/state.json': '{}\n'})
         told = self.told()
         told['data']['change']['revision'] = self.head
         cl = 'https://gerrit.example.com/c/proj/src/+/77'

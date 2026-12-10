@@ -183,13 +183,16 @@ def read_cl(record, info, old, described, texts=None, known=None):
 
 def tree_texts(info):
     """The work tree's text of each file that differs from the review's base, tracked or not, by its path;
-    None for one taken away. In Chromium's work tree git takes seconds to say which: never under the
-    records' lock."""
+    None for one taken away. An untracked file in a hidden folder is a tool's own, not the CL's (an agent's
+    .claude/settings.local.json, a test runner's .wptcache/): None too, so a record that has one lets it go.
+    In Chromium's work tree git takes seconds to say which: never under the records' lock."""
     top = pathlib.Path(info['repo'])
     files = redpen.KINDS['git'].changed_files(top, info['base'])
     if files is None:
         raise redpen.Refusal(404, f"git could not compare {top} with {info['base'][:10]}.")
-    return {name: redpen.read_bytes(top / name) for name in files[0] if not (top / name).is_dir()}
+    is_tools_own = lambda name, modes: modes == () and any(part.startswith('.') for part in pathlib.PurePath(name).parts[:-1])
+    return {name: None if is_tools_own(name, modes) else redpen.read_bytes(top / name)
+            for name, modes in files[0].items() if not (top / name).is_dir()}
 
 
 def reread(review, lock):
