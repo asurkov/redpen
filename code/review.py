@@ -4142,11 +4142,23 @@ def page_commit(h, session, body):
     return review.commit(body.get('top'), body.get('paths'), body.get('message'), body.get('push') is True, lock)
 
 
+def open_outside(url):
+    """Opens a page of the web in the default browser, for the page in the Claude app's Browser pane: a
+    forge's thread, where the user is signed in. An http(s) address alone; the server's own check of the
+    asking page's origin keeps other pages from asking."""
+    if not isinstance(url, str) or not re.match(r'https?://[^\s/]+', url) or any(c.isspace() for c in url):
+        raise Refusal(400, 'Not an address of the web.')
+    return subprocess.run(['open', url] if sys.platform == 'darwin' else ['xdg-open', url],
+                          stdin=subprocess.DEVNULL, capture_output=True, timeout=10).returncode == 0
+
+
 def post(h, path, body):
     found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|resolves|send|resolve|describe'
-                         r'|review-text|commit-ask|unscope|renders|round)', path)
+                         r'|review-text|commit-ask|unscope|renders|round|open)', path)
     if not found:
         raise Refusal(404, 'Not found.')
+    if found.group(2) == 'open':
+        return send_json(h, {'opened': open_outside(body.get('url'))})
     review = Review(found.group(1))
     if found.group(2) == 'round':
         # The page of a round a commit closed, asked from the session's page or another round's: its record,

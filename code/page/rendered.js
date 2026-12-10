@@ -5,6 +5,8 @@
 // the source it comes from: what is current has a card round it (placeFrame()), its buttons a toolbar on the
 // card's lower edge (the chip), or, while text is selected in the doc, at the selection, for what is selected. A change accepted reads as the doc does
 // now, a bar in the margin where it is, till it is the current one.
+import { outside } from './ui.js';
+
 export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
   // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
@@ -583,7 +585,7 @@ export class RenderedView {
         this.handlers.jumped?.(from, this.frame.contentWindow.scrollY);
       }
     } else if (/^https?:/i.test(href)) {
-      window.open(href, '_blank', 'noopener');
+      outside.open(href);
     } else {
       this.handlers.linked?.(href);
     }

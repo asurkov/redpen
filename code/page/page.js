@@ -3,7 +3,7 @@ import { DiffView, button, commentWords, draftEdit, isReadyDraft, lastSaid, load
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
-import { byId, copied, span, toggleMenu } from './ui.js';
+import { byId, copied, outside, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
 import { createRenderedView } from './views/rendered.js';
@@ -3223,7 +3223,7 @@ function inTextWhy(target) {
 
 // Opens an address elsewhere apart from the page, which stays.
 function openApart(url) {
-  window.open(url, '_blank', 'noopener');
+  outside.open(url);
 }
 
 // The header with its buttons' words while its row has room for them and the title's (titleRoom), with
@@ -3604,21 +3604,25 @@ async function copyDrafts() {
       left ? `left out ${left} ${forge().held} ${forge().pushes ? 'has' : 'have'}` : '',
       isRanged ? `for a suggestion on several lines, ${forge().ranged} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
-    toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => window.open(filesUrl, '_blank', 'noopener'));
+    toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => outside.open(filesUrl));
   } catch (error) {
     toast(error.message);
   }
 }
 
-// A draft's own Copy & open: its text as written, and its thread or its lines on the forge opened in a new
-// tab, to paste it there. The clipboard is asked before the tab opens, while the page still has the focus;
-// the tab opens in the click itself, which a browser lets open one.
+// A draft's own Copy & open: its text as written, and its thread or its lines on the forge opened apart
+// (outside), to paste it there. The clipboard is asked before the tab opens, while the page still has the
+// focus: a tab of this browser opens in the click itself, which a browser lets open one; another browser,
+// which takes the focus, once the text is copied.
 async function copyDraft(thread, where = threadWhere(thread)) {
   const copying = copied(thread.entries[0].text);
-  if (thread.lineUrl) {
-    window.open(thread.lineUrl, '_blank', 'noopener');
+  if (thread.lineUrl && !outside.isElsewhere) {
+    outside.open(thread.lineUrl);
   }
   const isCopied = await copying;
+  if (thread.lineUrl && outside.isElsewhere) {
+    outside.open(thread.lineUrl);
+  }
   // A reply that resolves its thread, or reopens it, does so with Resolved ticked, or unticked, in Gerrit's box.
   const tick = { true: ', tick Resolved', false: ', untick Resolved' }[thread.settles] || '';
   toast(isCopied ? `Copied the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${where}`}. Posted, it leaves the drafts once the page reads the ${forge().change} again`
@@ -3734,7 +3738,7 @@ function push() {
       const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} ${forge().pushes ? 'in' : 'among'} ${forge().held}` : '',
         !pushed && review && !error ? `The review's text is in ${forge().held}` : '',
         left.length ? `${left.length} not pushed: ${left[0]}` : '', textLeft || '', error ? `${forge().name}: ${error}` : ''];
-      toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? forge().thenWay : null, () => window.open(url, '_blank', 'noopener'));
+      toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? forge().thenWay : null, () => outside.open(url));
     } catch (error) {
       toast(error.message);
     }
@@ -3936,6 +3940,16 @@ async function main() {
   byId('nextBlock').addEventListener('click', () => stepBlock('next'));
   byId('waitingButton').addEventListener('click', toggleWaitingList);
   document.addEventListener('keydown', takeKey, true);
+  // A link to a page of the web opens apart (outside): in the Claude app, in the default browser. A click
+  // that opens a link otherwise (Cmd, Shift, the middle button) is the browser's.
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('a[target="_blank"]');
+    if (link && /^https?:\/\//i.test(link.href) && outside.isElsewhere
+      && !(event.metaKey || event.ctrlKey || event.shiftKey || event.button)) {
+      event.preventDefault();
+      outside.open(link.href);
+    }
+  });
   document.addEventListener('pointerdown', () => (isFocusTabbed = false), true);
   // Text dragged off the page lands where it is dropped, in the chat beside it say, as words of a message:
   // the page's text is copied, never dragged, but in a field (a comment box's own).

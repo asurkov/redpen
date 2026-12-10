@@ -828,7 +828,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
   own **Copy & open** takes its text and, in the same click, opens the thread it answers
   (`…/+/N/comment/<id>/`) or its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
-  `#b<line>` on the base) in a new tab (`copyDraft()`). Nothing on the page marks a draft posted: the forge
+  `#b<line>` on the base) in a new tab (`copyDraft()`). In the Claude app's Browser pane that tab, as
+  every link of the web on the page, opens in the default browser, where the user is signed in (`outside`
+  in `ui.js`, POST `/open` `{url}`, `open_outside()`), the text copied first, as that browser takes the focus. Nothing on the page marks a draft posted: the forge
   tells. `Source.drafted()` leaves out a draft whose words a comment on the forge has, but for spaces, said
   after the draft was made (`is_posted()`, by the forge's `said()`, each comment's time, from the record's
   copy of it: a reply's in the thread it answers, another's as the first comment of a thread on its file;

@@ -2,6 +2,25 @@
 
 export const byId = id => document.getElementById(id);
 
+// Opens a page of the web apart from the review page. In the Claude app's Browser pane, in the default
+// browser, where the user is signed in to the forge, asked of the server (POST open {url}), and in the pane
+// only where the server cannot; elsewhere, in a tab of the browser the page is in. isElsewhere: whether it
+// goes to another browser, which takes the focus, so the clipboard is written before it opens.
+const isInPane = / Claude\//.test(navigator.userAgent);
+const reviewName = location.pathname.match(/\/s\/([^/]+)\//)?.[1];
+export const outside = {
+  isElsewhere: isInPane && Boolean(reviewName),
+  open(url) {
+    if (!this.isElsewhere || !/^https?:\/\//i.test(url)) {
+      return void window.open(url, '_blank', 'noopener');
+    }
+    fetch(`../../api/${reviewName}/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
+      .then(answer => (answer.ok ? answer.json() : Promise.reject()))
+      .then(said => said.opened || Promise.reject())
+      .catch(() => window.open(url, '_blank', 'noopener'));
+  },
+};
+
 export function span(kind, text) {
   const made = document.createElement('span');
   made.className = kind;

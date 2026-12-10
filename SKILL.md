@@ -356,7 +356,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   `--answer` what you drafted.
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
   **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
-  copies its text and opens its thread, or its lines, on Gerrit in a new tab, to paste it there. Its
+  copies its text and opens its thread, or its lines, on Gerrit in a new tab (in the Claude app, in your
+  default browser, as every link of the web on the page), to paste it there. Its
   card has one state: **Draft** while it is yours (Claude's), with **Accept**; **Not posted yet** once the
   user accepted or reworded it, wrote it, or resolved the thread with it. Nothing marks it posted by hand:
   a draft whose words Gerrit's thread has, but for spaces, in a comment made after the draft (a reply's in

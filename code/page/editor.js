@@ -2,6 +2,7 @@
 // button and box, and under a commented line its thread: the comments and Claude's answers.
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
+import { outside } from './ui.js';
 
 const languageByEnding = {
   cc: 'cpp',
@@ -862,7 +863,7 @@ export function commentButton(parent, words, title, open, kind) {
 // In a PR's or a CL's review, the way to lines among the change's files on its forge (forges.js): url(),
 // where they are there, asked as the button is pressed.
 export function githubButton(parent, url, forge, title = `Open these lines among the ${forge.change}'s files on ${forge.name}`) {
-  const made = button(parent, `${forge.name} ↗`, () => window.open(url(), '_blank', 'noopener'));
+  const made = button(parent, `${forge.name} ↗`, () => outside.open(url()));
   made.title = title;
   return made;
 }
