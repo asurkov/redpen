@@ -3401,9 +3401,9 @@ function commentHref(thread) {
 // A PR review's comments in their own drawer, Comments, the list the strip at the bottom is for another
 // review: the user's drafts for GitHub, the agent's, the discussions with the agent and the PR's threads
 // on GitHub, in the order they are stepped through (orderedThreads()), the one last stepped to marked. A row
-// is compact: its place as its title, a link to its lines on the page, then the way to its lines among the
-// PR's files (GitHub ↗) and on a draft its own Copy and ✕; under them its kind, by colour and word, where it
-// stands, and its last word's first line. The drawer's head counts each kind.
+// is compact, two lines at most: its place, a link to its lines on the page, its kind, by colour and word,
+// where it stands, and its last word; at the end of the second line the way to its lines among the PR's
+// files (GitHub ↗) and on a draft its own Copy and ✕. The drawer's head counts each kind.
 let commentsDrawn = '';
 function renderComments() {
   const threads = orderedThreads(true);
@@ -3430,9 +3430,13 @@ function renderComments() {
     row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved ? ' settled' : ''}`;
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
-    const head = row.appendChild(document.createElement('div'));
-    head.className = 'rowHead';
-    const going = head.appendChild(Object.assign(document.createElement('a'), { className: 'where', href: commentHref(thread), textContent: where }));
+    // One flow of text, two lines at most (page.css): its place, its kind, where it stands and its last word,
+    // which fill both lines before it is cut; its links and buttons (rowEnds) at the end of the second line.
+    const text = row.appendChild(document.createElement('div'));
+    text.className = 'rowText';
+    const head = text.appendChild(document.createElement('span'));
+    head.className = 'rowEnds';
+    const going = text.appendChild(Object.assign(document.createElement('a'), { className: 'where', href: commentHref(thread), textContent: where }));
     going.title = `${thread.path || where}${last.left ? `\nnot pushed: ${last.left}` : ''}`;
     going.addEventListener('click', event => {
       // A click opens it here; one that opens a link apart (Cmd, Shift, the middle button) opens the page there.
@@ -3442,7 +3446,6 @@ function renderComments() {
       event.preventDefault();
       queued(() => showThread(thread));
     });
-    head.append(span('spring', ''));
     if (thread.lineUrl) {
       head.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
         textContent: `${forge().name} ↗`, title: thread.replyTo ? `The thread it answers on ${forge().name}` : `${where} among the ${forge().change}'s files on ${forge().name}` }));
@@ -3452,13 +3455,14 @@ function renderComments() {
         `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
-    // Under it, its kind, where it stands, with how many words were said where more than one, and its last
-    // word's first line.
-    const line = row.appendChild(document.createElement('div'));
-    line.className = 'rowLine';
+    // After its place, its kind, where it stands, with how many words were said where more than one, and its
+    // last word, its lines run together.
     const said = thread.entries.length > 1 ? ` · ${thread.entries.length} said` : '';
-    line.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), span('state', `${threadState(thread)}${said}`));
-    line.appendChild(span('note', last.text.trim().split('\n')[0])).title = last.text.trim();
+    text.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), span('state', `${threadState(thread)}${said}`));
+    text.appendChild(span('note', last.text.trim().replace(/\s+/g, ' '))).title = last.text.trim();
+    if (!head.childElementCount) {
+      head.remove();
+    }
     // The whole row goes to the comment, its first line too; its buttons and its links do their own.
     // An overview item's thread, stepped to, stands under its row as under the item in Review: the item's
     // index read with the overview, which the drawer reads as it opens.
