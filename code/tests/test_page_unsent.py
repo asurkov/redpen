@@ -184,6 +184,21 @@ await until(chosen('a.txt'), 'a.txt open from the doc');
 await evaluate(open('c.md'));
 step('doc back', await until(`${docBox}?.value`, "the doc's box again"));
 await evaluate(`${docButton('Cancel')}.click()`);
+
+// An overview item's box, through a load of the page.
+const itemBox = `document.querySelector('#outline .item textarea')`;
+const itemButton = word => `[...document.querySelectorAll('#outline .item button')].find(button => button.textContent === ${JSON.stringify(word)})`;
+const showOverview = `!document.querySelector('#overview').hidden || ((window.overviewOpened ||= (document.querySelector('#overviewButton').click(), true)), false)`;
+await until(showOverview, 'the overview');
+await until(`Boolean(${itemBox}) || (${itemButton('Revise')}?.click(), false)`, "the item's box");
+await typeIn(itemBox, 'item wip');
+step('item kept', await evaluate(keptTexts));
+await send('Page.reload');
+await sleep(500);
+await until(`${rows}.length >= 2`, 'the files listed with the item written');
+await until(showOverview, 'the overview after a load');
+step('item after a load', await until(`${itemBox}?.value`, "the item's box after a load"));
+await evaluate(`${itemButton('Cancel')}.click()`);
 step('kept at the end', await evaluate(keptTexts));
 step('posts', await evaluate('testPosts()'));
 console.log(JSON.stringify({ steps: Object.fromEntries(steps) }));
@@ -224,6 +239,8 @@ class UnsentCommentsInTheBrowser(unittest.TestCase):
         asked = rv.comment({'key': keys['b.txt'], 'side': 'disk', 'start': 2, 'end': 2, 'quote': 'BETA', 'text': 'Why capitals?'})
         rv.post(review.shared('channel'))
         self.assertTrue(rv.answer(asked['id'], 'For the test.'))
+        # An overview of one item, which takes a comment of its own.
+        rv.set_outline({'items': [{'title': 'Capitals', 'blocks': [{'path': f'{self.top}/b.txt', 'start': 2, 'end': 2}]}]})
         port = free_port()
         self.base = f'http://127.0.0.1:{port}'
         self.server = subprocess.Popen([sys.executable, str(scratch.code.parent / 'base/server.py'), '--serve', '--port', str(port)],
@@ -276,7 +293,9 @@ class UnsentCommentsInTheBrowser(unittest.TestCase):
         self.assertEqual(steps['kept after Cancel'], [])
         self.assertEqual(steps['rewording after a load'], 'a whole thought')
         self.assertEqual(steps['kept after the rewording is cancelled'], [])
-        self.assertEqual((steps['doc after Cancel'], steps['doc back'], steps['kept at the end']), ('none', 'doc one', []))
+        self.assertEqual((steps['doc after Cancel'], steps['doc back']), ('none', 'doc one'))
+        self.assertEqual((steps['item kept'], steps['item after a load']), ([['item', 'item wip']], 'item wip'))
+        self.assertEqual(steps['kept at the end'], [])
         # Sent, the one comment went, the reply never did.
         self.assertEqual([path for path in steps['posts'] if path.endswith('/comment')], [f'/code/api/{self.session}/comment'])
         self.assertEqual([comment['text'] for comment in review.Review(self.session).comments()], ['half a thought'])
