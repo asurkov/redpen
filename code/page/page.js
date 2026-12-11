@@ -3603,6 +3603,7 @@ function closeUnsent(entry) {
 
 // The lists drawn anew, as one was typed, sent or let go here or in another tab.
 function drawUnsent() {
+  diffView.markUnsent();
   drawWaiting();
   if (!byId('comments').hidden) {
     renderComments();

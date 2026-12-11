@@ -98,6 +98,24 @@ await until(`Boolean(${box}) || (${clicked('#editor button[title$="(r)"]')}, fal
 await typeIn(box, 'half a thought');
 step('kept as typed', await evaluate(keptTexts));
 
+// A second one, on the whole file: the first box closes, its lines marked, and its chip opens it again.
+const chip = `document.querySelector('#editor .unsentChip')`;
+await until(`(() => { const button = [...document.querySelectorAll('#fileActions button')].find(button => /^(Revise|Comment)$/.test(button.textContent)); button?.click(); return Boolean(button); })()`, "the file bar's Revise");
+await until(`${box} && !${box}.value`, 'the whole file box');
+await typeIn(box, 'on the whole file');
+// Its words are its hover's: the chip says what it is (page.css).
+// The editor draws spaces as no-break ones.
+const chipAt = `(() => { const at = ${chip}; return at && at.closest('.view-line')?.textContent.replace(/\\u00a0/g, ' '); })()`;
+step('marked', await until(chipAt, 'the first marked'));
+const { x, y } = await until(`(() => { const r = ${chip}.getBoundingClientRect(); return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`, "the chip's place");
+for (const type of ['mousePressed', 'mouseReleased']) {
+  await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+}
+step('chip opened', await until(`${box}?.value === 'half a thought' && ${chipAt}`, 'the first open again, the second marked'));
+// The second let go from the strip's list: its mark goes.
+await until(`(() => { const row = [...document.querySelectorAll('#waitingList li.unsent')].find(row => row.textContent.includes('whole file')); row?.querySelector('button[title^="Discard"]').click(); return Boolean(row); })()`, "the strip's ✕");
+step('marks left', await until(`!${chip} && 'none'`, 'no mark'));
+
 // Another file, and back: the box is open again with it.
 await evaluate(open('b.txt'));
 await until(`${chosen('b.txt')} && !${box}`, 'b.txt open, no box');
@@ -172,8 +190,11 @@ def answered(url, timeout=20):
 @unittest.skipUnless(os.path.exists(chrome) and node, 'needs Google Chrome and Node')
 class UnsentCommentsInTheBrowser(unittest.TestCase):
     def setUp(self):
-        self.top = repo({'a.txt': 'one\ntwo\nthree\n', 'b.txt': 'alpha\nbeta\n'})
-        write(self.top, {'a.txt': 'one\nTWO\nthree\n', 'b.txt': 'alpha\nBETA\n'})
+        # a.txt's change far enough down that a box at its top, which stands over the lines under it, leaves it in sight.
+        lines = [f'line {n}' for n in range(1, 31)]
+        self.top = repo({'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nbeta\n'})
+        lines[19] = 'LINE 20'
+        write(self.top, {'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nBETA\n'})
         self.session = review.git_review(str(self.top), 'HEAD', '')
         # A thread on b.txt that Claude answered, which takes a reply.
         rv = review.Review(self.session)
@@ -218,6 +239,10 @@ class UnsentCommentsInTheBrowser(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
         steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
         self.assertEqual(steps['kept as typed'], [['lines', 'half a thought']])
+        # Marked at the line each is on: the change's, then the file's first.
+        self.assertEqual(steps['marked'], 'LINE 20')
+        self.assertEqual(steps['chip opened'], 'line 1')
+        self.assertEqual(steps['marks left'], 'none')
         self.assertEqual(steps['back on a.txt'], 'half a thought')
         self.assertEqual(steps['after a load'], 'half a thought')
         # Nothing went to the server while it was only typed: no request but the list's own (/folders, which

@@ -852,6 +852,24 @@ body.unfocused .changeBar.current::after {
   margin-left: 3px;
 }
 
+/* A comment written here and not sent, its box closed (unsent.js): its lines' edge dashed, and after them a
+   chip, its words on hover, which opens the box. */
+.unsentEdge {
+  border-left: 3px dashed var(--dim);
+  margin-left: 3px;
+}
+
+.unsentChip::after {
+  content: '✎ not sent';
+  margin-left: 2ch;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dim) 14%, transparent);
+  color: var(--dim);
+  font-style: italic;
+  cursor: pointer;
+}
+
 /* ‹ and › round the count of threads, or the place of the one in sight: one control, framed as the tabs are,
    then how many are answered and waiting; one group, which goes to the bar's next row whole. */
 #threadSteps {

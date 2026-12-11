@@ -431,8 +431,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   its lines found again as a thread's are), a reply in a thread, **Ask Claude**, a draft's **Edit** (only
   while it reads otherwise than the draft), and an overview item's or a folder's box. Another file opened,
   the page loaded again, or the page in another tab of the same browser, the box is open again in its
-  place, with what was typed, without taking the keys: in a file, the last one typed in, the others
-  listed. The Comments drawer, else the strip at the bottom, lists them over the threads, each **Unsent**
+  place, with what was typed, without taking the keys: in a file, the last one typed in or opened. The
+  source marks the file's others where they stand, the edge of their lines dashed and after the last
+  a chip, **✎ not sent** (their words on hover), which opens the box; an open box covers the lines
+  under it, a chip there too. The Comments drawer, else the strip at the bottom, lists them over the threads, each **Unsent**
   (**Unsent reply**, **Unsent edit**), grey, its border dashed, "N not sent" in the count: a click opens
   its box, **✕** lets it go and closes it. Send takes it off once the server has the comment; a send the
   server refused leaves it. Cancel, the box's ✕, Esc and a field emptied let it go, as does its thread

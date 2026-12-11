@@ -3,7 +3,7 @@
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
 import { outside } from './ui.js';
-import { armSending, dropUnsent, keepUnsent, newUnsentId, unsentList, unsentOf } from './unsent.js';
+import { armSending, dropUnsent, keepUnsent, newUnsentId, raiseUnsent, unsentList, unsentOf } from './unsent.js';
 
 const languageByEnding = {
   cc: 'cpp',
@@ -169,6 +169,12 @@ export class DiffView {
     this.shown = this.editor.getModifiedEditor();
     this.marks = this.shown.createDecorationsCollection();
     this.currentEdge = this.shown.createDecorationsCollection();
+    // The file's comments on lines written and not sent, but the one open in the box: their lines' edge and,
+    // after their last line, a chip that opens the box (markUnsent()); unsentPlaces, where each stands.
+    this.unsentMarks = this.shown.createDecorationsCollection();
+    this.unsentPlaces = [];
+    // Taken before the editor's own handling: its mouse events do not tell a decoration's chip from its line.
+    element.addEventListener('mousedown', event => this.openUnsentAt(event), true);
     // With the diff hidden, the editor shows the right text alone, and an unseen diff editor compares
     // the two texts: its changes are marked in the margin and stepped through.
     const unseen = document.body.appendChild(document.createElement('div'));
@@ -280,6 +286,53 @@ export class DiffView {
     } else if (canComment) {
       this.openLeftBox();
     }
+    this.markUnsent();
+  }
+
+  // Marks the file's comments on lines written and not sent (unsent.js) that no box shows: the edge of their
+  // lines dashed, and after the last a chip, ✎ not sent, with their words on hover, which opens the box
+  // (openUnsentAt()).
+  markUnsent() {
+    const file = this.handlers.fileOf?.();
+    const sides = [this.sides?.left, this.sides?.right];
+    const open = this.widgets?.box ? this.box?.writing.unsentId : null;
+    const left = !this.canComment || !this.shown.getModel() ? []
+      : unsentList(entry => entry.kind === 'lines' && entry.file === file && entry.id !== open && sides.includes(entry.target?.side) && !entry.target?.key);
+    const model = this.shown.getModel();
+    this.unsentPlaces = left.map(entry => ({ entry, target: this.placedTarget(entry) })).filter(({ target }) => target);
+    this.unsentMarks.set(this.unsentPlaces.flatMap(({ entry, target }) => {
+      // Removed lines and a whole file stand at the line the box would: their anchor, the first line.
+      const [start, end] = target.isRemoved || target.isFile ? [target.anchor, target.anchor] : [target.start, target.end];
+      const words = entry.text.trim().replace(/\s+/g, ' ');
+      const column = model.getLineMaxColumn(end);
+      return [{
+        range: new monaco.Range(start, 1, end, 1),
+        options: { isWholeLine: true, linesDecorationsClassName: 'unsentEdge' },
+      }, {
+        range: new monaco.Range(end, column, end, column),
+        // The chip's word is the stylesheet's (page.css): the inline diff editor draws no text a decoration adds.
+        options: {
+          afterContentClassName: 'unsentChip',
+          hoverMessage: { value: `Not sent: ${words.length > 200 ? `${words.slice(0, 200)}…` : words}. Click ✎ to open its box.` },
+        },
+      }];
+    }));
+  }
+
+  // A click on an unsent comment's chip (markUnsent()) opens its box, with what was typed.
+  openUnsentAt(event) {
+    const line = event.target.closest?.('.unsentChip') && this.shown.getTargetAtClientPoint(event.clientX, event.clientY)?.position?.lineNumber;
+    if (!line) {
+      return;
+    }
+    const place = this.unsentPlaces.find(({ target }) => line === (target.isRemoved || target.isFile ? target.anchor : target.end));
+    if (place) {
+      event.preventDefault();
+      event.stopPropagation();
+      // The last opened, the one the file opens again.
+      raiseUnsent(place.entry.id);
+      this.openBox(place.target, { text: place.entry.text, unsentId: place.entry.id });
+    }
   }
 
   // The file's comment on lines left unsent (unsent.js), the last typed in, opened again at its lines as they
@@ -318,6 +371,7 @@ export class DiffView {
     if (this.reply && `reply:${this.reply.thread}` === id) {
       this.replyIn(null);
     }
+    this.markUnsent();
   }
 
   // Whether a comment is being written over the text, which a drawing of the file anew would disturb: the
@@ -873,6 +927,7 @@ export class DiffView {
     this.shown.revealLineInCenterIfOutsideViewport(target.anchor);
     const shownLines = target.side === this.sides.right && !target.isFile ? target : null;
     this.addWidget('box', node, { lineNumber: target.anchor, column: 1 }, false, this.barsUnder(target.anchor, shownLines));
+    this.markUnsent();
     if (!writing.isQuiet) {
       focusLaidOut(box.querySelector('textarea'));
     }
@@ -899,6 +954,10 @@ export class DiffView {
       this.shown.removeContentWidget(widget);
       this.widgets[name] = null;
       this.drawYielded();
+      // The box's comment, closed and still unsent, is marked at its lines.
+      if (name === 'box') {
+        this.markUnsent();
+      }
     }
   }
 
