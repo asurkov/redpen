@@ -735,9 +735,13 @@ class Source:
         return text if isinstance(text, dict) and isinstance(text.get('body'), str) and text['body'] else None
 
     def waiting_drafts(self, drafts):
-        """The drafts no submitted review has, as drafted_threads() shows them."""
+        """The drafts that are still drafts here, as drafted_threads() shows them, and the ones a push sends:
+        not those of a review you submitted, which are GitHub's own threads now; nor those posted on the
+        forge by hand (is_posted()), nor replies the forge's thread answered since (is_overtaken())."""
         states = self.forge.review_states()
-        return [c for c in drafts['comments'] if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')]
+        said, settled = self.forge.said(), self.forge.settled()
+        return [c for c in drafts['comments'] if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')
+                and not self.is_posted(c, said) and not self.is_overtaken(c, settled)]
 
     def seen_drafts(self, drafts):
         return {c['id']: redpen.sha((c.get('text') or '').encode())[:16] for c in self.waiting_drafts(drafts)}
@@ -959,14 +963,9 @@ class Source:
         return out + [draft for draft in drafted if all(draft is not listed for listed in out)]
 
     def drafted(self):
-        """The drafts that are still drafts here, [(comment, whether your pending review has it as it
-        reads)]: not those of a review you submitted, which are GitHub's own threads now; nor those posted on
-        the forge by hand (is_posted()), nor replies the forge's thread answered since (is_overtaken())."""
-        states = self.forge.review_states()
-        said, settled = self.forge.said(), self.forge.settled()
-        return [(c, bool(c.get('pushed')) and c['pushed'].get('body') == c.get('text')) for c in self.drafts()['comments']
-                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')
-                and not self.is_posted(c, said) and not self.is_overtaken(c, settled)]
+        """The drafts that are still drafts here (waiting_drafts()), [(comment, whether your pending review
+        has it as it reads)]."""
+        return [(c, bool(c.get('pushed')) and c['pushed'].get('body') == c.get('text')) for c in self.waiting_drafts(self.drafts())]
 
     def is_overtaken(self, comment, settled):
         """Whether a draft of a reply was overtaken on the forge: its thread is resolved there and was said in
@@ -1053,8 +1052,9 @@ class Source:
             raise redpen.Refusal(400, 'Not a review of a PR or a CL: nothing is pushed from here.')
         with lock:
             drafts = self.drafts()
-        # With them the review's text, which heads the pending review's.
-        got = self.forge.push(drafts['comments'], drafts.get('last'), (self.review_text() or {}).get('body') or '')
+        # Only those still drafts here: not one posted or overtaken on the forge, which a push would put
+        # there again. With them the review's text, which heads the pending review's.
+        got = self.forge.push(self.waiting_drafts(drafts), drafts.get('last'), (self.review_text() or {}).get('body') or '')
         acts = {step['id']: step for step in got['plan']}
         with lock:
             drafts = self.drafts()
@@ -1070,9 +1070,10 @@ class Source:
                 drafts['last'] = got['review']
             self.keep_drafts(drafts)
         is_in = lambda c: (c.get('pushed') or {}).get('body') == c.get('text')
+        waiting = self.waiting_drafts(drafts)
         text = got.get('text') or {}
         # review: your pending review there now, if any; textLeft: why its text is not the one here.
-        return {'pushed': sum(map(is_in, drafts['comments'])), 'left': [c['left'] for c in drafts['comments'] if c.get('left')],
+        return {'pushed': sum(map(is_in, waiting)), 'left': [c['left'] for c in waiting if c.get('left')],
                 'url': got['url'], 'error': got.get('error'), 'review': (got.get('review') or {}).get('review'),
                 'textLeft': text.get('why') if text.get('act') == 'leave' else None}
 
@@ -1570,8 +1571,8 @@ class Gerrit:
     def push(self, comments, last, body):
         """The drafts as drafts of yours on the CL (base/gerrit.py's push()). The review's text is left:
         Gerrit keeps no draft of a reply's own words."""
-        # Not those sent on Gerrit since, which are its own threads now.
-        got = self.api.push(*self.ref(), [self.pushed_input(c) for c in self.source.waiting_drafts({'comments': comments})])
+        # Those still drafts here (Source.push()): not sent, posted or overtaken on Gerrit since.
+        got = self.api.push(*self.ref(), [self.pushed_input(c) for c in comments])
         why = 'Gerrit keeps no draft of the review\'s text: copy it into your Reply there' if body else None
         return {**got, 'url': self.url(), 'review': None, 'text': {'act': 'leave' if why else 'same', 'why': why}}
 

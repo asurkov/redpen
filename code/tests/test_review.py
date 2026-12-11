@@ -2886,6 +2886,26 @@ class GerritChange(unittest.TestCase):
         write(self.rv.folder, {'gerrit.json': json.dumps(told)})
         self.assertNotIn(whole['id'], [thread['id'] for thread in self.rv.listing()['threads']])
 
+    def test_a_draft_posted_or_overtaken_on_gerrit_is_not_pushed_there_again(self):
+        source = self.rv.source
+        kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done, three kept.'}, {'thread': 'gr-c1', 'text': 'Lowered.'},
+                                               {'thread': 'gr-c6', 'text': 'Said why.'}]})
+        cache = source.forge_cache()
+        comments = cache['data']['comments']
+        # gr-c4 answered in other words and resolved after its draft; gr-c1's draft posted as written.
+        review.write_atomic(self.rv.folder / 'gerrit.json', json.dumps({**cache, 'data': {**cache['data'], 'comments': comments + [
+            {**comments[3], 'id': 'c4r', 'replies': 'c4', 'text': 'Acknowledged', 'time': '2999-01-01T10:00:00Z', 'unresolved': False},
+            {**comments[1], 'id': 'c1r3', 'replies': 'c1r2', 'text': 'Lowered.', 'time': '2999-01-01T10:00:00Z'}]}}).encode())
+        calls = []
+
+        def asked(host, path, is_json=True, method='GET', data=None, token=None):
+            calls.append((method, path, data))
+            return {} if method == 'GET' else {'id': f'd{len(calls)}'}
+        with mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'}), mock.patch.object(self.gerrit, 'asked', asked):
+            got = source.push(threading.Lock())
+        self.assertEqual(([data['message'] for method, _, data in calls if method == 'PUT'], got['pushed'], got['left']), (['Said why.'], 1, []))
+        self.assertEqual([c['id'] for c, _ in source.drafted()], [kept[2][0]['id']])
+
     def test_a_draft_made_on_the_work_trees_lines_is_not_pushed_a_reply_made_there_is(self):
         git(self.top, 'checkout', '-q', 'cl')
         write(self.top, {'a.cc': 'zero\none\nTWO\nnew\nthree\nfour\n'})

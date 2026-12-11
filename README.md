@@ -818,7 +818,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
 - A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
   with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
   (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
-  the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft goes as a draft of yours
+  the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft still one here
+  (`Source.waiting_drafts()`: not posted nor overtaken on the forge, a PR's as a CL's) goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
   `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and
   POST `/github-submit` is refused. A reply is put under its thread's last comment, on the thread's
