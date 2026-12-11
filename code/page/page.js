@@ -3528,6 +3528,10 @@ async function openUnsent(entry) {
   if (entry.kind === 'edit' && thread) {
     Object.assign(draftEdit, { id: entry.comment, text: entry.text });
   }
+  // Under a rendered doc, the box shown opens it (views/rendered.js), the doc open already or not.
+  state.renderedReply = null;
+  state.renderedDrawn = null;
+  state.isRenderedLeftDue = true;
   if (thread) {
     await showThread(thread);
     if (entry.kind === 'reply') {

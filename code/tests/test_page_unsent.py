@@ -163,6 +163,28 @@ await evaluate(open('a.txt'));
 step('rewording after a load', await until(`${edited}?.value`, 'the rewording box after a load'));
 await evaluate(`[...document.querySelectorAll('#editor .thread button')].find(button => button.textContent === 'Cancel').click()`);
 step('kept after the rewording is cancelled', await evaluate(keptTexts));
+
+// Under a rendered doc: a box closed is not followed by the doc's other one, which opens again with the doc.
+const frame = `document.querySelector('#renderedDoc').contentDocument`;
+const docBox = `(${frame}?.querySelector('.threads textarea') || document.querySelector('#renderedThreads textarea'))`;
+const docButton = word => `[...${frame}?.querySelectorAll('button') || [], ...document.querySelectorAll('#renderedThreads button')].find(button => button.textContent === ${JSON.stringify(word)})`;
+await evaluate(open('c.md'));
+await until(chosen('c.md'), 'c.md open');
+await until(`!document.querySelector('#rendered').hidden || ((window.toggled ||= (document.querySelector('button[title^="Rendered:"]').click(), true)), false)`, 'c.md rendered');
+await until(`Boolean(${docBox}) || (${docButton('Revise')}?.click(), false)`, "the doc's comment box");
+await typeIn(docBox, 'doc one');
+await until(`(() => { const button = [...document.querySelectorAll('#fileActions button')].find(button => /^(Revise|Comment)$/.test(button.textContent)); button?.click(); return Boolean(button); })()`, "c.md's Revise");
+await until(`${docBox} && !${docBox}.value`, 'the whole doc box');
+await typeIn(docBox, 'doc two');
+await evaluate(`${docButton('Cancel')}.click()`);
+await sleep(2500);
+step('doc after Cancel', await evaluate(`${docBox}?.value ?? 'none'`));
+await evaluate(open('a.txt'));
+await until(chosen('a.txt'), 'a.txt open from the doc');
+await evaluate(open('c.md'));
+step('doc back', await until(`${docBox}?.value`, "the doc's box again"));
+await evaluate(`${docButton('Cancel')}.click()`);
+step('kept at the end', await evaluate(keptTexts));
 step('posts', await evaluate('testPosts()'));
 console.log(JSON.stringify({ steps: Object.fromEntries(steps) }));
 ws.close();
@@ -192,9 +214,9 @@ class UnsentCommentsInTheBrowser(unittest.TestCase):
     def setUp(self):
         # a.txt's change far enough down that a box at its top, which stands over the lines under it, leaves it in sight.
         lines = [f'line {n}' for n in range(1, 31)]
-        self.top = repo({'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nbeta\n'})
+        self.top = repo({'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nbeta\n', 'c.md': '# Doc\n\nFirst part.\n\nSecond part.\n'})
         lines[19] = 'LINE 20'
-        write(self.top, {'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nBETA\n'})
+        write(self.top, {'a.txt': '\n'.join(lines) + '\n', 'b.txt': 'alpha\nBETA\n', 'c.md': '# Doc\n\nFirst part, changed.\n\nSecond part.\n'})
         self.session = review.git_review(str(self.top), 'HEAD', '')
         # A thread on b.txt that Claude answered, which takes a reply.
         rv = review.Review(self.session)
@@ -254,6 +276,7 @@ class UnsentCommentsInTheBrowser(unittest.TestCase):
         self.assertEqual(steps['kept after Cancel'], [])
         self.assertEqual(steps['rewording after a load'], 'a whole thought')
         self.assertEqual(steps['kept after the rewording is cancelled'], [])
+        self.assertEqual((steps['doc after Cancel'], steps['doc back'], steps['kept at the end']), ('none', 'doc one', []))
         # Sent, the one comment went, the reply never did.
         self.assertEqual([path for path in steps['posts'] if path.endswith('/comment')], [f'/code/api/{self.session}/comment'])
         self.assertEqual([comment['text'] for comment in review.Review(self.session).comments()], ['half a thought'])

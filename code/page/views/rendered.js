@@ -332,6 +332,10 @@ async function drawRendered(key, place) {
     state.renderedReply = null;
     leftChange = null;
   }
+  // The doc opened, not drawn anew by a poll ('kept'): its comment left unsent opens again as its threads are drawn.
+  if (place !== 'kept') {
+    state.isRenderedLeftDue = true;
+  }
   homes = await homesOf(diff.lines);
   state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks,
     otherBlocks: diff.otherBlocks, acceptedLines: diff.acceptedLines };
@@ -1219,8 +1223,8 @@ function openRenderedBox(target = renderedTarget()) {
   drawRenderedThreads(true);
 }
 
-// The open doc's comment left unsent (unsent.js), the last typed in, opened again with what was typed while
-// no box is open under the doc: one on lines of its texts (made here or in the source, not on removed
+// The open doc's comment left unsent (unsent.js), the last typed in, opened again with what was typed as the
+// doc is shown with no box open under it: one on lines of its texts (made here or in the source, not on removed
 // lines), at those lines as they read now; or a reply in one of its threads.
 function leftReply() {
   const ids = new Set(state.threads.filter(thread => thread.key === state.key).map(thread => thread.id));
@@ -1245,8 +1249,10 @@ function leftReply() {
 // being written there. A poll that found nothing new leaves them alone, and what is typed with them.
 function drawRenderedThreads(isForced = false) {
   const change = renderedChange();
-  if (!state.renderedReply) {
-    state.renderedReply = leftReply();
+  // Once as the doc is shown (isRenderedLeftDue), not at each drawing: a box closed is not followed by another.
+  if (state.isRenderedLeftDue && state.opened?.texts) {
+    state.isRenderedLeftDue = false;
+    state.renderedReply ||= leftReply();
   }
   const writing = state.renderedReply;
   if (shutAt !== currentAt()) {
