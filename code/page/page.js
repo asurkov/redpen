@@ -237,8 +237,9 @@ const inView = () => state.files.filter(file => file[state.view]);
 const listed = () => inView().filter(file => !file.isGenerated);
 // A file reviewed in full: changed, and nothing of it pending.
 const isReviewed = file => !file.pending && Boolean(file.all);
-// What the list shows: the view's files, with Reviewed on the reviewed ones too, faded.
-const shownInList = inView;
+// What the list shows: the view's files, with Reviewed on the reviewed ones too, faded; and the open one
+// though it has nothing in the view (opened by a thread or a link with Reviewed off), faded too.
+const shownInList = () => state.files.filter(file => file[state.view] || file.key === state.key && file.all);
 const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
 // A file moved within its folder: renamed, said as its old name, then its new one.
 const isRenamedInFolder = file => Boolean(file.movedFrom) && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
@@ -2014,7 +2015,7 @@ function drawList() {
     }
     const made = document.createElement('button');
     // Reviewed, in Pending: faded, with the lines it changed, and opened where what was done shows.
-    const isFaded = state.view === 'all' && !file.pending;
+    const isFaded = !file.pending;
     made.className = `file${isFaded ? ' reviewed' : ''}${file.key === state.key ? ' chosen' : ''}`;
     made.style.setProperty('--depth', depth);
     made.title = isFaded ? `${file.path}\nReviewed: nothing pending.` : file.path;

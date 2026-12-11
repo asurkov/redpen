@@ -133,6 +133,15 @@ steps['offered at 1'] = await evaluate(offered);
 await evaluate(`([...document.querySelectorAll('#editor .offerRow button')].find(button => button.textContent === 'Accept').click(), true)`);
 await until(`document.querySelector('#editor .changeBar .said')?.textContent === 'Accepted'`, 'line 1 accepted');
 steps['after line 1 accepted'] = (await barsRead()).map(bar => bar[0]);
+
+// Reviewed off, b.txt reviewed: not listed; opened by a link, listed while open, faded.
+const rows = `[...document.querySelectorAll('#list .file')].map(row => [row.querySelector('.name').textContent, row.classList.contains('reviewed')])`;
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.getElementById('reviewedButton').getAttribute('aria-pressed') === 'false' && !${rows}.some(([name]) => name === 'b.txt')`, 'b.txt out of the list');
+steps['rows, Reviewed off'] = await evaluate(rows);
+await evaluate(`(location.hash = 'b.txt', true)`);
+await until(`${rows}.some(([name]) => name === 'b.txt')`, 'b.txt listed while open');
+steps['rows, b.txt open'] = await evaluate(rows);
 console.log(JSON.stringify({ steps }));
 ws.close();
 process.exit(0);
@@ -204,12 +213,16 @@ class InTheBrowser(unittest.TestCase):
 class AllInTheBrowser(InTheBrowser):
     def made(self):
         """The review: a.txt with its first two changes accepted, then the second edited again."""
-        self.top = repo({'a.txt': 'l1\nl2\nl3\nl4\nl5\nl6\nl7\n'})
+        self.top = repo({'a.txt': 'l1\nl2\nl3\nl4\nl5\nl6\nl7\n', 'b.txt': 'b\n'})
+        # And b.txt, changed and accepted whole: reviewed.
+        write(self.top, {'b.txt': 'B\n'})
         write(self.top, {'a.txt': 'L1\nl2\nl3\nL4\nl5\nl6\nL7\n'})
         self.session = review.git_review(str(self.top), 'HEAD', '')
         # The first two changes accepted, then the second edited again.
         rv = review.Review(self.session)
         key = next(file['key'] for file in rv.listing()['files'] if file['path'].endswith('/a.txt'))
+        b_key = next(file['key'] for file in rv.listing()['files'] if file['path'].endswith('/b.txt'))
+        rv.apply(b_key, 'accept', None, scratch.expected(rv, b_key, 'accept'))
         for line in (0, 3):
             rv.apply(key, 'accept', {'leftStart': line, 'leftEnd': line + 1, 'rightStart': line, 'rightEnd': line + 1}, scratch.expected(rv, key, 'accept'))
         # A comment on the accepted text (made in the Accepted tab there was), on its line 4.
@@ -244,6 +257,9 @@ class AllInTheBrowser(InTheBrowser):
         self.assertEqual(steps['after the selection unaccepted'], ['', '', ''])
         self.assertEqual([word for word in steps['offered at 1'] if word in ('Accept', 'Unaccept')], ['Accept'])
         self.assertEqual(steps['after line 1 accepted'], ['Accepted', '', ''])
+        # The open file is listed though Reviewed leaves it out, faded.
+        self.assertEqual(steps['rows, Reviewed off'], [['a.txt', False]])
+        self.assertEqual(steps['rows, b.txt open'], [['a.txt', False], ['b.txt', True]])
 
 class BigFileInTheBrowser(InTheBrowser):
     def made(self):

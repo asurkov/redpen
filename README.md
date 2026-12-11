@@ -510,7 +510,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
   desktop app's Browser pane shows no tooltip of the browser's.
 - How far the review is the list says, and Reviewed's count. A file reviewed (nothing of it pending) has ✓
-  in the list, and one accepted in part ◐. Reviewed off leaves such files out; on, a reviewed file stays
+  in the list, and one accepted in part ◐. Reviewed off leaves such files out, but the one open (from a
+  thread or a link), faded; on, a reviewed file stays
   where it was, dimmed, with ✓ and its lines added and removed faded, and a click opens it with its
   changes accepted, each with Unaccept.
   Unchanged files are lighter still, with no counts.
