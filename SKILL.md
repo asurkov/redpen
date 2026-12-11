@@ -96,7 +96,9 @@ Each comment names its file and lines and quotes them as the user saw them, and 
 edits" is on lines the file may no longer have. Where the page shows a file's text as accepted (the
 source, in Accepted) and the file has changes still pending, a line over it says they are not shown, with
 **Show pending**: an edit you made after the user accepted part of the file is a click away there; a
-rendered doc shows it where it is, to review again. A reply names the thread it is in. A comment on an
+rendered doc shows it where it is, to review again. A reply names the thread it is in. A thread on a line
+within a change stands under the change's last line and its bar: a commented line you rewrite as several
+keeps them together, with **Accept** right under them. A comment on an
 item of the overview names the item and quotes it, its text and its blocks; one on a folder names
 the folder and lists its changed files. Answer them the same way.
 

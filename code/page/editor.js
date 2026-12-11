@@ -249,8 +249,9 @@ export class DiffView {
     this.canComment = canComment;
     this.changeActions = canSplice ? changeActions : [];
     this.sides = sides;
-    // No change is current until the editor has compared the two texts.
+    // No change is current, nor known, until the editor has compared the two texts.
     this.current = -1;
+    this.changes = [];
     this.afterDiff = () => this.settle(place, was);
     this.isDiffHidden = isDiffHidden;
     this.editor.setModel({
@@ -578,8 +579,9 @@ export class DiffView {
     // A draft of a reply stands in its thread's box, not under the lines of its own.
     const all = threads;
     threads = all.filter(thread => !isNestedReply(thread, all));
+    const barred = this.barredChanges();
     const drawing = JSON.stringify([all, this.delivery, this.agent, this.reply?.thread, this.currentThread, this.openable?.(), draftEdit.id,
-      this.currentThread && this.handlers.threadSteps?.({ id: this.currentThread }).textContent]);
+      this.currentThread && this.handlers.threadSteps?.({ id: this.currentThread }).textContent, barred]);
     if (!model || drawing === this.threadsDrawn) {
       return;
     }
@@ -611,7 +613,7 @@ export class DiffView {
     const top = this.shown.getScrollTop();
     this.shown.changeViewZones(accessor => {
       this.threadZones = placed.map(({ thread, lines }) => {
-        const afterLineNumber = lines.isFile ? 0 : lines.end;
+        const afterLineNumber = lines.isFile ? 0 : zoneLineOf(lines.end, barred);
         const drawing = this.zoneDrawing(thread, all, afterLineNumber);
         const kept = left.get(drawing);
         if (kept) {
@@ -649,6 +651,13 @@ export class DiffView {
     if (input && !this.reply?.isQuiet) {
       focusLaidOut(input, () => this.bringUp(input));
     }
+  }
+
+  // The changes with a bar under their lines, by the lines of the text shown they span: none with the diff
+  // hidden, whose changes are marked in the margin.
+  barredChanges() {
+    return this.isDiffHidden ? [] : this.changes.filter(change => change.modifiedEndLineNumber > 0)
+      .map(change => [firstLineOf(change), lastLineOf(change)]);
   }
 
   // What a thread's box is drawn of, beside what every box is (mark()): the thread, its draft of a reply,
@@ -811,6 +820,10 @@ export class DiffView {
     if (!changes) {
       // The editor has not compared the texts yet: it says so again once it has.
       return;
+    }
+    // A thread on lines within a change stands under the change's bar, which the changes found now may move.
+    if (this.threads) {
+      this.mark(this.threads);
     }
     // Out of time, the editor calls all of the texts one change; the page says so instead.
     if (by.getDiffComputationResult()?.quitEarly) {
@@ -1892,6 +1905,15 @@ function firstLineOf(change) {
 
 function lastLineOf(change) {
   return Math.max(firstLineOf(change), change.modifiedEndLineNumber);
+}
+
+// The line a thread's zone stands after, the thread's last line at: within a change with a bar (spans, [first,
+// last] each), the change's last, so the change's lines stay together with its bar, Accept, right under them, and
+// the thread under the bar; one on the first line of a change rewritten longer would else part its lines, and
+// push the bar out of view.
+function zoneLineOf(line, spans) {
+  const span = spans.find(([first, last]) => first <= line && line <= last);
+  return span ? span[1] : line;
 }
 
 function holds(change, line) {

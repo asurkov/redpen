@@ -382,7 +382,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   comment box both are the box's own.
 - A comment (select text → Revise, Revise under a change, or Revise in the file bar for the
   whole file, whose thread stands above its first line) stays under its lines as a thread,
-  which says whether it is sent and whether Claude has it, and shows Claude's answer under it. Where
+  which says whether it is sent and whether Claude has it, and shows Claude's answer under it. One on a
+  line within a change stands under the change's last line and its bar (`editor.js` `zoneLineOf()`), so a
+  commented line rewritten as several keeps them together, with Accept right under them. Where
   the text moved since, the thread goes with it: to the copy of its quote's first line it was made on.
   A comment keeps which (`nth`) and the nearest lines not blank above and below it (`before`, `after`):
   the copy whose lines around still read so is it, even with a new copy added above or between, and
