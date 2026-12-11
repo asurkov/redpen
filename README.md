@@ -539,13 +539,25 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the open file changed or gone is held back, and a bar at the bottom says so ("This file changed. It is
   drawn anew once your comment is sent or closed."). **Show now** draws it
   at once, the comment box opened again on its lines with what was typed and the caret where it was, a
-  reply in its thread the same; else the first look after the box closes draws it. A file that left the
-  view (accepted whole under the comment, say) is drawn there as it is, and held no more till it changes
+  reply in its thread the same; else the first look after the box closes draws it. What the user does on
+  the page (an accept, an undo) is never held back: it is drawn at once, as Show now draws. A file that left
+  the view (accepted whole under the comment, say) is drawn there as it is, and held no more till it changes
   again; once the box closes, the next file opens.
+- The same file drawn again (Show now, an accept, a change of it on disk with no comment being written) is
+  edited in place (`DiffView.edit()`): each of its texts that changed is changed where it changed, in the
+  editor's own models, so the threads, a comment box, a reply, the selection and the place in the text stay
+  as they were.
+- A change to the comments alone (an answer, `review.py --answer`; a draft, `--draft`; a comment sent from
+  another tab) draws nothing but the threads it changed (`mark()`: a thread's zone is made again only where
+  its own drawing changed): no bar, no dim, the file not drawn again, and a reply being written in another
+  thread keeps its text, its selection and the keys. The Comments drawer and the counts follow.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
-  again), or goes on without an answer (the browser held its looks back, the read is long in
+  again) after missing a look, or goes on without an answer (the browser held its looks back, the read is long in
   coming), it dims under "Updating…" until the server answers, and reads at once, not at its next
-  look; an answer within a quarter of a second shows none of it. A read that failed says why and how
+  look; an answer within a quarter of a second shows none of it. A page hidden for a blink reads at once and
+  does not dim: the desktop app's Browser pane hides and shows the tab it fronts though it is in front already,
+  which the Claude Code mod has it do as a turn that edited files ends (an agent's answer to a comment made
+  with an edit, say). A read that failed says why and how
   old the view is ("The redpen server does not answer. The review is shown as it was 3 min ago."),
   until one succeeds. A page that was away tells the server, which then does what it does as the
   page loads (a git review's files are found anew).

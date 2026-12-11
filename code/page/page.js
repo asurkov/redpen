@@ -500,12 +500,18 @@ function aged(time) {
   return seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`;
 }
 
-// The page came forward: its view is behind until the server answers, which it asks at once.
-function catchUp() {
-  reading.isBehind = true;
+// The page came forward: it reads at once. Away long enough to have missed a look (away, how long it was
+// hidden; none, from the browser's cache), its view is behind until the server answers. Hidden for a blink, it
+// missed nothing: the desktop app's Browser pane hides and shows the tab it fronts though it is in front
+// already, as an agent's turn that edited files ends, and the page dimmed under "Updating…" at every such end.
+function catchUp(away = Infinity) {
+  reading.isBehind ||= away > 2.5 * lookGap;
   drawBehind();
   queued(() => refresh().catch(() => {}));
 }
+
+// When the page was last hidden.
+let hiddenAt = 0;
 
 // Reads the file list again and redraws what changed; opens another file when the open one left
 // the view, the next one in the list.
@@ -642,11 +648,15 @@ async function refresh() {
   const open = inView().find(file => file.key === state.key);
   // The open file, changed or gone, is drawn anew, or another opened, only while no comment is being written
   // over it: else the page says so, and does it at the first look after (drawHeld()). One out of the view
-  // that Show now drew as it is (state.keptKey) is held no more till it changes again.
-  const kept = !open && state.keptKey === state.key ? state.files.find(file => file.key === state.key) : null;
+  // that Show now drew as it is (state.keptKey) is held no more till it changes again. What the user did here
+  // (an accept, an undo: refreshAll()) is drawn at once, in place, the comment kept (show()'s 'kept'); a file
+  // it takes out of the view (accepted whole), now or at a look after, stays shown as it is while the comment
+  // is written, as Show now has it.
+  const isOwnWritten = Boolean(state.isOwnChange) && isWriting();
+  const kept = !open && (state.keptKey === state.key || isOwnWritten) ? state.files.find(file => file.key === state.key) : null;
   const isRedrawn = (!open && !kept) || (open || kept).signature !== state.signature || isAskChanged || state.isRedrawHeld;
-  const isKeptWritten = Boolean(kept) && !isRedrawn && isWriting();
-  state.isRedrawHeld = isRedrawn && Boolean(state.key) && isWriting();
+  const isKeptWritten = Boolean(kept) && (!isRedrawn || isOwnWritten) && isWriting();
+  state.isRedrawHeld = isRedrawn && Boolean(state.key) && !isOwnWritten && isWriting();
   if (state.isRedrawHeld) {
     drawList();
     drawHeld('file');
@@ -658,10 +668,14 @@ async function refresh() {
   if (open || isKeptWritten) {
     drawList();
     if (isRedrawn) {
-      await show(open.key, 'kept');
+      await show((open || kept).key, 'kept');
     } else {
       diffView.mark(state.threads.filter(thread => thread.key === state.key));
       state.shown?.redraw?.();
+    }
+    // Kept after show(), which lets the last one go.
+    if (isOwnWritten) {
+      state.keptKey = state.key;
     }
     return;
   }
@@ -1777,7 +1791,13 @@ function takeKey(event) {
 }
 
 async function refreshAll() {
-  await refresh();
+  // What the user just did on the page, not a change from elsewhere: refresh() holds none of it back.
+  state.isOwnChange = true;
+  try {
+    await refresh();
+  } finally {
+    state.isOwnChange = false;
+  }
   if (!byId('history').hidden) {
     await drawJournal();
   }
@@ -4216,8 +4236,8 @@ async function main() {
   window.addEventListener('hashchange', openLinked);
   // A page that comes forward, as its tab is chosen or the browser shows it again as it left it, reads at
   // once. One whose looks were held back (a browser does so to a page it does not show), or whose read is
-  // long in coming, is behind too.
-  document.addEventListener('visibilitychange', () => document.hidden || catchUp());
+  // long in coming, is behind too; one hidden for a blink is not (catchUp()).
+  document.addEventListener('visibilitychange', () => (document.hidden ? (hiddenAt = Date.now()) : catchUp(Date.now() - hiddenAt)));
   // A comment written, sent or let go in another tab of the review is listed or left out here too.
   window.addEventListener('storage', event => event.key === `redpenUnsent${location.pathname}` && drawUnsent());
   window.addEventListener('pageshow', event => event.persisted && catchUp());

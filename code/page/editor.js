@@ -235,6 +235,11 @@ export class DiffView {
     const was = { top: this.viewTop(), position: this.shown.getPosition(), hadCurrent: this.current >= 0 };
     const language = languageOf(path);
     const old = this.editor.getModel();
+    const shown = JSON.stringify([path, sides, canComment, isDiffHidden]);
+    if (place === 'kept' && old && shown === this.shownOf) {
+      return this.edit({ left, right, changeActions, canSplice, threads, was });
+    }
+    this.shownOf = shown;
     // The same file drawn anew ('kept': its text changed on disk, say) keeps the comment being written, its
     // box opened again on its lines with what was typed, the caret where it was; and the reply being written.
     const keptBox = place === 'kept' && this.widgets?.box ? this.box : null;
@@ -286,6 +291,28 @@ export class DiffView {
     } else if (canComment) {
       this.openLeftBox();
     }
+    this.markUnsent();
+  }
+
+  // The same file shown again as it is now ('kept'), its text changed (an accept moved the base, say): each text
+  // that changed is edited in the model that shows it, where it changed, and the editor compares them again; all
+  // that stands on them stays as it is, the threads and the zones they stand in, the comment box being written
+  // and the reply, the selection and the place. Nothing is drawn anew of what did not change.
+  edit({ left, right, changeActions, canSplice, threads, was }) {
+    const { original, modified } = this.editor.getModel();
+    const compared = this.isDiffHidden ? this.comparer.getModel() : null;
+    const texts = [[original, this.isDiffHidden ? right : left], [modified, right],
+      ...(compared ? [[compared.original, left], [compared.modified, right]] : [])];
+    this.changeActions = canSplice ? changeActions : [];
+    const edited = texts.filter(([model, text]) => model.getValue() !== text);
+    if (edited.length) {
+      this.current = -1;
+      this.afterDiff = () => this.settle('kept', was);
+      edited.forEach(([model, text]) => spliced(model, text));
+    } else {
+      this.drawBars(compared ? this.comparer : this.editor);
+    }
+    this.mark(threads);
     this.markUnsent();
   }
 
@@ -543,7 +570,9 @@ export class DiffView {
   }
 
   // Shows the file's threads, those with a place in the text shown: their lines marked, and under
-  // them what was said, in a zone. A poll that found nothing new leaves them alone.
+  // them what was said, in a zone. A poll that found nothing new leaves them alone; one that found a thread
+  // answered, drafted or new draws that one's box alone (zoneDrawing()): the others stay as they are, a reply
+  // being written in one with its text, its caret and the keys, and the text where the user has it.
   mark(threads) {
     const model = this.shown.getModel();
     // A draft of a reply stands in its thread's box, not under the lines of its own.
@@ -554,7 +583,12 @@ export class DiffView {
     if (!model || drawing === this.threadsDrawn) {
       return;
     }
+    // What every box is drawn by: changed, they are all drawn anew, as they are once the editor dropped them
+    // with its texts (show(): threadsDrawn emptied).
+    const shared = JSON.stringify([this.delivery, this.agent, this.askDelivery, this.askSession, this.canAsk, this.openable?.(), draftEdit.id]);
+    const isAnew = !this.threadsDrawn || shared !== this.sharedDrawn;
     this.threadsDrawn = drawing;
+    this.sharedDrawn = shared;
     this.threads = all;
     const placed = threads.map(thread => ({ thread, lines: this.placeOf(thread, model) })).filter(({ lines }) => lines);
     this.marks.set(placed.filter(({ lines }) => !lines.isRemoved && !lines.isFile).map(({ thread, lines }) => {
@@ -569,15 +603,25 @@ export class DiffView {
         },
       };
     }));
-    this.threadSizes.disconnect();
-    // The zones are made again: the text must stay where the user has it.
+    // The zones whose boxes would be drawn as they are stay; the others are made again: the text must stay
+    // where the user has it.
+    const left = new Map(isAnew ? [] : this.threadZones.map(zone => [zone.drawing, zone]));
+    const gone = new Set(this.threadZones);
+    const made = [];
     const top = this.shown.getScrollTop();
     this.shown.changeViewZones(accessor => {
-      this.threadZones.forEach(zone => accessor.removeZone(zone.id));
       this.threadZones = placed.map(({ thread, lines }) => {
+        const afterLineNumber = lines.isFile ? 0 : lines.end;
+        const drawing = this.zoneDrawing(thread, all, afterLineNumber);
+        const kept = left.get(drawing);
+        if (kept) {
+          gone.delete(kept);
+          return kept;
+        }
         const zone = {
           thread: thread.id,
-          afterLineNumber: lines.isFile ? 0 : lines.end,
+          drawing,
+          afterLineNumber,
           // Under the change's bar, when both stand after one line.
           ordinal: 10002,
           heightInPx: this.threadHeights.get(thread.id) ?? 34 + 36 * thread.entries.length,
@@ -585,16 +629,36 @@ export class DiffView {
           suppressMouseDown: true,
         };
         zone.id = accessor.addZone(zone);
+        made.push(zone);
         return zone;
       });
+      gone.forEach(zone => accessor.removeZone(zone.id));
     });
-    this.threadZones.forEach(zone => this.threadSizes.observe(zone.domNode.firstChild));
+    gone.forEach(zone => this.threadSizes.unobserve(zone.domNode.firstChild));
+    made.forEach(zone => this.threadSizes.observe(zone.domNode.firstChild));
+    // The thread stepped to, kept, has its place among them told anew: one more, say.
+    const current = this.threadZones.find(zone => zone.thread === this.currentThread && !made.includes(zone));
+    const steps = current && current.domNode.querySelector(':scope > * > .head > .threadSteps');
+    if (steps) {
+      steps.replaceWith(this.handlers.threadSteps({ id: current.thread }));
+    }
     this.shown.setScrollTop(top);
-    // A reply opened takes the keys; one opened again unsent (show()) waits for a click.
-    const input = this.threadZones.map(zone => zone.domNode.querySelector('textarea')).find(Boolean);
+    // A reply opened takes the keys; one opened again unsent (show()) waits for a click; one kept, drawn
+    // before, keeps them where they are.
+    const input = made.map(zone => zone.domNode.querySelector('textarea')).find(Boolean);
     if (input && !this.reply?.isQuiet) {
       focusLaidOut(input, () => this.bringUp(input));
     }
+  }
+
+  // What a thread's box is drawn of, beside what every box is (mark()): the thread, its draft of a reply,
+  // whether a reply is written in it and whether it is the one stepped to, with ‹ and › (whose place, "2
+  // of 5", is told anew in the kept box), and the line it stands after.
+  zoneDrawing(thread, all, afterLineNumber) {
+    const replyDraft = thread.replied && all.find(other => other.id === thread.replied);
+    const isCurrent = thread.id === this.currentThread;
+    const hasSteps = isCurrent && Boolean(this.handlers.threadSteps?.(thread).childNodes.length);
+    return JSON.stringify([thread, replyDraft, this.reply?.thread === thread.id, isCurrent, hasSteps, afterLineNumber]);
   }
 
   // The keys of the files the page can open: set by the page.
@@ -1029,6 +1093,22 @@ export function githubButton(parent, url, forge, title = `Open these lines among
 // The editor lays a widget out a frame or two after it is added, and until then its input cannot
 // take the focus. The browser must not scroll the editor's own layers to the input: the editor
 // scrolls itself. Calls focused() a frame after the input has the focus.
+// Puts text in the model in one edit, of the stretch between what the two texts share at their start and at
+// their end: the lines around it keep what stands on them.
+function spliced(model, text) {
+  const was = model.getValue();
+  let start = 0;
+  while (start < was.length && start < text.length && was[start] === text[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (end < was.length - start && end < text.length - start && was[was.length - 1 - end] === text[text.length - 1 - end]) {
+    end += 1;
+  }
+  const range = monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(was.length - end));
+  model.applyEdits([{ range, text: text.slice(start, text.length - end) }]);
+}
+
 function focusLaidOut(input, focused, triesLeft = 30) {
   input.focus({ preventScroll: true });
   if (document.activeElement === input) {

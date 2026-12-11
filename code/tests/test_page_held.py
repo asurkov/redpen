@@ -1,6 +1,7 @@
 """The review page in a browser: the open file changed on disk is drawn anew at once unless a comment is being
 written over it, when the bar says the file changed; Monaco's Find box, a search typed in it, is not a comment;
-Show now draws the file, and a look with nothing new does not bring the bar back.
+Show now draws the file, and a look with nothing new does not bring the bar back; an accept made on the page
+under the comment is the user's own doing, drawn at once, in place, with no bar.
 
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
 WebSocket); skipped where either is missing. The server is redpen's own, on a free port, over the
@@ -104,19 +105,20 @@ await quiet();
 steps['held after Show now, quiet'] = await evaluate(held);
 steps['box kept'] = await evaluate(`${box}?.value`);
 
-// The file accepted whole under the comment: it leaves Pending, which holds it; Show now draws it as it is,
-// out of that view, and looks with nothing new leave the bar away.
+// The file accepted whole under the comment, the user's own doing: drawn at once, in place (the text it shows
+// is the one shown before), no bar; it leaves Pending, and stays shown as it is while the comment is written.
+await evaluate(`(window.acceptedModel = ${shown}.getModel(), true)`);
 await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Accept file').click(), true)`);
-await until(held, 'the bar after the accept');
-await evaluate(`(document.querySelector('#held button').click(), true)`);
-await until(`document.getElementById('held').hidden`, 'the bar gone at Show now');
+await until(`document.getElementById('toast').textContent.startsWith('Accepted')`, 'the accept done');
+steps['held at the accept'] = await evaluate(held);
 await quiet();
-steps['held after Show now of the accepted, quiet'] = await evaluate(held);
+steps['held after the accept, quiet'] = await evaluate(held);
+steps['drawn in place at the accept'] = await evaluate(`monaco.editor.getEditors().some(editor => editor.getModel() === acceptedModel)`);
 steps['box kept after the accept'] = await evaluate(`${box}?.value`);
 
 // A real change after it: held, and the bar says so.
 writeFileSync(file, 'one\nTWO\nthree\nfour\nfive\nsix\n');
-steps['held at a change after'] = await until(held, 'the bar at a change after Show now').catch(() => false);
+steps['held at a change after'] = await until(held, 'the bar at a change after the accept').catch(() => false);
 steps['drawn under the comment after'] = await evaluate(shows('six'));
 console.log(JSON.stringify({ steps }));
 ws.close();
@@ -182,9 +184,11 @@ class HeldDrawingInTheBrowser(unittest.TestCase):
         self.assertFalse(steps['held after Show now'])
         self.assertFalse(steps['held after Show now, quiet'])
         self.assertEqual(steps['box kept'], 'half a thought')
-        # Accepted whole, the file left Pending: Show now draws it there, and the bar stays away till the
-        # file changes again.
-        self.assertFalse(steps['held after Show now of the accepted, quiet'])
+        # Accepted whole by the user, the file left Pending: drawn there at once, in place, and the bar stays
+        # away till the file changes again.
+        self.assertFalse(steps['held at the accept'])
+        self.assertFalse(steps['held after the accept, quiet'])
+        self.assertTrue(steps['drawn in place at the accept'])
         self.assertEqual(steps['box kept after the accept'], 'half a thought')
         self.assertTrue(steps['held at a change after'])
         self.assertFalse(steps['drawn under the comment after'])
