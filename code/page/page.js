@@ -387,6 +387,8 @@ function drawHeld(held) {
       drawHeld(null);
       state.isRedrawHeld = false;
       await show(state.key, 'kept');
+      // Drawn so where it left the view (accepted whole, say), it stays while the comment is written.
+      state.keptKey = state.key;
     }), 'quiet').title = 'Draw the file as it is now; the comment you are writing stays, on its lines';
   }
 }
@@ -639,8 +641,11 @@ async function refresh() {
   const files = listed();
   const open = inView().find(file => file.key === state.key);
   // The open file, changed or gone, is drawn anew, or another opened, only while no comment is being written
-  // over it: else the page says so, and does it at the first look after (drawHeld()).
-  const isRedrawn = !open || open.signature !== state.signature || isAskChanged || state.isRedrawHeld;
+  // over it: else the page says so, and does it at the first look after (drawHeld()). One out of the view
+  // that Show now drew as it is (state.keptKey) is held no more till it changes again.
+  const kept = !open && state.keptKey === state.key ? state.files.find(file => file.key === state.key) : null;
+  const isRedrawn = (!open && !kept) || (open || kept).signature !== state.signature || isAskChanged || state.isRedrawHeld;
+  const isKeptWritten = Boolean(kept) && !isRedrawn && isWriting();
   state.isRedrawHeld = isRedrawn && Boolean(state.key) && isWriting();
   if (state.isRedrawHeld) {
     drawList();
@@ -650,7 +655,7 @@ async function refresh() {
   if (byId('held').dataset.held === 'file') {
     drawHeld(null);
   }
-  if (open) {
+  if (open || isKeptWritten) {
     drawList();
     if (isRedrawn) {
       await show(open.key, 'kept');
@@ -889,6 +894,7 @@ function tellRebase(rebased) {
 
 async function show(key, place) {
   const file = state.files.find(candidate => candidate.key === key);
+  state.keptKey = null;
   // The doc page lists every changed doc, and has no tab to say which of a file's texts its source
   // compares: what is pending of it, where it can be accepted, else all of it.
   if (state.isDocPage) {

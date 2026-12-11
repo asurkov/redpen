@@ -539,7 +539,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the open file changed or gone is held back, and a bar at the bottom says so ("This file changed. It is
   drawn anew once your comment is sent or closed."). **Show now** draws it
   at once, the comment box opened again on its lines with what was typed and the caret where it was, a
-  reply in its thread the same; else the first look after the box closes draws it.
+  reply in its thread the same; else the first look after the box closes draws it. A file that left the
+  view (accepted whole under the comment, say) is drawn there as it is, and held no more till it changes
+  again; once the box closes, the next file opens.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
   again), or goes on without an answer (the browser held its looks back, the read is long in
   coming), it dims under "Updating…" until the server answers, and reads at once, not at its next

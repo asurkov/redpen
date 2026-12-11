@@ -103,6 +103,21 @@ steps['held after Show now'] = await evaluate(held);
 await quiet();
 steps['held after Show now, quiet'] = await evaluate(held);
 steps['box kept'] = await evaluate(`${box}?.value`);
+
+// The file accepted whole under the comment: it leaves Pending, which holds it; Show now draws it as it is,
+// out of that view, and looks with nothing new leave the bar away.
+await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Accept file').click(), true)`);
+await until(held, 'the bar after the accept');
+await evaluate(`(document.querySelector('#held button').click(), true)`);
+await until(`document.getElementById('held').hidden`, 'the bar gone at Show now');
+await quiet();
+steps['held after Show now of the accepted, quiet'] = await evaluate(held);
+steps['box kept after the accept'] = await evaluate(`${box}?.value`);
+
+// A real change after it: held, and the bar says so.
+writeFileSync(file, 'one\nTWO\nthree\nfour\nfive\nsix\n');
+steps['held at a change after'] = await until(held, 'the bar at a change after Show now').catch(() => false);
+steps['drawn under the comment after'] = await evaluate(shows('six'));
 console.log(JSON.stringify({ steps }));
 ws.close();
 process.exit(0);
@@ -129,8 +144,8 @@ def answered(url, timeout=20):
 @unittest.skipUnless(os.path.exists(chrome) and node, 'needs Google Chrome and Node')
 class HeldDrawingInTheBrowser(unittest.TestCase):
     def setUp(self):
-        self.top = repo({'a.txt': 'one\ntwo\nthree\n'})
-        write(self.top, {'a.txt': 'one\nTWO\nthree\n'})
+        self.top = repo({'a.txt': 'one\ntwo\nthree\n', 'b.txt': 'b\n'})
+        write(self.top, {'a.txt': 'one\nTWO\nthree\n', 'b.txt': 'B\n'})
         self.session = review.git_review(str(self.top), 'HEAD', '')
         port = free_port()
         self.base = f'http://127.0.0.1:{port}'
@@ -167,6 +182,12 @@ class HeldDrawingInTheBrowser(unittest.TestCase):
         self.assertFalse(steps['held after Show now'])
         self.assertFalse(steps['held after Show now, quiet'])
         self.assertEqual(steps['box kept'], 'half a thought')
+        # Accepted whole, the file left Pending: Show now draws it there, and the bar stays away till the
+        # file changes again.
+        self.assertFalse(steps['held after Show now of the accepted, quiet'])
+        self.assertEqual(steps['box kept after the accept'], 'half a thought')
+        self.assertTrue(steps['held at a change after'])
+        self.assertFalse(steps['drawn under the comment after'])
 
 
 if __name__ == '__main__':
