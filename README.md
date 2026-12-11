@@ -369,11 +369,13 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the editor gave up comparing (after 5 seconds, it calls the whole file one change), is counted, not
   compared: accepted or rejected whole. **Show the diff anyway** compares it all the same, which may
   stall the page for seconds.
-- **All** is everything the session changed, pending or accepted, with no buttons: the file as it is,
-  its changes marked in the margin (green added, blue changed, a red notch where lines were removed)
-  and on the scrollbar, the current change's lines tinted. **Diff** in the file bar, or `d`, shows the
-  removed lines and colours again. The file bar's ↑ and ↓, at its right end in every view, step
-  through the changes as `p` and `n` do.
+- **All** is everything the session changed, pending or accepted, with no buttons, in colour as in
+  Pending: added lines green, removed ones red, whether accepted or not (the Pending and Accepted tabs
+  tell those apart). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
+  in the margin (green added, blue changed, a red notch where lines were removed) and on the scrollbar,
+  the current change's lines tinted; again, back to the colours. A doc's rendered view keeps its own
+  marks. The file bar's ↑ and ↓, at its right end in every view, step through the changes as `p` and
+  `n` do.
 - **History** lists every accept, reject and unaccept with Undo/Redo. An entry whose text changed
   since is greyed out. `Cmd+Z` (`Ctrl+Z`) undoes the newest entry not undone, again and again down
   the list; `Cmd+Shift+Z` redoes, in turn, what it undid, until the next accept or reject. In a

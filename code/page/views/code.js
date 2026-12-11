@@ -34,7 +34,7 @@ export function createCodeView(diffView, shell) {
     modes: ctx => (ctx.sides === shell.sides.all ? [{
       label: 'Diff',
       isOn: state.isAllDiffShown,
-      title: 'Show the removed lines and the changes in colour; off, the file as it is, its changes marked in the margin (d)',
+      title: 'The removed lines and the changes in colour, as in Pending; off, the file as it is, its changes marked in the margin (d)',
       toggle: shell.toggleAllDiff,
     }] : []),
     takeKey(key, event) {

@@ -97,8 +97,9 @@ const state = {
   opened: null,
   signature: null,
   isText: false,
-  // Whether All shows its diff; else the file as it is, its changes marked in the margin.
-  isAllDiffShown: false,
+  // Whether All shows its diff, as Pending and Accepted do: added lines green, removed ones red; else (d)
+  // the file as it is, its changes marked in the margin.
+  isAllDiffShown: true,
   // Whether the review is a git review, its changes anyone's.
   isGit: false,
   // What its kind offers: the full tree, a work tree to list.
