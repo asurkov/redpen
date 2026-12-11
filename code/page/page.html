@@ -43,8 +43,8 @@
   <button id="roundButton" class="quiet" title="Rounds: the session's changes no commit took yet, and those each commit took" aria-haspopup="menu" hidden></button>
   <span id="progress"></span>
   <!-- One control: ‹ and › through the threads, between them their count, or the place of the one in sight
-       ("3 of 12"), a way to their list; after it how many are answered and waiting (drawProgress()). On the
-       doc page, in the file's bar (layPage()). -->
+       ("3 of 12"), a way to their list; after it how many are answered and waiting (drawProgress()), and
+       Resolved · N, the threads resolved on the forge. On the doc page, in the file's bar (layPage()). -->
   <span id="threadSteps" hidden>
     <span id="threadStepper">
       <button id="previousThread" class="quiet">‹</button>
@@ -52,6 +52,9 @@
       <button id="nextThread" class="quiet">›</button>
     </span>
     <span id="threadTally"></span>
+    <!-- Shows or hides the threads resolved on the forge, which the page leaves out till asked
+         (drawResolvedButton()). -->
+    <button id="resolvedButton" class="quiet" aria-pressed="false" hidden></button>
   </span>
   <nav id="views">
     <button data-view="pending" title="Pending: the files with changes still to accept">Pending <span class="count"></span></button>
@@ -127,7 +130,7 @@
   <!-- A PR's review: its comments, each a row with its place, a way to its lines, and its kind (renderComments()).
        Opened by the count of threads. -->
   <aside id="comments" class="drawer" aria-labelledby="commentsTitle" hidden>
-    <div class="drawerHead"><b id="commentsTitle">Comments</b><span id="commentKinds"></span><span class="spring"></span><button id="copyAllButton" class="quiet" hidden>Copy all as Markdown</button><button id="resolvedButton" class="quiet" aria-pressed="false" hidden></button><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
+    <div class="drawerHead"><b id="commentsTitle">Comments</b><span id="commentKinds"></span><span class="spring"></span><button id="copyAllButton" class="quiet" hidden>Copy all as Markdown</button><button class="drawerClose quiet" title="Close (Esc)">✕</button></div>
     <ol id="commentList"></ol>
   </aside>
   <aside id="history" class="drawer" aria-labelledby="historyTitle" hidden>

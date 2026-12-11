@@ -330,8 +330,11 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 
 - The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.
 - Every thread on Gerrit shows at its lines, with **Open on Gerrit ↗** and whether it is
-  resolved. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** in the
-  Comments drawer shows them (one line each, which opens), or while a draft replies to it. A thread made on an older patch
+  resolved. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** after the
+  thread count in the header shows them (one line each, which opens), or while a draft made after it was
+  resolved replies to it. A draft of a reply whose thread was said in and resolved on Gerrit after the
+  draft was made (the user answered there in other words, say "Acknowledged" for a drafted "Done, …")
+  leaves the drafts as a posted one does, and what was asked under it goes with the thread, hidden with it. A thread made on an older patch
   set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
   the line it was at, marked **outdated**, with the lines as they were, and so in its line in the
   Comments drawer: an open one there is likely what an edit answered, still to resolve on Gerrit. A thread on the patch set as a
@@ -363,7 +366,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   user accepted or reworded it, wrote it, or resolved the thread with it. Nothing marks it posted by hand:
   a draft whose words Gerrit's thread has, but for spaces, in a comment made after the draft (a reply's in
   its thread, another's as the first comment of a thread on its file) is posted, and leaves the drafts and
-  their count once the page reads Gerrit again; one reworded while pasting is deleted with its ✕. There is no
+  their count once the page reads Gerrit again; one reworded while pasting leaves too where the thread is
+  resolved, else is deleted with its ✕. There is no
   **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
   CL's Reply would answer none. The Comments drawer's **Copy all as Markdown** copies them as one text,
   each its place linked, for a chat or a mail. A push is

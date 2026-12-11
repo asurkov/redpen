@@ -794,8 +794,14 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
-  `page.js`): from the code, the count, ‹ › and the Comments drawer, till the drawer's **Resolved · N**
-  shows them, for every review (kept in `localStorage`), or while a draft of yours replies to it. Shown,
+  `page.js`): from the code, the count, ‹ › and the Comments drawer, till **Resolved · N**, after the
+  thread count in the header (`#threadSteps`, in the file's bar on the doc page; there with no thread
+  shown too), shows them, for every review (kept in `localStorage`), or while a draft of yours replies to
+  it. A draft of a reply the forge's thread was said in after, and is resolved, is overtaken
+  (`Source.is_overtaken()`, by the forge's `settled()`: each resolved thread's last comment's time): it
+  leaves the drafts as a posted one does, so it keeps no resolved thread on the page; what was asked under
+  it, or under a posted one, is the thread's `asked` (`Source.gone_replies()`, `Review.listed_threads()`),
+  not a thread of its own "under a draft you removed". One drafted to a thread resolved before stays. Shown,
   it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
   in `threadBox()`): folded with it are what was said with Claude under it and its draft of a reply, the line
   keeping the draft's **Copy & open thread** (`replyDraft`); stepped to, it stays folded; a reply written in
@@ -836,7 +842,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   tells. `Source.drafted()` leaves out a draft whose words a comment on the forge has, but for spaces, said
   after the draft was made (`is_posted()`, by the forge's `said()`, each comment's time, from the record's
   copy of it: a reply's in the thread it answers, another's as the first comment of a thread on its file;
-  a `posted` a draft was marked with by hand, as the page once did, still counts): it is off the page,
+  a `posted` a draft was marked with by hand, as the page once did, still counts), and a reply its thread
+  was answered in and resolved since (`is_overtaken()`): it is off the page,
   `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state
   (`draftCard()`, `isReadyDraft()`): **Draft**, the agent's, with **Accept**; **Not posted yet** (a PR's
   **Not pushed yet**; `forges.js`'s `ready`), once it is the user's, accepted, reworded or their own, or

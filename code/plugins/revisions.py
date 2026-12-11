@@ -961,11 +961,29 @@ class Source:
     def drafted(self):
         """The drafts that are still drafts here, [(comment, whether your pending review has it as it
         reads)]: not those of a review you submitted, which are GitHub's own threads now; nor those posted on
-        the forge by hand (is_posted())."""
+        the forge by hand (is_posted()), nor replies the forge's thread answered since (is_overtaken())."""
         states = self.forge.review_states()
-        said = self.forge.said()
+        said, settled = self.forge.said(), self.forge.settled()
         return [(c, bool(c.get('pushed')) and c['pushed'].get('body') == c.get('text')) for c in self.drafts()['comments']
-                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING') and not self.is_posted(c, said)]
+                if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')
+                and not self.is_posted(c, said) and not self.is_overtaken(c, settled)]
+
+    def is_overtaken(self, comment, settled):
+        """Whether a draft of a reply was overtaken on the forge: its thread is resolved there and was said in
+        after the draft was made (settled, the forge's settled()), as when the user answered it there in
+        other words ("Acknowledged" for a drafted "Done, …") or its reviewer took it back. It leaves the
+        drafts as a posted one does, and its thread is hidden as any resolved there; a reply drafted to a
+        thread resolved before it was made stays, the user's to post."""
+        said, drafted = moment(settled.get(comment.get('replyTo'))), moment(comment.get('time'))
+        return bool(said and drafted and said > drafted)
+
+    def gone_replies(self):
+        """The drafts of a reply that left the drafts, posted or overtaken on the forge, {draft id: the thread
+        it answers}: what was asked under one goes with that thread (Review.listed_threads())."""
+        if not self.forge:
+            return {}
+        kept = {c.get('id') for c, _ in self.drafted()}
+        return {c['id']: c['replyTo'] for c in self.drafts()['comments'] if c.get('replyTo') and c.get('id') not in kept}
 
     def is_posted(self, comment, said):
         """Whether a draft was posted on the forge, which the user does by hand: the forge's comments have its
@@ -1320,7 +1338,7 @@ def said_form(text):
 
 def said_at(said, key, time):
     """Keeps in said, a forge's said(), when a comment (key, its thread and text) was said, the latest of
-    those that read the same."""
+    those that read the same; in a forge's settled(), by its thread alone, when it was last said in."""
     if time and (key not in said or moment(time) > moment(said[key])):
         said[key] = time
 
@@ -1417,6 +1435,20 @@ class GitHub:
                 said_at(out, (f"gh-{c.get('in_reply_to_id') or c.get('id')}", text), c.get('created_at'))
                 if not c.get('in_reply_to_id') and c.get('path'):
                     said_at(out, (f"file:{c['path']}", text), c.get('created_at'))
+        return out
+
+    def settled(self):
+        """The PR's threads resolved on GitHub, {thread id: when it was last said in}, as is_overtaken() takes
+        a draft of a reply that one was answered in since. Not the pending review's comments."""
+        cache = self.source.forge_cache()
+        data = cache.get('data') or {}
+        pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
+        resolved = {t.get('root') for t in cache.get('threads') or [] if t.get('resolved')}
+        out = {}
+        for c in data.get('review') or []:
+            root = c.get('in_reply_to_id') or c.get('id')
+            if root in resolved and c.get('pull_request_review_id') not in pending:
+                said_at(out, f'gh-{root}', c.get('created_at'))
         return out
 
     def review_states(self):
@@ -1620,6 +1652,16 @@ class Gerrit:
             said_at(out, (f"file:{(root.get('path') or '').lstrip('/')}", said_form(root.get('text'))), root.get('time'))
             for c in thread['comments']:
                 said_at(out, (f"gr-{root['id']}", said_form(c.get('text'))), c.get('time'))
+        return out
+
+    def settled(self):
+        """The CL's threads resolved on Gerrit, {thread id: when it was last said in}, as is_overtaken() takes
+        a draft of a reply that one was answered in since."""
+        out = {}
+        for thread in self.api.threads((self.source.forge_cache().get('data') or {}).get('comments') or []):
+            if not thread['unresolved']:
+                for c in thread['comments']:
+                    said_at(out, f"gr-{thread['comments'][0]['id']}", c.get('time'))
         return out
 
     def review_states(self):

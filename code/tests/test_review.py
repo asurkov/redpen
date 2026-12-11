@@ -1674,6 +1674,23 @@ class Revisions(unittest.TestCase):
                            line(15, 'b.md', 'RIGHT', 1, 'Settled.', '@@ -1 +1 @@\n-b1\n+B1')],
                 'issue': [], 'reviews': [{'id': 2, 'state': 'PENDING'}]}
 
+    def test_a_draft_whose_thread_was_answered_and_resolved_on_github_since_leaves_the_drafts(self):
+        cache = lambda data, resolved: write(self.rv.folder, {'github.json': json.dumps(
+            {'data': data, 'checked': time.time(), 'threads': [{'id': 'T11', 'root': 11, 'resolved': resolved}]})})
+        data = self.github_data()
+        cache(data, False)
+        [(draft, _)] = self.rv.source.add_drafts({'comments': [{'thread': 'gh-11', 'text': 'Lowered.'}]})
+        drafted = lambda: [c['id'] for c, _ in self.rv.source.drafted()]
+        # Resolved there with nothing said since the draft: it stays.
+        cache(data, True)
+        self.assertEqual((drafted(), self.rv.source.forge.settled()), ([draft['id']], {'gh-11': '2026-12-01T10:02:00Z'}))
+        # Said in after it, in other words, and resolved: overtaken; open again, it is a draft again.
+        later = {**data['review'][1], 'id': 16, 'body': 'Fixed, thanks.', 'created_at': '2999-01-01T10:00:00Z'}
+        cache({**data, 'review': data['review'] + [later]}, True)
+        self.assertEqual((drafted(), self.rv.listing()['toPush']), ([], 0))
+        cache({**data, 'review': data['review'] + [later]}, False)
+        self.assertEqual(drafted(), [draft['id']])
+
     def test_the_prs_comments_on_github_are_threads_of_their_own_each_answered_by_a_draft(self):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
                                                           'threads': [{'id': 'T15', 'root': 15, 'resolved': True, 'by': 'ana'}]})})
@@ -2515,6 +2532,41 @@ class GerritChange(unittest.TestCase):
         told(said('2999-01-01T10:00:00Z'))
         self.assertEqual((drafted(), self.rv.listing()['toPush'], source.drafts_text()['count']), ([ids[1]], 1, 1))
         self.assertEqual([each['id'] for each in self.rv.listing()['threads'] if each.get('goesTo')], [ids[1]])
+
+    def test_a_draft_whose_thread_was_answered_and_resolved_since_leaves_the_drafts_with_what_was_asked_under_it(self):
+        who = scratch.session()
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), None, self.head, None, who,
+                                                                          'https://gerrit.example.com/c/proj/src/+/77'))
+        source = rv.source
+        kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done, three kept.', 'resolved': True},
+                                               {'thread': 'gr-c1', 'text': 'Done.'}, {'thread': 'gr-c3', 'text': 'Dropped now.'}]})
+        ids = [comment['id'] for comment, _ in kept]
+        thread = next(each for each in rv.listing()['threads'] if each['id'] == 'gr-c4')
+        ask = rv.comment({'key': thread['key'], 'side': 'disk', 'start': 4, 'end': 4, 'quote': 'three', 'text': 'Why kept?', 'thread': ids[0]})
+        self.assertEqual(rv.listing()['toPush'], 3)
+        cache = source.forge_cache()
+        comments = cache['data']['comments']
+        told = lambda *said: review.write_atomic(rv.folder / 'gerrit.json', json.dumps({**cache, 'data': {**cache['data'], 'comments': comments + list(said)}}).encode())
+        answered = lambda time, unresolved=False: {**comments[3], 'id': 'c4r', 'replies': 'c4', 'text': 'Acknowledged', 'time': time, 'unresolved': unresolved}
+        # Answered there in other words, still open: the draft stays, the user's to post or delete.
+        told(answered('2999-01-01T10:00:00Z', unresolved=True))
+        self.assertEqual([c['id'] for c, _ in source.drafted()], ids)
+        # Answered and resolved there before the draft was made: the draft stays too, a reply to a resolved thread.
+        told(answered('2020-01-01T10:00:00Z'))
+        self.assertEqual([c['id'] for c, _ in source.drafted()], ids)
+        # Answered and resolved after it: overtaken, it leaves the drafts and their count, as a posted one
+        # does; what was asked under it is the thread's, which the page hides as resolved there. gr-c3, resolved
+        # before its draft was made, keeps it.
+        told(answered('2999-01-01T10:00:00Z'))
+        listing = rv.listing()
+        threads = {each['id']: each for each in listing['threads']}
+        self.assertEqual(([c['id'] for c, _ in source.drafted()], listing['toPush']), (ids[1:], 2))
+        self.assertNotIn(ids[0], threads)
+        self.assertEqual((threads['gr-c4']['isResolved'], 'replied' in threads['gr-c4'], [entry['id'] for entry in threads['gr-c4']['asked']]),
+                         (True, False, [ask['id']]))
+        self.assertEqual((threads['gr-c3']['isResolved'], threads['gr-c3']['replied']), (True, ids[2]))
+        self.assertEqual(source.gone_replies(), {ids[0]: 'gr-c4'})
 
     def test_a_work_tree_review_has_the_cl_s_threads_at_their_lines_in_the_edits_not_committed(self):
         git(self.top, 'checkout', '-q', 'cl')

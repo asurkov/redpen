@@ -1577,13 +1577,21 @@ class Review:
     def listed_threads(self):
         """The threads the page lists: its own, then those its kind adds (a PR's drafts for GitHub and its
         threads there), each of these with what was said here under it (asked: the user's replies, which ask
-        the agent about it, and the agent's answers, as a thread's entries are), apart from its own entries."""
+        the agent about it, and the agent's answers, as a thread's entries are), apart from its own entries.
+        What was asked under a draft of a reply that left the drafts, posted or overtaken on the forge
+        (gone_replies()), is of the thread it answered, hidden with it where that is resolved there."""
         own, added = self.threads(), self.source.threads()
         under = {thread['id']: thread for thread in added}
+        gone = getattr(self.source, 'gone_replies', dict)()
         for thread in own:
             if thread['id'] in under:
                 under[thread['id']]['asked'] = thread['entries']
-        return [thread for thread in own if thread['id'] not in under] + added
+        for thread in own:
+            answered = under.get(gone.get(thread['id']))
+            if answered is not None and thread['id'] not in under:
+                answered['asked'] = sorted(answered.get('asked', []) + thread['entries'], key=lambda entry: str(entry.get('time')))
+                thread['isMoved'] = True
+        return [thread for thread in own if thread['id'] not in under and not thread.pop('isMoved', None)] + added
 
     def resolve(self, thread_id):
         """Takes a thread off the page; the log keeps what was said in it."""

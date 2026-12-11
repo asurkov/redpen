@@ -1890,7 +1890,8 @@ function drawProgress() {
   byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
   const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
   const count = orderedThreads().length;
-  byId('threadSteps').hidden = !count;
+  // Shown with no thread too where some are resolved on the forge: Resolved · N, at its end, brings them back.
+  byId('threadSteps').hidden = !count && !state.allThreads.some(thread => thread.isResolved);
   // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
   const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
   // One control, ‹ and › round a way to the threads' list (toggleThreadsList()): it reads their count
@@ -3473,14 +3474,16 @@ function renderComments() {
 // Draws the Comments drawer anew once its comments changed (one made, deleted or pushed, GitHub's read
 // again), where it is open; and the Review drawer's To GitHub, what goes with the text, once that changed.
 // The threads the page shows, of all the review has (state.allThreads): one resolved on its forge, GitHub
-// or Gerrit, only while the Comments drawer's Resolved shows them (state.showResolved, kept), or while a
-// draft of yours answers it. The count, ‹ › and the drawer's list go by these alone.
+// or Gerrit, only while Resolved · N by the thread count shows them (state.showResolved, kept), or while a
+// draft of yours answers it, one made after it was resolved there (a draft the forge's thread was answered
+// in since left the drafts: Source.is_overtaken()). The count, ‹ › and the drawer's list go by these alone.
 function shownThreads() {
   const answered = new Set(state.allThreads.map(thread => thread.replyTo).filter(Boolean));
   return state.allThreads.filter(thread => !thread.isResolved || state.showResolved || answered.has(thread.id));
 }
 
-// The Comments drawer's Resolved: how many threads are resolved on the forge, which it shows or hides.
+// Resolved · N, after the thread count in the header (in the file's bar on the doc page): how many threads
+// are resolved on the forge, which it shows or hides.
 function drawResolvedButton() {
   const count = state.allThreads.filter(thread => thread.isResolved).length;
   const toggle = byId('resolvedButton');

@@ -1495,7 +1495,7 @@ button.commitFile.out:hover:not(:disabled) {
   --hue: var(--theirs);
 }
 
-/* The drawer's Resolved, shown: pressed. */
+/* Resolved · N, shown: pressed. */
 #resolvedButton[aria-pressed='true'] {
   color: var(--text);
   background: var(--hover);
