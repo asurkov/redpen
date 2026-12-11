@@ -27,8 +27,8 @@ last (a git review, a PR's or a CL's, the Google Docs'). Open that URL in the Br
 yourself, nor press `a`: those are the user's. `--session <id>` prints another session's page; the
 server's index, http://127.0.0.1:7878/, lists every review.
 
-`/redpen @title` (`@"a title with spaces"`, a part of the title, or a `local_…` id) is another session
-by the title the desktop app's sidebar shows. Find its ids:
+`/redpen @title` (`@"a title with spaces"`, a part of the title, an alias given with `/alias`, or a
+`local_…` id) is another session by the title the desktop app's sidebar shows. Find its ids:
 
 ```bash
 python3 ~/.claude/skills/redpen/code/find_session.py <the title>

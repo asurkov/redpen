@@ -22,10 +22,48 @@ class TitledSessions(unittest.TestCase):
             record.mkdir(parents=True)
             (record / 'edited').write_text('')
 
-    def find(self, *words):
+    def find(self, *words, host=''):
         ran = subprocess.run([sys.executable, str(script), *words], capture_output=True, text=True,
-                             env={**os.environ, 'HOME': str(self.home)})
+                             env={**os.environ, 'HOME': str(self.home), 'CLAUDE_CODE_HOST_SESSION_ID': host})
         return ran.returncode, (ran.stdout + ran.stderr).splitlines()
+
+    def test_an_alias_finds_its_session_alone_and_holds_across_a_clear(self):
+        self.session('a', 'CA import of the seed', 'id-a', last=1000)
+        self.session('b', 'ca-import', 'id-b', last=2000)
+        self.assertEqual(self.find('--alias', '@CA-Import', host='local_a')[0], 0)
+        self.session('a', 'CA import of the seed', 'id-a2', prior=['id-a'], last=3000)
+        code, lines = self.find('@ca-import')
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["'CA import of the seed' local_a last " + lines[0].split(' last ')[1],
+                                 '  id-a2', '  id-a'])
+        self.assertTrue(lines[0].endswith(' alias ca-import'))
+
+    def test_an_alias_of_another_session_is_taken_only_with_force(self):
+        self.session('a', 'One', 'id-a')
+        self.session('b', 'Two', 'id-b')
+        self.find('--alias', 'x', host='local_a')
+        code, lines = self.find('--alias', 'x', host='local_b')
+        self.assertEqual((code, lines), (1, ["'x' is 'One' local_a: --force to take it"]))
+        self.assertEqual(self.find('--alias', 'x', '--force', host='local_b')[0], 0)
+        self.assertIn(' local_b ', self.find('x')[1][0])
+
+    def test_the_list_marks_archived_and_gone_sessions_and_an_alias_is_removed(self):
+        self.session('a', 'One', 'id-a', archived=True)
+        self.session('b', 'Two', 'id-b')
+        for name, host in (('one', 'local_a'), ('two', 'local_b'), ('zed', 'local_z')):
+            self.find('--alias', name, host=host)
+        _, lines = self.find('--aliases')
+        self.assertTrue(lines[0].startswith("one  'One'  last ") and lines[0].endswith('  archived'))
+        self.assertTrue(lines[1].startswith("two  'Two'  last ") and not lines[1].endswith('archived'))
+        self.assertEqual(lines[2], 'zed  local_z  gone')
+        self.assertEqual(self.find('--unalias', 'zed'), (0, ["'zed' removed"]))
+        self.assertEqual(self.find('--unalias', 'zed'), (1, ["no alias 'zed'"]))
+
+    def test_an_alias_needs_a_desktop_session_and_a_plain_name(self):
+        self.assertEqual(self.find('--alias', 'x')[0], 1)
+        code, lines = self.find('--alias', 'two words', host='local_a')
+        self.assertEqual(code, 1)
+        self.assertIn('an alias is letters', lines[0])
 
     def test_a_whole_title_comes_before_a_part_and_an_open_session_before_an_archived_one(self):
         self.session('a', 'Design review notes', 'id-a', last=3000)
