@@ -369,7 +369,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A text with more than 20,000 lines changed (added and removed, a lockfile or a bundle say), or one
   the editor gave up comparing (after 5 seconds, it calls the whole file one change), is counted, not
   compared: accepted or rejected whole. **Show the diff anyway** compares it all the same, which may
-  stall the page for seconds.
+  stall the page for seconds. With Reviewed on, a file accepted and then edited a little, too changed since
+  before the review to compare but not since the accepted text, shows what changed since alone, as Pending
+  does, its review being there; **Since** in its file bar says so, and turned off compares the whole change
+  all the same.
 - **All** is everything the session changed, pending or accepted, in colour as in Pending: added lines
   green, removed ones red. Each change's bar says how far its review is and has what that comes to:
   **Accept** for one to review, "Accepted" with **Unaccept**, "To review again" with **Accept** and

@@ -129,6 +129,11 @@ export function createCodeView(diffView, shell) {
       isOn: true,
       title: 'What changed since the text you accepted, alone; off, the whole change, from the file before the review',
       toggle: () => shell.showSince(ctx.key, null),
+    }] : state.isSinceForSize ? [{
+      label: 'Since',
+      isOn: true,
+      title: `What changed since the text you accepted, alone: too many lines changed since before the review to compare at once. Off, the whole change all the same, which may stall the page for seconds`,
+      toggle: () => shell.forceDiff(ctx.key),
     }] : []),
     takeKey(key, event) {
       if (key === 'a' || key === ' ') {

@@ -139,6 +139,26 @@ process.exit(0);
 """
 
 
+# The steps for a big file: the page's way to CDP, as driver has it, then Reviewed turned on.
+big_driver = driver[:driver.index("// Each change's bar")] + r"""
+const fileBar = `[...document.querySelectorAll('#fileActions button')].map(button => [button.textContent, button.classList.contains('chosen')])`;
+await until(`document.querySelectorAll('#editor .changeBar').length === 1`, 'Pending drawn');
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.getElementById('reviewedButton').getAttribute('aria-pressed') === 'true'`, 'Reviewed on');
+await sleep(500);
+steps['bars'] = await evaluate(`[...document.querySelectorAll('#editor .changeBar')].map(bar => bar.textContent)`);
+steps['note'] = await evaluate(`document.getElementById('note').hidden ? '' : document.getElementById('note').textContent`);
+steps['file bar'] = await evaluate(fileBar);
+// Since off: the whole change all the same.
+await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since').click(), true)`);
+await until(`![...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since')`, 'the whole change');
+steps['file bar, the whole change'] = await evaluate(fileBar);
+console.log(JSON.stringify({ steps }));
+ws.close();
+process.exit(0);
+"""
+
+
 def free_port():
     with socket.socket() as taken:
         taken.bind(('127.0.0.1', 0))
@@ -157,19 +177,11 @@ def answered(url, timeout=20):
 
 
 @unittest.skipUnless(os.path.exists(chrome) and node, 'needs Google Chrome and Node')
-class AllInTheBrowser(unittest.TestCase):
+class InTheBrowser(unittest.TestCase):
+    """The server and headless Chrome over the review made() makes."""
+
     def setUp(self):
-        self.top = repo({'a.txt': 'l1\nl2\nl3\nl4\nl5\nl6\nl7\n'})
-        write(self.top, {'a.txt': 'L1\nl2\nl3\nL4\nl5\nl6\nL7\n'})
-        self.session = review.git_review(str(self.top), 'HEAD', '')
-        # The first two changes accepted, then the second edited again.
-        rv = review.Review(self.session)
-        key = next(file['key'] for file in rv.listing()['files'] if file['path'].endswith('/a.txt'))
-        for line in (0, 3):
-            rv.apply(key, 'accept', {'leftStart': line, 'leftEnd': line + 1, 'rightStart': line, 'rightEnd': line + 1}, scratch.expected(rv, key, 'accept'))
-        # A comment on the accepted text (made in the Accepted tab there was), on its line 4.
-        rv.comment({'key': key, 'side': 'base', 'start': 4, 'end': 4, 'quote': 'L4', 'text': 'on the accepted text'})
-        write(self.top, {'a.txt': 'L1\nl2\nl3\nL4 again\nl5\nl6\nL7\n'})
+        self.made()
         port = free_port()
         self.base = f'http://127.0.0.1:{port}'
         server = subprocess.Popen([sys.executable, str(scratch.code.parent / 'base/server.py'), '--serve', '--port', str(port)],
@@ -187,6 +199,22 @@ class AllInTheBrowser(unittest.TestCase):
         answered(f'http://127.0.0.1:{devtools}/json/version')
         pages = [page for page in json.loads(answered(f'http://127.0.0.1:{devtools}/json/list')) if page['type'] == 'page']
         self.ws = pages[0]['webSocketDebuggerUrl']
+
+
+class AllInTheBrowser(InTheBrowser):
+    def made(self):
+        """The review: a.txt with its first two changes accepted, then the second edited again."""
+        self.top = repo({'a.txt': 'l1\nl2\nl3\nl4\nl5\nl6\nl7\n'})
+        write(self.top, {'a.txt': 'L1\nl2\nl3\nL4\nl5\nl6\nL7\n'})
+        self.session = review.git_review(str(self.top), 'HEAD', '')
+        # The first two changes accepted, then the second edited again.
+        rv = review.Review(self.session)
+        key = next(file['key'] for file in rv.listing()['files'] if file['path'].endswith('/a.txt'))
+        for line in (0, 3):
+            rv.apply(key, 'accept', {'leftStart': line, 'leftEnd': line + 1, 'rightStart': line, 'rightEnd': line + 1}, scratch.expected(rv, key, 'accept'))
+        # A comment on the accepted text (made in the Accepted tab there was), on its line 4.
+        rv.comment({'key': key, 'side': 'base', 'start': 4, 'end': 4, 'quote': 'L4', 'text': 'on the accepted text'})
+        write(self.top, {'a.txt': 'L1\nl2\nl3\nL4 again\nl5\nl6\nL7\n'})
 
     def test_each_change_in_all_says_its_review_and_offers_what_it_comes_to(self):
         script = pathlib.Path(self.profile) / 'drive.mjs'
@@ -216,6 +244,34 @@ class AllInTheBrowser(unittest.TestCase):
         self.assertEqual(steps['after the selection unaccepted'], ['', '', ''])
         self.assertEqual([word for word in steps['offered at 1'] if word in ('Accept', 'Unaccept')], ['Accept'])
         self.assertEqual(steps['after line 1 accepted'], ['Accepted', '', ''])
+
+class BigFileInTheBrowser(InTheBrowser):
+    def made(self):
+        """A file of 12,000 lines, every one changed and accepted, then one edited again: 24,000 lines changed
+        since before the review, more than the editor compares, and 2 since the accepted text."""
+        self.top = repo({'big.txt': ''.join(f'l{at}\n' for at in range(12000))})
+        write(self.top, {'big.txt': ''.join(f'L{at}\n' for at in range(12000))})
+        self.session = review.git_review(str(self.top), 'HEAD', '')
+        rv = review.Review(self.session)
+        key = rv.listing()['files'][0]['key']
+        rv.apply(key, 'accept', None, scratch.expected(rv, key, 'accept'))
+        write(self.top, {'big.txt': ''.join(f'L{at}\n' if at != 5 else 'edited\n' for at in range(12000))})
+
+    def test_a_file_too_changed_to_compare_whole_shows_what_changed_since_the_accepted_text(self):
+        """Reviewed on, a file too changed since before the review to compare shows what changed since the
+        accepted text, its Since on; Since off compares it whole all the same."""
+        script = pathlib.Path(self.profile) / 'drive.mjs'
+        script.write_text(big_driver)
+        ran = subprocess.run([node, str(script), self.ws, f'{self.base}/code/s/{self.session}/'],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
+        steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
+        self.assertEqual(len(steps['bars']), 1)
+        self.assertTrue(steps['bars'][0].startswith('Accept'), steps['bars'])
+        self.assertEqual(steps['note'], '')
+        self.assertIn(['Since', True], steps['file bar'])
+        self.assertIn(['Unaccept file', False], steps['file bar, the whole change'])
+
 
 if __name__ == '__main__':
     unittest.main()

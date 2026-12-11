@@ -158,6 +158,8 @@ const state = {
   // Show since: the file, by its key, shown in Pending though Reviewed is on, what changed in it since the
   // text accepted alone.
   sinceKey: null,
+  // Whether the open file shows in Pending though Reviewed is on, its whole change too big to compare.
+  isSinceForSize: false,
   // The folders gone with the files deleted from them, by their paths with the closing slash.
   goneFolders: new Set(),
   top: null,
@@ -922,7 +924,18 @@ async function show(key, place) {
   // stays there, drawn in place, the text it shows the same.
   const isPendingShown = state.isDocPage || state.view === 'pending' || key === state.sinceKey;
   const isKeptInPending = !state.isDocPage && key === state.key && state.sourceView === 'pending' && isPendingShown;
-  const viewName = isPendingShown && (file?.pending || isKeptInPending) ? 'pending' : 'all';
+  let viewName = isPendingShown && (file?.pending || isKeptInPending) ? 'pending' : 'all';
+  // Past so many changed lines the editor stalls the page comparing the texts, or gives up and calls
+  // all of them one change: such a file is counted, not compared, and its texts are not even sent,
+  // unless its diff was asked for. One with too many changed since before the review and few since the
+  // accepted text (a big file accepted, then edited a little) shows what changed since alone, as Pending
+  // does: its review is there, and the Since its file bar has for it says so.
+  const changedIn = name => (file?.[name] && !file[name].isBinary ? file[name].added + file[name].removed : 0);
+  const isTooChangedIn = name => changedIn(name) > comparedLines || state.givenUpFiles.has(`${key} ${name} ${file?.signature}`);
+  state.isSinceForSize = viewName === 'all' && Boolean(file?.pending) && !state.forcedDiffs.has(key) && isTooChangedIn('all') && !isTooChangedIn('pending');
+  if (state.isSinceForSize) {
+    viewName = 'pending';
+  }
   state.sourceView = viewName;
   const view = views[viewName];
   // A file stepped to opens the folders it is in.
@@ -931,11 +944,7 @@ async function show(key, place) {
   }
   state.plain = null;
   state.key = file ? key : null;
-  // Past so many changed lines the editor stalls the page comparing the texts, or gives up and calls
-  // all of them one change: such a file is counted, not compared, and its texts are not even sent,
-  // unless its diff was asked for.
-  const count = file?.[viewName];
-  const changedLines = count && !count.isBinary ? count.added + count.removed : 0;
+  const changedLines = changedIn(viewName);
   const hasGivenUp = state.givenUpFiles.has(`${key} ${viewName} ${file?.signature}`);
   const isTooChanged = Boolean(file) && !state.forcedDiffs.has(key) && (changedLines > comparedLines || hasGivenUp);
   state.opened = file ? await asked(`/file/${key}${isTooChanged ? '?texts=none' : ''}`) : null;
