@@ -70,10 +70,11 @@ name says its place among the docs and lists them, and **⋯** has the source (`
 actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
 in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at
 the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
-alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
-The source's **All** tab, the file before the review against it now, gives each change its state too:
-"Accepted" with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and
-**Show since** (which opens it in Pending, what changed since alone) for one edited after an accept.
+alone, a doc shown rendered has the same ends and states, **Reviewed** picking which changes show open.
+**Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
+everything, the file before the review against it now, each change with its state: "Accepted" with
+**Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and **Show since** (what
+changed since alone, **Since** going back) for one edited after an accept.
 
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:
@@ -96,10 +97,9 @@ send it.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your
-edits" is on lines the file may no longer have. Where the page shows a file's text as accepted (the
-source, in Accepted) and the file has changes still pending, a line over it says they are not shown, with
-**Show pending**: an edit you made after the user accepted part of the file is a click away there; a
-rendered doc shows it where it is, to review again. A reply names the thread it is in. A thread on a line
+edits" is on lines the file may no longer have. No view shows a file's text as accepted alone: an edit
+you made after the user accepted part of the file shows where it is, to review again, and a thread made on
+the accepted text stands on the file as it is now, at the lines it quotes. A reply names the thread it is in. A thread on a line
 within a change stands under the change's last line and its bar: a commented line you rewrite as several
 keeps them together, with **Accept** right under them. A comment on an
 item of the overview names the item and quotes it, its text and its blocks; one on a folder names

@@ -15,7 +15,10 @@ const session = location.pathname.split('/').at(-2);
 const api = `../../api/${session}`;
 
 // Each view shows the changes between two of a file's three texts, and what can be done to them:
-// [action, label, key] for a change, the key where the page's key does it to the current change.
+// [action, label, key] for a change, the key where the page's key does it to the current change. Reviewed
+// picks the one a file shows in (state.view): off, Pending, what is still to review; on, All, everything,
+// each change with what its review comes to (reviewSteps() in views/code.js). A file with nothing pending
+// shows in All either way.
 const views = {
   pending: {
     left: 'base',
@@ -26,13 +29,6 @@ const views = {
     fileActions: [['accept', 'Accept file', 'main']],
     none: 'Nothing is pending: every change is accepted.',
   },
-  accepted: {
-    left: 'orig',
-    right: 'base',
-    changeActions: [['unaccept', 'Unaccept', 'a']],
-    fileActions: [['unaccept', 'Unaccept file']],
-    none: 'Nothing is accepted yet.',
-  },
   all: {
     left: 'orig',
     right: 'disk',
@@ -41,6 +37,8 @@ const views = {
     none: 'The session changed no file.',
   },
 };
+// What is done to all that is accepted of a file, in All beside what is pending of it.
+const acceptedFileActions = [['unaccept', 'Unaccept file']];
 // What History says of each action: Rejected for one of before, when the page had Reject.
 const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
 // How many closed rounds the Rounds menu lists before "N older rounds…".
@@ -157,8 +155,9 @@ const state = {
   // behind "N more", unless widened or narrowed by hand; with the unchanged files shown, a folder
   // holding a changed file starts widened.
   areUnchangedShown: false,
-  // Whether Pending lists the reviewed files too, faded, where they were.
-  areReviewedShown: true,
+  // Show since: the file, by its key, shown in Pending though Reviewed is on, what changed in it since the
+  // text accepted alone.
+  sinceKey: null,
   // The folders gone with the files deleted from them, by their paths with the closing slash.
   goneFolders: new Set(),
   top: null,
@@ -197,8 +196,8 @@ const state = {
 };
 // Where the browser keeps whether the list shows the unchanged files, for every review's page.
 const keptUnchangedShown = 'redpenUnchangedShown';
-// And whether Pending lists the reviewed files.
-const keptReviewedHidden = 'redpenReviewedHidden';
+// And whether Reviewed is on: the reviewed files listed and the accepted changes shown, in All.
+const keptReviewedShown = 'redpenReviewedShown';
 // And whether the list is flat, in a review and in one scoped to docs.
 const keptFlat = { review: 'redpenListFlat', docs: 'redpenListFlatDocs' };
 // The views a file shows in (views/), each the page's plug-in: the code view, the rendered one over it, the
@@ -236,9 +235,8 @@ const inView = () => state.files.filter(file => file[state.view]);
 const listed = () => inView().filter(file => !file.isGenerated);
 // A file reviewed in full: changed, and nothing of it pending.
 const isReviewed = file => !file.pending && Boolean(file.all);
-// What the list shows: the view's files, and in Pending, with Reviewed on, the reviewed ones too,
-// faded; the keys step through the view's alone.
-const shownInList = () => state.files.filter(file => file[state.view] || state.view === 'pending' && state.areReviewedShown && isReviewed(file));
+// What the list shows: the view's files, with Reviewed on the reviewed ones too, faded.
+const shownInList = inView;
 const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
 // A file moved within its folder: renamed, said as its old name, then its new one.
 const isRenamedInFolder = file => Boolean(file.movedFrom) && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
@@ -403,7 +401,7 @@ function loadAgain() {
   try {
     // Where the view shown is: a file shown rendered opens rendered again, at its first change (none).
     const line = (state.shown?.topLine ? state.shown : codeView).topLine();
-    sessionStorage.setItem(resumed, JSON.stringify({ at: location.pathname, view: state.view, key: state.key, line }));
+    sessionStorage.setItem(resumed, JSON.stringify({ at: location.pathname, key: state.key, line }));
   } catch {
     // Without the storage the page opens as it does the first time.
   }
@@ -420,11 +418,9 @@ async function resume() {
   } catch {
     return false;
   }
-  if (left?.at !== location.pathname || !views[left.view] || !state.files.some(file => file.key === left.key)) {
+  if (left?.at !== location.pathname || !state.files.some(file => file.key === left.key)) {
     return false;
   }
-  state.view = left.view;
-  drawViews();
   await show(left.key, left.line || undefined);
   return true;
 }
@@ -534,7 +530,7 @@ async function refresh() {
   // kept for such a page, or for the others, and the open file shown so.
   if (isDocReview(listing) !== state.isDocPage) {
     state.isDocPage = !state.isDocPage;
-    state.view = state.isDocPage ? 'all' : 'pending';
+    state.view = state.isDocPage ? 'all' : keptView();
     state.chosen = keptChoices(fileViews, state.isDocPage);
     state.isFlat = keptFlatChoice();
     layPage();
@@ -766,24 +762,15 @@ function showPlain(path) {
   return queued(() => openPlain(path));
 }
 
-// Shows what changed in a file since the text accepted of it, Pending's diff, at a line of the file.
+// Shows what changed in a file since the text accepted of it, Pending's diff, at a line of the file (null:
+// back to All, where the view is); another file, or Reviewed, leaves it.
 function showSince(key, line) {
   return queued(async () => {
-    state.view = 'pending';
-    drawViews();
-    await show(key, line);
+    state.sinceKey = line === null ? null : key;
+    await show(key, line === null ? 'kept' : line);
   });
 }
 
-// Opens a file reviewed in full where what was done to it shows: in Accepted, where it can be
-// unaccepted, or with nothing accepted, in All.
-function openReviewed(file) {
-  state.view = file.accepted ? 'accepted' : 'all';
-  drawViews();
-  return show(file.key);
-}
-
-// Lists the reviewed files in Pending, faded, or leaves them out, and keeps the choice.
 // Lists the changed files flat, or in their tree, and keeps the choice for this kind of review.
 function showFlat(isOn) {
   return queued(async () => {
@@ -814,17 +801,24 @@ function drawFlatButton() {
   byId('unchangedButton').hidden = !state.top || state.isFlat || !state.hasTree;
 }
 
+// Reviewed: on, All, the reviewed files listed, faded, and the accepted changes shown with what was done to
+// them; off, Pending, what is still to review alone. The choice is kept for every review's page.
 function showReviewed(isOn) {
-  return queued(async () => {
-    state.areReviewedShown = isOn;
-    byId('reviewedButton').classList.toggle('chosen', isOn);
-    try {
-      localStorage.setItem(keptReviewedHidden, isOn ? '' : 'yes');
-    } catch {
-      // A browser that keeps nothing: the choice lasts until the page is loaded again.
-    }
-    drawList();
-  });
+  try {
+    localStorage.setItem(keptReviewedShown, isOn ? 'yes' : '');
+  } catch {
+    // A browser that keeps nothing: the choice lasts until the page is loaded again.
+  }
+  return showView(isOn ? 'all' : 'pending');
+}
+
+// The view Reviewed was left in, Pending till it is turned on.
+function keptView() {
+  try {
+    return localStorage.getItem(keptReviewedShown) === 'yes' ? 'all' : 'pending';
+  } catch {
+    return 'pending';
+  }
 }
 
 // Opens a file the review has no change in, at a line of it (place, its number) or at the line a place
@@ -834,8 +828,6 @@ function showReviewed(isOn) {
 async function openPlain(path, place) {
   const recorded = state.files.find(file => file.path === path);
   if (recorded) {
-    state.view = diskView(recorded);
-    drawViews();
     return show(recorded.key);
   }
   let opened;
@@ -851,7 +843,6 @@ async function openPlain(path, place) {
   state.key = null;
   state.opened = null;
   state.signature = null;
-  drawOmittedChanges();
   state.plain = path;
   state.plainSha = opened.sha;
   state.isText = opened.text !== null;
@@ -923,7 +914,15 @@ async function show(key, place) {
   if (state.isDocPage) {
     state.view = 'all';
   }
-  const viewName = state.isDocPage && file?.pending ? 'pending' : state.view;
+  if (key !== state.sinceKey) {
+    state.sinceKey = null;
+  }
+  // Pending where it is the view, or the file is shown since what was accepted of it; else All, a file with
+  // nothing pending too: its accepted changes, each to unaccept. The file shown in Pending and accepted whole
+  // stays there, drawn in place, the text it shows the same.
+  const isPendingShown = state.isDocPage || state.view === 'pending' || key === state.sinceKey;
+  const isKeptInPending = !state.isDocPage && key === state.key && state.sourceView === 'pending' && isPendingShown;
+  const viewName = isPendingShown && (file?.pending || isKeptInPending) ? 'pending' : 'all';
   state.sourceView = viewName;
   const view = views[viewName];
   // A file stepped to opens the folders it is in.
@@ -948,7 +947,6 @@ async function show(key, place) {
     hideViewsBut(null);
     state.offered = [];
     byId('note').textContent = view.none;
-    drawOmittedChanges();
     return;
   }
   const root = workRoot();
@@ -1017,7 +1015,7 @@ async function show(key, place) {
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
   }
   // All has no actions of its own: the file's are those of what is pending of it and what is accepted.
-  const fileActions = viewName === 'all' ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])]
+  const fileActions = viewName === 'all' ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])]
     : fileActionsOf(view);
   for (const [action, label, kind] of state.isDocPage ? [] : fileActions) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
@@ -1030,7 +1028,6 @@ async function show(key, place) {
   fileViews.find(other => other.name === shown?.over)?.show(ctx, place);
   await shown?.show(ctx, place);
   // After the view, which may show another of its texts (the rendered view's diff, at a place named).
-  drawOmittedChanges();
 }
 
 // Whether the review is of docs alone, which the page lays out as a doc to read (the doc page): scoped to
@@ -1054,7 +1051,7 @@ function layPage() {
     // Before the bar's end, Review and ⋯, which stay together and in sight where the others wrap (page.css).
     byId('reviewButtons').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
-    byId('views').before(byId('threadSteps'));
+    byId('acceptAllButton').before(byId('threadSteps'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
   layReviewButton();
@@ -1138,7 +1135,7 @@ function docMenu() {
     items.push({ label: 'Copy…', title: byId('copyButton').title, act: () => setTimeout(() => openCopy(byId('moreButton'))) });
   }
   const words = { accept: 'Accept all of this doc', unaccept: 'Unaccept all of this doc' };
-  const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])] : [];
+  const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])] : [];
   const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
   items.push(...(actions.length || pending > 1 ? [null] : []),
     ...Object.keys(words).filter(action => actions.some(([offered]) => offered === action)).map(action => ({ label: words[action], act: () => act(action, null) })),
@@ -1163,31 +1160,6 @@ function docMenu() {
     items.push(null, { label: 'Show all the files', note: byId('scopeButton').textContent.replace(' · show all', ''), title: byId('scopeButton').title, act: () => byId('scopeButton').click() });
   }
   return items;
-}
-
-// Under the file bar, where the file shows its text as accepted and has changes still pending: in
-// Accepted, whose newer text it is in the source (a rendered doc's ends are the file before the review and
-// as it is now, whatever the tab). Says they are not shown, with the way to them, Pending. Without it the
-// file reads as if it were so on disk, and an edit made after an accept, one a comment asked for, seems
-// not made.
-function drawOmittedChanges() {
-  const omitted = byId('omittedChanges');
-  const file = state.files.find(candidate => candidate.key === state.key);
-  const isAcceptedShown = (state.shown?.shownSide?.() ?? views[state.view].right) === 'base';
-  const pending = isAcceptedShown ? file?.pending : null;
-  // Drawn anew only as it changes: a button drawn anew under a click loses it.
-  const drawing = JSON.stringify([state.key, pending]);
-  if (drawing === omitted.dataset.drawn) {
-    return;
-  }
-  omitted.dataset.drawn = drawing;
-  omitted.hidden = !pending;
-  if (!pending) {
-    return omitted.replaceChildren();
-  }
-  const lines = pending.isBinary || !(pending.added + pending.removed) ? '' : ` (+${pending.added} −${pending.removed})`;
-  omitted.replaceChildren(span('what', `Changes pending${lines} are not shown: Accepted shows the file as accepted, not as it is now`));
-  button(omitted, 'Show pending', () => showView('pending'), 'main').title = 'Show this file in Pending, which compares the text as accepted with the file as it is now';
 }
 
 // Hides the views but the one shown, and the one it is drawn over, which keep what they drew till they
@@ -1283,8 +1255,6 @@ function openOutlined(outlined) {
     return open({ key: outlined.key, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   }
   return queued(async () => {
-    state.view = diskView(file);
-    drawViews();
     unfold(file.path);
     await show(file.key, { outlined, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   });
@@ -1543,12 +1513,6 @@ async function stepNow(direction) {
   await show(neighbour.key, direction === 'next' ? 'first' : 'last');
 }
 
-// The view that shows a line of the file's text on disk: the one open if it does, else Pending, or
-// All for a file with nothing pending.
-function diskView(file) {
-  return views[state.view].right === 'disk' && file[state.view] ? state.view : file.pending ? 'pending' : 'all';
-}
-
 // Opens the change Claude made in answer to a comment: its file at its line.
 function open({ key, line }) {
   return queued(async () => {
@@ -1556,8 +1520,6 @@ function open({ key, line }) {
     if (!file) {
       return toast('The page no longer lists that file.');
     }
-    state.view = diskView(file);
-    drawViews();
     unfold(file.path);
     await show(key, line || undefined);
   });
@@ -1647,8 +1609,8 @@ async function showThread(thread) {
     const row = () => [...byId('list').querySelectorAll('details.folder')].find(fold => fold.dataset.path === thread.folder);
     drawList();
     if (!row() && state.view !== 'all') {
-      state.view = 'all';
-      drawViews();
+      // Its files all reviewed: Reviewed turned on for it, the choice kept as it was.
+      setView('all');
       drawList();
     }
     return row() ? row().scrollIntoView({ block: 'nearest' }) : toast('The list no longer shows the folder of that thread.');
@@ -1659,15 +1621,8 @@ async function showThread(thread) {
       : toast('The page no longer lists the file of that thread.');
   }
   const shownView = state.view;
-  const isShown = side => side === views[state.view].right && file[state.view];
-  // The doc page has one view of a file, which shows it as it is now.
-  if (!state.isDocPage && !isShown(thread.side) && !isShown(thread.anchorSide)) {
-    // A thread on removed lines stands in the text they were removed from.
-    const side = thread.side === 'orig' ? thread.anchorSide : thread.side;
-    state.view = side === 'base' ? 'accepted' : diskView(file);
-    drawViews();
-  }
-  const right = views[state.view].right;
+  // Every view shows the file as it is now: a thread on the accepted text is placed there (onShownText()).
+  const right = 'disk';
   // Its file comes into sight even when it is the one open, in a folder folded since.
   unfold(file.path);
   const line = thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined;
@@ -1932,26 +1887,32 @@ function counts(count) {
   return [span('plus', `+${count.added}`), ' ', span('minus', `−${count.removed}`)];
 }
 
-// Shows a view (pending, accepted, all): the same file in it, if it has changes there, else its first.
+// Shows a view (pending, all): the same file in it, if it has changes there, else its first; Show since
+// left.
 function showView(name) {
   return queued(async () => {
-    state.view = name;
-    drawViews();
+    setView(name);
     await show(inView().some(file => file.key === state.key) ? state.key : listed()[0]?.key || null);
   });
 }
 
+function setView(name) {
+  state.view = name;
+  state.sinceKey = null;
+  drawViews();
+}
+
 function drawViews() {
-  for (const tab of document.querySelectorAll('#views button')) {
-    tab.classList.toggle('chosen', tab.dataset.view === state.view);
-    tab.querySelector('.count').textContent = state.files.filter(file => file[tab.dataset.view] && !file.isGenerated).length || '';
-  }
   // A closed round has one view, its files' whole change, and nothing to review.
-  byId('views').hidden = state.isReadOnly;
-  byId('reviewedButton').hidden = state.view !== 'pending' || state.isReadOnly;
+  const reviewed = byId('reviewedButton');
+  reviewed.hidden = state.isReadOnly;
+  reviewed.classList.toggle('chosen', state.view === 'all');
+  reviewed.setAttribute('aria-pressed', String(state.view === 'all'));
+  const done = state.files.filter(file => isReviewed(file) && !file.isGenerated).length;
+  reviewed.querySelector('.label').textContent = done ? `Reviewed · ${done}` : 'Reviewed';
   // A rubber stamp: everything pending, accepted at once.
   const pending = state.files.filter(file => file.pending).length;
-  byId('acceptAllButton').hidden = state.view !== 'pending' || !pending || state.isReadOnly;
+  byId('acceptAllButton').hidden = !pending || state.isReadOnly;
   byId('acceptAllButton').textContent = `Accept all · ${pending}`;
 }
 
@@ -2015,7 +1976,7 @@ const drawn = { list: '', waiting: '', chosen: null };
 
 function drawList() {
   const drawing = JSON.stringify([state.view, state.key, state.plain, state.isFlat,
-    state.areUnchangedShown, state.areReviewedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
+    state.areUnchangedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
     shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
       ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path,
@@ -2044,10 +2005,10 @@ function drawList() {
     }
     const made = document.createElement('button');
     // Reviewed, in Pending: faded, with the lines it changed, and opened where what was done shows.
-    const isFaded = state.view === 'pending' && !file.pending;
+    const isFaded = state.view === 'all' && !file.pending;
     made.className = `file${isFaded ? ' reviewed' : ''}${file.key === state.key ? ' chosen' : ''}`;
     made.style.setProperty('--depth', depth);
-    made.title = isFaded ? `${file.path}\nReviewed: nothing pending. Opens in ${file.accepted ? 'Accepted' : 'All'}.` : file.path;
+    made.title = isFaded ? `${file.path}\nReviewed: nothing pending.` : file.path;
     // ✓ with nothing of the file pending, ◐ with a part of it accepted.
     const mark = made.appendChild(span(`mark${file.pending ? '' : ' done'}`, !file.pending ? '✓' : file.accepted ? '◐' : ''));
     mark.title = !file.pending ? 'Nothing pending' : file.accepted ? 'Accepted in part' : '';
@@ -2081,7 +2042,7 @@ function drawList() {
       made.appendChild(span('state again', 'rebased')).title = 'The branch was rebased, and what was accepted in this file did not fit the new base: nothing of it is accepted now, look at it again';
     }
     made.append(...counts(isFaded ? file.all : file[state.view]));
-    made.addEventListener('click', () => queued(() => isFaded ? openReviewed(file) : show(file.key)));
+    made.addEventListener('click', () => queued(() => show(file.key)));
     return made;
   };
   // A folder's row folds what is in it. It says how far the changed files in it are, ✓ and ◐ as a
@@ -2152,14 +2113,15 @@ function drawList() {
     }
     if (isChanged) {
       const isDone = under.every(file => !file.pending);
-      // In Pending, a folder with nothing pending is faded as its files are.
-      fold.classList.toggle('reviewed', isDone && state.view === 'pending');
+      // With the reviewed files listed, a folder with nothing pending is faded as its files are.
+      fold.classList.toggle('reviewed', isDone && state.view === 'all');
       const isBegun = under.some(file => file.accepted || !file.pending);
       head.appendChild(span(`mark${isDone ? ' done' : ''}`, isDone ? '✓' : isBegun ? '◐' : '')).title =
         isDone ? 'Nothing pending in it' : isBegun ? 'Accepted in part' : '';
       head.append(span('spring', ''));
-      // The view's whole-file actions on every file in it with something in the view: shown on hover.
-      const acted = under.filter(file => file[state.view]);
+      // The whole-file actions on every file in it with something to take them: Accept on those with something
+      // pending, and with the reviewed files listed, Unaccept on those with something accepted. Shown on hover.
+      const actedBy = { accept: under.filter(file => file.pending), unaccept: state.view === 'all' ? under.filter(file => file.accepted) : [] };
       const labels = { accept: 'Accept', unaccept: 'Unaccept' };
       const tools = head.appendChild(span('folderActions', ''));
       if (!thread && !writing) {
@@ -2169,8 +2131,9 @@ function drawList() {
           openFolderBox(folder.path);
         }, 'quiet'), 'comment').title = pageWords().title('folder');
       }
-      if (acted.length && fileActionsOf(views[state.view]).length) {
-        for (const [action] of fileActionsOf(views[state.view])) {
+      for (const [action] of state.isReadOnly ? [] : [...views.pending.fileActions, ...acceptedFileActions]) {
+        const acted = actedBy[action];
+        if (acted.length) {
           const made = button(tools, labels[action], event => {
             // The fold is not the button's.
             event.preventDefault();
@@ -2258,7 +2221,7 @@ function drawList() {
     head.title = "Files the project generates: marked linguist-generated in its .gitattributes, lockfiles, or saying @generated or DO NOT EDIT in their first lines. Not counted, and the keys step past them";
     head.append(span('spring', ''));
     const pending = generated.filter(file => file.pending);
-    if (state.view === 'pending' && pending.length) {
+    if (pending.length && !state.isReadOnly) {
       button(head, 'Accept generated', event => {
         event.preventDefault();
         event.stopPropagation();
@@ -2492,15 +2455,7 @@ function renderCommit() {
             if (!file) {
               return;
             }
-            // One still to review in Pending, where its changes are; else where what was done to it shows.
-            queued(() => {
-              if (!file.pending) {
-                return openReviewed(file);
-              }
-              state.view = 'pending';
-              drawViews();
-              return show(file.key);
-            });
+            queued(() => show(file.key));
           });
         }
       }
@@ -3732,7 +3687,20 @@ function renderComments() {
 // in since left the drafts: Source.is_overtaken()). The count, ‹ › and the drawer's list go by these alone.
 function shownThreads() {
   const answered = new Set(state.allThreads.map(thread => thread.replyTo).filter(Boolean));
-  return state.allThreads.filter(thread => !thread.isResolved || state.showResolved || answered.has(thread.id));
+  return state.allThreads.filter(thread => !thread.isResolved || state.showResolved || answered.has(thread.id)).map(onShownText);
+}
+
+// No view shows the accepted text whole any longer (the Accepted tab did): a thread made on it stands on the
+// file as it is now, found there by its quote, and one on lines removed from it at the line they stood at.
+// What it was made on goes with a reply to it (asMade).
+function onShownText(thread) {
+  if (thread.anchorSide === 'base') {
+    return { ...thread, anchorSide: 'disk', asMade: { side: thread.side, anchorSide: thread.anchorSide } };
+  }
+  if (thread.side === 'base' && !thread.anchorSide && !thread.isFile && thread.key) {
+    return { ...thread, side: 'disk', asMade: { side: thread.side } };
+  }
+  return thread;
 }
 
 // Resolved · N, after the thread count in the header (in the file's bar on the doc page): how many threads
@@ -4166,17 +4134,9 @@ async function main() {
   }
   byId('unchangedButton').classList.toggle('chosen', state.areUnchangedShown);
   byId('unchangedButton').addEventListener('click', () => showUnchanged(!state.areUnchangedShown));
-  try {
-    state.areReviewedShown = localStorage.getItem(keptReviewedHidden) !== 'yes';
-  } catch {
-    // A browser that keeps nothing: the reviewed files are listed.
-  }
-  byId('reviewedButton').classList.toggle('chosen', state.areReviewedShown);
-  byId('reviewedButton').addEventListener('click', () => showReviewed(!state.areReviewedShown));
+  state.view = keptView();
+  byId('reviewedButton').addEventListener('click', () => showReviewed(state.view !== 'all'));
   sizeListBySplitter();
-  for (const tab of document.querySelectorAll('#views button')) {
-    tab.addEventListener('click', () => showView(tab.dataset.view));
-  }
   byId('previousChange').addEventListener('click', () => step('previous'));
   byId('nextChange').addEventListener('click', () => step('next'));
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is

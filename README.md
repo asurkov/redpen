@@ -71,12 +71,14 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   198 reviews' History it was used once against 2,600 Accepts, and it was the page's one action that
   wrote into the work. What is not wanted is said to Claude with Revise, which takes it back. The
   server still knows the action (`reject` in `review.py`), and History undoes one made before.
-- **Accepted** is what was accepted (the text before the session → accepted text). **Unaccept** makes
-  a change pending again; the file is not touched. A file with changes still pending (an edit made after
-  an accept) has an amber banner under its bar in the source saying they are not shown, with **Show pending**,
-  which opens it in Pending. A rendered doc needs none: its ends are the file before the review and as
-  it is now, whatever the tab.
-- **Accept all · N**, in Pending's header while anything is pending, is a rubber stamp: everything pending,
+- **Reviewed**, in the header, is the one choice of what shows, in place of the Pending, Accepted and All
+  tabs there were: off, Pending, what is still to review; on, All (below), everything, the reviewed files
+  listed faded and each accepted change with **Unaccept**, which makes it pending again, the file not
+  touched. It counts the files reviewed ("Reviewed · 3"); the browser keeps the choice. A file with
+  nothing pending shows in All either way, and one accepted whole while shown in Pending stays there,
+  drawn in place. The text as accepted is no view's any longer: a thread made on it (in the Accepted tab
+  there was) stands on the file as it is now, found by its quote, a reply to it still sent as made.
+- **Accept all · N**, in the header while anything is pending, is a rubber stamp: everything pending,
   accepted at once as one History line ("Accepted all · N files"), which one Undo or Cmd+Z takes back. The
   row above the prompt has it too (`review.py --accept-all`, through the server, under its lock); the
   files are never touched.
@@ -126,7 +128,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - A session's review is of a **round**: the session's changes no commit took yet. A commit closes the
   round: what it took of the session's changes leaves the review, as one History line, "Committed in
   <sha> · N files", with Undo, which opens the round again, and a toast says so on the open page. So
-  after a commit Pending, Accepted and All hold only what the commit left: a file committed as it reads
+  after a commit Pending and All hold only what the commit left: a file committed as it reads
   shows no more, and one committed in part keeps the rest, measured from the commit.
   The review keeps each work tree's HEAD it saw last (`review/heads.json`, first noted when the record
   gets a file there); where HEAD moved, commit by commit (as one past 20 commits, or after a reset or
@@ -213,7 +215,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   rewritten whole, the old text folded above the new; its relative images are each
   text's own, an image the review has as that text has it, any other the work tree's (a spec's too).
   The doc is in a frame that runs none of its own scripts or handlers. A doc has those two ends
-  whatever the tab: a patch is judged change by change, each on one side of Accept or the other, but a
+  either way: a patch is judged change by change, each on one side of Accept or the other, but a
   doc is read as the text that results, so its changes' states show on that text, in place. **Before**,
   **Diff** and **After**, one control in the bar, show the doc as it was, with its changes marked, or as
   it is now, nothing marked, to read it whole (`d`: Diff or After; `b`: Before or Diff); each end is that
@@ -223,9 +225,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   shows the diff. In Diff a change says how far its review is (the server lays the accepted text
   between the two ends, `reviewed_parts()`): one to review shows in its colours; one accepted is
   *settled*, read as the doc does now, what it removed out of sight and what it added unmarked, with a
-  pair of faint corner marks in the margin beside its block, at its top and its foot (blocks removed alone: a tick there). It reads so from the moment it is accepted, though it stays the current one; a click on its block makes it current with its diff shown again, and its toolbar's **Hide diff** and **Show diff** go from one to the other. The tab picks which changes show
-  open and which `n` and `p` stop at: Pending those to review, the accepted settled; Accepted the
-  accepted, their diffs shown; All every one. An edit made after an accept shows to review again, where
+  pair of faint corner marks in the margin beside its block, at its top and its foot (blocks removed alone: a tick there). It reads so from the moment it is accepted, though it stays the current one; a click on its block makes it current with its diff shown again, and its toolbar's **Hide diff** and **Show diff** go from one to the other. Reviewed picks which changes show
+  open and which `n` and `p` stop at: off, those to review, the accepted settled; on, every one. An edit made after an accept shows to review again, where
   it is, and its change says why under it: "Edited since you accepted" where lines accepted were changed
   or removed since (`earlier_accept()`), "Accepted in part" where what waits is lines beside or among them. **Show since** there
   shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since**, in
@@ -373,7 +374,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   green, removed ones red. Each change's bar says how far its review is and has what that comes to:
   **Accept** for one to review, "Accepted" with **Unaccept**, "To review again" with **Accept** and
   **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
-  opens the file in Pending, where what changed since shows alone. `a` and Space act on the current change
+  shows what changed since alone, as Pending does, Reviewed left on, with **Since** in the file bar while it
+  lasts, which goes back to the whole change; another file ends it. `a` and Space act on the current change
   as its bar does, and Space goes on to the next, the change staying in All; the selected lines take no
   action there. The file bar has **Accept file** and **Unaccept file** as the file has something pending
   and something accepted. For a file accepted in part the server sends the steps from the text before to
@@ -481,9 +483,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   "Overview: <title>", a click opening the drawer at it.
 - Keys: `n` and `p` (or `j` and `k`) step to the next and the previous change, past a file's last or
   first one into the neighbouring file. The current change is the one the cursor is in, with the
-  tinted bar: `a` accepts it in Pending and unaccepts it in Accepted, `r` opens a comment on the
+  tinted bar: `a` does its bar's action, Accept or, in All, Unaccept, `r` opens a comment on the
   selected text, or else on it. `a` and a change's Accept and Unaccept leave the view where it
-  is, for a careful review; **Space**, or the **↓** beside Accept (Unaccept in Accepted), does the same
+  is, for a careful review; **Space**, or the **↓** beside Accept (or Unaccept), does the same
   and then goes on to the next change as `n` does, for a quick one: each press chooses, no mode and no
   key held. Shift means nothing here: Shift+click extends a selection, as in any
   editor. A button or folder reached by Tab takes Space as its own press; one clicked leaves Space
@@ -497,22 +499,21 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and the title, its whole words
   up to 480px (a CL's or a PR's title is worth reading); if it still has not, the header is two rows, the
-  title's, with the list's buttons and the threads' count, and the review's, from the tabs on. And a
+  title's, with the list's buttons and the threads' count, and the review's, from Accept all on. And a
   folder's Revise in a list 320px wide or less. Accept
   keeps its word. Some show their icons always: the file bar's Rendered, Commit's Redraft and Edit.
   Such a button says what it is in a tip of the page's own, under it, as the pointer rests on it: the
   desktop app's Browser pane shows no tooltip of the browser's.
-- How far the review is the tabs say: **Pending N**, the files with changes still to accept, against
-  **All N**; the header gives no count of its own beside them. A file reviewed (nothing of it
-  pending) has ✓ in the list, and one accepted in part ◐. In Pending a reviewed file stays where it
-  was, dimmed, with ✓ and its lines added and removed faded; `n` and `p` pass it, and a click opens
-  it in Accepted. **Reviewed**, in the header, leaves such files out; the browser keeps the choice.
+- How far the review is the list says, and Reviewed's count. A file reviewed (nothing of it pending) has ✓
+  in the list, and one accepted in part ◐. Reviewed off leaves such files out; on, a reviewed file stays
+  where it was, dimmed, with ✓ and its lines added and removed faded, and a click opens it with its
+  changes accepted, each with Unaccept.
   Unchanged files are lighter still, with no counts.
 - The list nests the files in their folders, a folder holding only one folder joined with it
   (`tests/www/unit`). A folder has ✓ when nothing in it is pending and ◐ when part of it is accepted,
   and, folded, its lines added and removed. Stepping into a file opens the folders it is in. A
-  folder's row, under the pointer, has the view's whole-file actions for every file in it with
-  something in the view (Accept in Pending, Unaccept in Accepted): one line in History,
+  folder's row, under the pointer, has the whole-file actions for every file in it they act on (Accept
+  for those with something pending, and with Reviewed on, Unaccept for those with something accepted): one line in History,
   one Undo. On a folder gone with its files, Accept takes their deletion.
   **Revise** there ("these belong under `lib/`") goes to Claude as a line's does, naming the folder
   and listing its changed files as they were; its thread stands under the folder's row, and the strip
@@ -581,7 +582,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   recorder does not follow) shows as the session's. Such a file says **edited elsewhere**, in the
   list and the file bar, from the moment it differs from how the session's last edit left it, for
   good once the session edits it again. In Pending, a file with nothing pending does not say it (a formatter or a commit
-  hook touched it since its review was done); Accepted and All, whose diffs show those changes, do. But once all of the session's changes to a file are accepted (or committed: the
+  hook touched it since its review was done); All, whose diffs show those changes, does. But once all of the session's changes to a file are accepted (or committed: the
   text its last edit left is HEAD's), a change since holds none of the session's, each time until the
   session edits it again: the page takes the file's text as its baseline (it shows under Unchanged,
   edited elsewhere, the text it took at marked in the record's `review/taken/`), the row above the
@@ -609,7 +610,7 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   scope stays with the review, through the next `--git`, till `--scope` with no paths, or "Show all the
   files" behind the doc page's ⋯ (the header's "Docs · N files · show all"), shows all of it again.
 
-- Pending, Accept, Accepted, Unaccept, History, comments and keys work as for a session, with
+- Pending, Accept, Reviewed, Unaccept, History, comments and keys work as for a session, with
   the base commit's text in place of the text before the session. Nothing is written into the work
   tree, nor into git's index and commits.
 - The review of a branch against another commit than `HEAD` follows its base. After a rebase, the

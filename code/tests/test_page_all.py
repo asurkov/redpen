@@ -1,7 +1,9 @@
-"""The review page in a browser: All, the file before the review against the file now, gives each change of a
-file accepted in part what its review comes to, from what of its lines was accepted and what is pending: Accepted
-with Unaccept, Accept for one to review, To review again with Accept and Show since for one edited after it was
-accepted; Show since opens it in Pending, and the file bar has the file's Accept and Unaccept both.
+"""The review page in a browser: Reviewed off shows what is still to review; on, everything, the file before the
+review against the file now, each change of a file accepted in part with what its review comes to, from what of
+its lines was accepted and what is pending: Accepted with Unaccept, Accept for one to review, To review again with
+Accept and Show since for one edited after it was accepted. Show since shows what changed since alone and Since
+goes back to the whole change; the file bar has the file's Accept and Unaccept both. A thread made on the accepted
+text stands on the file as it is now.
 
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
 WebSocket); skipped where either is missing. The server is redpen's own, on a free port, over the
@@ -68,27 +70,47 @@ await send('Page.navigate', { url: pageUrl });
 const bars = `[...document.querySelectorAll('#editor .changeBar')].map(bar => [bar.querySelector('.said')?.textContent || '', ...[...bar.querySelectorAll('button')].map(button => button.textContent)])`;
 const barsRead = () => evaluate(bars);
 const click = (barIndex, word) => evaluate(`([...document.querySelectorAll('#editor .changeBar')][${barIndex}].querySelectorAll('button').values().find(button => button.textContent === ${JSON.stringify(word)}).click(), true)`);
-await until(`document.querySelector('#editor .changeBar')`, 'Pending drawn');
-await evaluate(`(document.querySelector('#views button[data-view="all"]').click(), true)`);
+// Reviewed off at first: Pending, what is still to review alone, the accepted text on the left.
+await until(`document.querySelectorAll('#editor .changeBar').length === 2`, 'Pending drawn');
+steps['pending'] = await barsRead();
+steps['reviewed at first'] = await evaluate(`document.getElementById('reviewedButton').getAttribute('aria-pressed')`);
+// The thread on the accepted text's line 4 stands on the file's line 4, where it quotes L4.
+const commented = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('L7')).getModel().getAllDecorations().filter(mark => /commentedLine/.test(mark.options.className || '')).map(mark => mark.range.startLineNumber)`;
+steps['thread lines in Pending'] = await until(`(${commented}).length && ${commented}`, 'the thread in Pending');
+
+// Reviewed on: everything, each change with what its review comes to.
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
 await until(`document.querySelectorAll('#editor .changeBar').length === 3 && document.querySelector('#editor .changeBar .said')`, "All's three changes");
 steps['all'] = await barsRead();
+steps['thread lines in All'] = await evaluate(commented);
 steps['file actions'] = await evaluate(`[...document.querySelectorAll('#fileActions button')].map(button => button.textContent).filter(word => /ccept/.test(word))`);
 
-// Unaccept on the first: it is to review, still in All.
+// Unaccept on the first: it is to review, still shown.
 await click(0, 'Unaccept');
 await until(`document.getElementById('toast').textContent.startsWith('Unaccepted')`, 'the unaccept done');
 await until(`!document.querySelector('#editor .changeBar')?.querySelector('.said')`, 'the first change to review');
 steps['after unaccept'] = await barsRead();
 
-// Accept on the last, to review: Accepted, still in All.
+// Accept on the last, to review: Accepted, still shown.
 await click(2, 'Accept');
 await until(`document.querySelectorAll('#editor .changeBar')[2]?.querySelector('.said')?.textContent === 'Accepted'`, 'the last change accepted');
 steps['after accept'] = await barsRead();
 
-// Show since on the one to review again: Pending, at what changed since.
+// Show since on the one to review again: what changed since alone, the first change, unaccepted, there too;
+// Reviewed stays on, and Since goes back to the whole change.
+const sinceShown = `[...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since')`;
 await click(1, 'Show since');
-await until(`document.querySelector('#views button.chosen')?.dataset.view === 'pending' && document.querySelectorAll('#editor .changeBar').length === 2`, 'Pending at Show since');
+await until(`${sinceShown} && document.querySelectorAll('#editor .changeBar').length === 2`, 'what changed since');
 steps['since'] = await barsRead();
+steps['reviewed at since'] = await evaluate(`document.getElementById('reviewedButton').getAttribute('aria-pressed')`);
+await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since').click(), true)`);
+await until(`!${sinceShown} && document.querySelectorAll('#editor .changeBar').length === 3`, 'the whole change again');
+steps['after since'] = (await barsRead()).map(bar => bar[0]);
+
+// Reviewed off again: Pending, what is to review, the last change accepted out of it.
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.getElementById('reviewedButton').getAttribute('aria-pressed') === 'false' && document.querySelectorAll('#editor .changeBar').length === 2`, 'Pending again');
+steps['pending again'] = await barsRead();
 console.log(JSON.stringify({ steps }));
 ws.close();
 process.exit(0);
@@ -123,6 +145,8 @@ class AllInTheBrowser(unittest.TestCase):
         key = next(file['key'] for file in rv.listing()['files'] if file['path'].endswith('/a.txt'))
         for line in (0, 3):
             rv.apply(key, 'accept', {'leftStart': line, 'leftEnd': line + 1, 'rightStart': line, 'rightEnd': line + 1}, scratch.expected(rv, key, 'accept'))
+        # A comment on the accepted text (made in the Accepted tab there was), on its line 4.
+        rv.comment({'key': key, 'side': 'base', 'start': 4, 'end': 4, 'quote': 'L4', 'text': 'on the accepted text'})
         write(self.top, {'a.txt': 'L1\nl2\nl3\nL4 again\nl5\nl6\nL7\n'})
         port = free_port()
         self.base = f'http://127.0.0.1:{port}'
@@ -149,15 +173,22 @@ class AllInTheBrowser(unittest.TestCase):
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
         steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
-        # The bars' words: what each says of its review, then its buttons (an action and its ↓, Revise).
+        # Reviewed off: what is to review alone, the changes after the accepted text, no word of a review.
+        self.assertEqual(steps['reviewed at first'], 'false')
+        self.assertEqual([bar[:2] for bar in steps['pending']], [['', 'Accept'], ['', 'Accept']])
+        self.assertEqual(steps['thread lines in Pending'], [4])
+        # Reviewed on: what each bar says of its review, then its buttons (an action and its ↓, Revise).
         self.assertEqual([bar[:3] for bar in steps['all']], [['Accepted', 'Unaccept', '↓'], ['To review again', 'Accept', '↓'], ['', 'Accept', '↓']])
         self.assertIn('Show since', steps['all'][1])
+        self.assertEqual(steps['thread lines in All'], [4])
         self.assertEqual(steps['file actions'], ['Accept file', 'Unaccept file'])
         self.assertEqual(steps['after unaccept'][0][:2], ['', 'Accept'])
         self.assertEqual(steps['after accept'][2][:2], ['Accepted', 'Unaccept'])
-        # Pending shows what changed since alone, as Pending does: no word of a review.
+        # Show since: what changed since alone, as Pending shows it, Reviewed left on; Since goes back.
         self.assertEqual([bar[:2] for bar in steps['since']], [['', 'Accept'], ['', 'Accept']])
-
+        self.assertEqual(steps['reviewed at since'], 'true')
+        self.assertEqual(steps['after since'], ['', 'To review again', 'Accepted'])
+        self.assertEqual([bar[:2] for bar in steps['pending again']], [['', 'Accept'], ['', 'Accept']])
 
 if __name__ == '__main__':
     unittest.main()

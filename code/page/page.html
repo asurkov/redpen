@@ -37,7 +37,9 @@
 <header id="top">
   <button id="listButton" class="quiet" title="Files: show or hide the list" data-icon="files"><span class="label">Files</span></button>
   <button id="unchangedButton" class="quiet" title="Unchanged: show the unchanged files beside the changed ones; off, they wait behind “N more”" data-icon="unchanged" hidden><span class="label">Unchanged</span></button>
-  <button id="reviewedButton" class="quiet" title="Reviewed: list the reviewed files, nothing of them pending, faded where they are; off, Pending leaves them out" data-icon="reviewed"><span class="label">Reviewed</span></button>
+  <!-- The one choice of what shows: off, what is still to review; on, everything, each change with what its
+       review came to (showReviewed()). -->
+  <button id="reviewedButton" class="quiet" title="Reviewed: show what is reviewed too, the reviewed files faded where they are and each accepted change with Unaccept; off, what is still to review alone" aria-pressed="false" data-icon="reviewed"><span class="label">Reviewed</span></button>
   <button id="flatButton" class="quiet" title="Flat: list the changed files one under another, each with its folder; off, in the tree of their folders" data-icon="flat"><span class="label">Flat</span></button>
   <span id="title"></span>
   <button id="roundButton" class="quiet" title="Rounds: the session's changes no commit took yet, and those each commit took" aria-haspopup="menu" hidden></button>
@@ -56,11 +58,6 @@
          (drawResolvedButton()). -->
     <button id="resolvedButton" class="quiet" aria-pressed="false" hidden></button>
   </span>
-  <nav id="views">
-    <button data-view="pending" title="Pending: the files with changes still to accept">Pending <span class="count"></span></button>
-    <button data-view="accepted">Accepted <span class="count"></span></button>
-    <button data-view="all">All <span class="count"></span></button>
-  </nav>
   <button id="acceptAllButton" class="quiet" title="Accept everything pending, as one History line, which Undo or Cmd+Z takes back" hidden>Accept all</button>
   <button id="scopeButton" class="quiet" title="The review shows a patch of the session's work: the files Claude named for it. Click to show all of it" hidden></button>
   <button id="commitButton" class="quiet" title="Commit what you accepted of the session's changes, with a message drafted for you" hidden>Commit</button>
@@ -99,8 +96,6 @@
         </span>
       </span>
     </div>
-    <!-- In Accepted, the file's changes still pending, which the text as accepted leaves out. -->
-    <div id="omittedChanges" hidden></div>
     <div id="editor"></div>
     <div id="images" hidden></div>
     <div id="rendered" hidden>

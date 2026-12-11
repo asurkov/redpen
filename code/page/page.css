@@ -118,8 +118,8 @@ body.splitTop #top::before {
   display: block;
 }
 
-body.splitTop #views,
-body.splitTop #views ~ * {
+body.splitTop #acceptAllButton,
+body.splitTop #acceptAllButton ~ * {
   order: 2;
 }
 
@@ -165,22 +165,6 @@ button.iconOnly .label {
   font-variant-numeric: tabular-nums;
 }
 
-#views {
-  display: flex;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-#views button {
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--dim);
-}
-
-#views button.chosen,
 #unchangedButton.chosen,
 #reviewedButton.chosen,
 #flatButton.chosen,
@@ -515,7 +499,6 @@ body.listHidden #splitter {
 }
 
 #fileBar[hidden],
-#views[hidden],
 .drawer[hidden],
 #waiting[hidden],
 #toast[hidden] {
@@ -650,32 +633,8 @@ body.listHidden #splitter {
 }
 
 #rendered[hidden],
-#renderedThreads[hidden],
-#omittedChanges[hidden] {
+#renderedThreads[hidden] {
   display: none;
-}
-
-/* Under the file bar, in the source and rendered alike: what the text as accepted leaves out, the file's
-   changes still pending (edited after an accept, say). Loud, amber over the whole row and its button the
-   main one: a quiet line was missed, and the file read as if it were so on disk. */
-#omittedChanges {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--amber);
-  border-left: 5px solid var(--amber);
-  background: color-mix(in srgb, var(--amber) 22%, var(--ground));
-  font: 600 13px/1.4 system-ui, -apple-system, sans-serif;
-}
-
-#omittedChanges button {
-  padding: 0 10px;
-  line-height: 20px;
-  font-size: 12px;
-  font-weight: 600;
 }
 
 #renderedBar {

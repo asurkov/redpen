@@ -774,7 +774,8 @@ export class DiffView {
       isCurrent: thread.id === this.currentThread,
       unsent: { id: `reply:${thread.id}`, kind: 'reply', thread: thread.id, file: this.handlers.fileOf?.(), where: this.handlers.whereOf?.(thread) },
         send: (text, asked) => {
-        const { side, start, end, quote, anchor, anchorSide } = thread;
+        // On the text it was made on, where it stands on another (onShownText() in page.js).
+        const { side, start, end, quote, anchor, anchorSide } = { ...thread, ...thread.asMade };
         this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id, ...asked });
         this.replyIn(null);
       },

@@ -35,7 +35,7 @@ function reviewSteps(opened, showSince) {
         actions: [['accept', 'Accept', 'a', asChange(accept)]],
         more: isAgain ? [{
           label: 'Show since',
-          title: 'Show what changed since the text you accepted, in Pending, to accept that alone',
+          title: 'Show what changed since the text you accepted, alone, to accept that',
           act: () => showSince(Math.max(1, change.modifiedStartLineNumber)),
         }] : [],
       };
@@ -75,12 +75,18 @@ export function createCodeView(diffView, shell) {
       return diffView.current;
     },
     goTo: index => diffView.goTo(index),
-    // Its own mode: in All, the diff shown or the file as it is, its changes marked in the margin (d).
+    // Its own modes: in All, the diff shown or the file as it is, its changes marked in the margin (d); after
+    // Show since, Since, what changed since the text accepted, which goes back to the whole change.
     modes: ctx => (ctx.sides === shell.sides.all ? [{
       label: 'Diff',
       isOn: state.isAllDiffShown,
-      title: 'The removed lines and the changes in colour, as in Pending; off, the file as it is, its changes marked in the margin (d)',
+      title: 'The removed lines and the changes in colour; off, the file as it is, its changes marked in the margin (d)',
       toggle: shell.toggleAllDiff,
+    }] : state.sinceKey === ctx.key ? [{
+      label: 'Since',
+      isOn: true,
+      title: 'What changed since the text you accepted, alone; off, the whole change, from the file before the review',
+      toggle: () => shell.showSince(ctx.key, null),
     }] : []),
     takeKey(key, event) {
       if (key === 'a' || key === ' ') {
@@ -104,7 +110,7 @@ export function createCodeView(diffView, shell) {
     // Whether a thread is above the text in view: its line, or for one on lines taken away the line they
     // stood at, over the first line shown.
     isThreadBehind(thread) {
-      const { right } = shell.sides[state.view];
+      const { right } = shell.sides[state.sourceView];
       const line = !thread.isFile && thread.side !== right && thread.anchorSide === right ? thread.anchor : thread.start;
       return line < (diffView.topLine() ?? 0);
     },
