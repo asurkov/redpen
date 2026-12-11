@@ -1819,6 +1819,33 @@ body.behind main {
   opacity: 0.5;
 }
 
+/* What a poll held back while a comment is being written (drawHeld()): at the bottom, clear of the box. */
+#held {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 90vw;
+  padding: 4px 6px 4px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ground);
+  box-shadow: 0 4px 18px #0005;
+  z-index: 100;
+}
+
+#held[hidden] {
+  display: none;
+}
+
+#held button {
+  color: inherit;
+  border-color: currentColor;
+}
+
 /* A view's modes of one choice among several (the rendered doc's Before, Diff, After): one control. */
 .modes {
   display: flex;

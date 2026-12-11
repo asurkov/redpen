@@ -292,7 +292,7 @@ def since_review(tree_record, info, described, texts, lock):
         if not (record / 'review' / 'gerrit.json').exists():
             redpen.write_atomic(record / 'review' / 'gerrit.json', json.dumps(told, ensure_ascii=False).encode())
         read(record, since, old, known=known, listed=set(names))
-        redpen.write_atomic(record / 'revisions.json', json.dumps(since, indent=1).encode())
+        write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
 
 
 def replayed(top, base, parent, commit, name):
@@ -351,19 +351,26 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
             if head == orig and (name not in listed or head is None):
                 continue
             accepted = orig
-        for target, data in ((places['orig'], orig), (places['base'], accepted), (places['head'], head)):
+        # Only what changed is written: a file's signature moves with every write, and its open page draws
+        # the file anew, a comment box being written over it gone with it, as the work tree is read again
+        # at its poll (reread()) with nothing new.
+        for target, data in ((places['orig'], orig), (places['base'], accepted), (places['head'], head), (places['none'], b'' if orig is None else None)):
             if data is None:
                 target.unlink(missing_ok=True)
             else:
-                redpen.write_atomic(target, data)
-        if orig is None:
-            redpen.write_atomic(places['none'], b'')
-        else:
-            places['none'].unlink(missing_ok=True)
+                write_changed(target, data)
         if head is not None:
-            os.chmod(places['head'], 0o755 if modes['head'] else 0o644)
-        redpen.write_atomic(record / 'files' / f'{k}.json', json.dumps(
+            mode = 0o755 if modes['head'] else 0o644
+            if places['head'].stat().st_mode & 0o777 != mode:
+                os.chmod(places['head'], mode)
+        write_changed(record / 'files' / f'{k}.json', json.dumps(
             {'path': str(place), 'new': orig is None, 'executable': {'orig': modes['base'], 'base': modes['base']}}).encode())
+
+
+def write_changed(target, data):
+    """Writes data at target, as write_atomic() does, unless the file there holds it already."""
+    if redpen.read_bytes(target) != data:
+        redpen.write_atomic(target, data)
 
 
 def kept_names(record, top):

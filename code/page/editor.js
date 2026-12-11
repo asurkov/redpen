@@ -228,6 +228,9 @@ export class DiffView {
     const was = { top: this.viewTop(), position: this.shown.getPosition(), hadCurrent: this.current >= 0 };
     const language = languageOf(path);
     const old = this.editor.getModel();
+    // The same file drawn anew ('kept': its text changed on disk, say) keeps the comment being written, its
+    // box opened again on its lines with what was typed, the caret where it was; and the reply being written.
+    const keptBox = place === 'kept' && this.widgets?.box ? this.box : null;
     this.dropWidget('offer');
     this.dropWidget('box');
     this.canComment = canComment;
@@ -259,8 +262,20 @@ export class DiffView {
     }
     // The editor dropped the threads' zones with the texts it showed.
     this.threadsDrawn = '';
-    this.reply = null;
+    if (place !== 'kept' || !threads?.some(thread => thread.id === this.reply?.thread)) {
+      this.reply = null;
+    }
     this.mark(threads);
+    const lineCount = this.shown.getModel().getLineCount();
+    if (keptBox && keptBox.target.anchor <= lineCount && keptBox.target.end <= lineCount) {
+      this.openBox(keptBox.target, keptBox.writing);
+    }
+  }
+
+  // Whether a comment is being written over the text: its box open, or the offer of one on the text
+  // selected, either of which a drawing of the file anew takes away; or a reply in a thread.
+  isWriting() {
+    return Boolean(this.widgets?.box || this.widgets?.offer || this.reply);
   }
 
   // The view's place in the text: its first line and where that line's top is against the view's.
@@ -735,9 +750,11 @@ export class DiffView {
   }
 
   // Opens the box of a comment on target at its lines: threadBox()'s, under the words that say what it is on.
-  openBox(target) {
+  // writing: what was typed in it before it was drawn anew (show()), the caret where it was.
+  openBox(target, writing = { text: '' }) {
     this.dropWidget('offer');
     this.dropWidget('box');
+    this.box = { target, writing };
     const node = document.createElement('div');
     node.className = 'commentWidget';
     const lines = target.start === target.end ? `line ${target.start}` : `lines ${target.start}–${target.end}`;
@@ -749,7 +766,7 @@ export class DiffView {
     // read. Each takes one on the newer text's lines alone, in a comment on them.
     const shown = this.shown.getModel();
     const canSuggest = Boolean(forgeOf(this.delivery)) && target.side === this.sides.right && !target.isFile && !target.isRemoved && !inText;
-    const box = node.appendChild(threadBox(null, { text: '' }, {
+    const box = node.appendChild(threadBox(null, writing, {
       agent: this.agent,
       delivery: this.delivery,
       askDelivery: this.askDelivery,
@@ -1102,6 +1119,10 @@ export function threadBox(thread, writing, on) {
         : draft ? `Ask ${on.agent} about the draft: to elaborate on it, to shorten or reword it`
           : thread ? `Reply to ${on.agent}` : isAsking ? `Ask ${on.agent} about it, or draft a comment for ${forge.name}` : on.placeholder;
     input.value = writing.text;
+    // Drawn anew, the field has the caret, or the text selected, where the one it replaces had it.
+    if (writing.input && writing.input.value === writing.text) {
+      input.setSelectionRange(writing.input.selectionStart, writing.input.selectionEnd, writing.input.selectionDirection);
+    }
     input.addEventListener('input', () => {
       writing.text = input.value;
     });

@@ -2802,6 +2802,38 @@ class GerritChange(unittest.TestCase):
             since.source.on_poll(threading.Lock())
         self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
 
+    def test_a_poll_that_reads_the_work_tree_again_leaves_a_file_with_nothing_new_as_it_was(self):
+        # The open page redraws a file whose signature moved, and a comment box open over it went with
+        # the redraw: a read of the work tree that finds the same texts writes none of them again.
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        is_run_now = mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        tree = review.Review(name)
+        with is_run_now:
+            tree.source.on_page_load(threading.Lock())
+        since = review.Review(f'{name}-since')
+        signed = lambda rv: {path: file['signature'] for path, file in listed(rv).items()}
+        was = {rv.session: signed(rv) for rv in (tree, since)}
+        time.sleep(0.01)
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            since.source.on_poll(threading.Lock())
+        self.assertEqual({rv.session: signed(rv) for rv in (tree, since)}, was)
+        # An edit moves the edited file's signature alone.
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nadded\nfour\n'})
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            since.source.on_poll(threading.Lock())
+        for rv in (tree, since):
+            now = signed(rv)
+            self.assertNotEqual(now['a.cc'], was[rv.session]['a.cc'])
+            self.assertEqual({path: s for path, s in now.items() if path != 'a.cc'},
+                             {path: s for path, s in was[rv.session].items() if path != 'a.cc'})
+
     def test_a_patch_set_replayed_onto_another_base_keeps_lines_both_added_next_to_each_other(self):
         top = repo({'h': 'a\nb\nc\n'})
         parent = git(top, 'rev-parse', 'HEAD').strip()

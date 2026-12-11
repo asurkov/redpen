@@ -347,10 +347,11 @@ const filesUnder = folder => [...folder.files, ...folder.folders.flatMap(filesUn
 // What the page takes up again after loading itself: the view, the file and the line at the top.
 const resumed = 'redpenResumed';
 
-// Loads the page again, as its code changed, unless something typed or selected would be lost, in the page
-// or in a frame of it (a rendered doc's comment box is in its frame); says whether. Not loaded, it is
-// tried again at the next look.
-function loadAgain() {
+// Whether the user is writing, which a drawing of the open file anew or a load of the page would take away: a
+// comment box open over the code, or a reply in a thread there (DiffView.isWriting()); a field of the page or
+// of a frame of it (a rendered doc's comment box is in its frame) that has the keys or holds text, the
+// editor's own hidden field aside; or text selected there.
+function isWriting() {
   const docs = [document, ...[...document.querySelectorAll('iframe')].map(frame => {
     try {
       return frame.contentDocument;
@@ -358,8 +359,36 @@ function loadAgain() {
       return null;
     }
   }).filter(Boolean)];
-  if (docs.some(doc => [...doc.querySelectorAll('textarea')].some(input => input.value.trim())
-      || !(doc.defaultView?.getSelection()?.isCollapsed ?? true))) {
+  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll('textarea:not(.inputarea)')].some(input => input.value.trim() || doc.activeElement === input)
+    || !(doc.defaultView?.getSelection()?.isCollapsed ?? true));
+}
+
+// Says what a poll held back while the user writes (isWriting()), or with nothing says nothing: 'file', the
+// open file changed, Show draws it now, the comment being written kept; 'page', the page's code changed,
+// which loads it again. Either is done at the first look once the box is closed.
+function drawHeld(held) {
+  const note = byId('held');
+  note.hidden = !held;
+  if (!held || note.dataset.held === held) {
+    return;
+  }
+  note.dataset.held = held;
+  note.replaceChildren(held === 'file' ? 'This file changed. It is drawn anew once your comment is sent or closed.'
+    : "redpen's page was updated. It loads again once your comment is sent or closed.");
+  if (held === 'file') {
+    button(note, 'Show now', () => queued(async () => {
+      drawHeld(null);
+      state.isRedrawHeld = false;
+      await show(state.key, 'kept');
+    }), 'quiet').title = 'Draw the file as it is now; the comment you are writing stays, on its lines';
+  }
+}
+
+// Loads the page again, as its code changed, unless the user is writing (isWriting()); says whether. Not
+// loaded, it is tried again at the next look.
+function loadAgain() {
+  if (isWriting()) {
+    drawHeld('page');
     return false;
   }
   try {
@@ -601,9 +630,21 @@ async function refresh() {
   }
   const files = listed();
   const open = inView().find(file => file.key === state.key);
+  // The open file, changed or gone, is drawn anew, or another opened, only while no comment is being written
+  // over it: else the page says so, and does it at the first look after (drawHeld()).
+  const isRedrawn = !open || open.signature !== state.signature || isAskChanged || state.isRedrawHeld;
+  state.isRedrawHeld = isRedrawn && Boolean(state.key) && isWriting();
+  if (state.isRedrawHeld) {
+    drawList();
+    drawHeld('file');
+    return;
+  }
+  if (byId('held').dataset.held === 'file') {
+    drawHeld(null);
+  }
   if (open) {
     drawList();
-    if (open.signature !== state.signature || isAskChanged) {
+    if (isRedrawn) {
       await show(open.key, 'kept');
     } else {
       diffView.mark(state.threads.filter(thread => thread.key === state.key));

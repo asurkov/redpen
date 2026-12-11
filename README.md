@@ -513,6 +513,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   on a text that changed since the page showed it is refused, and the page shows it anew. It reads
   the review one read at a time: while one waits for the server's answer, the next looks ask for
   none, so a slow server gets no pile of them.
+- Nothing is drawn anew under a comment being written (`isWriting()`: a comment box or a reply open over
+  the code, the offer of one on a selection, a field of the page or of its frame that has the keys or
+  holds text, text selected): the open file changed or gone is held back, and a bar at the bottom says
+  so ("This file changed. It is drawn anew once your comment is sent or closed."). **Show now** draws it
+  at once, the comment box opened again on its lines with what was typed and the caret where it was, a
+  reply in its thread the same; else the first look after the box closes draws it.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
   again), or goes on without an answer (the browser held its looks back, the read is long in
   coming), it dims under "Updating…" until the server answers, and reads at once, not at its next
@@ -522,7 +528,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   page loads (a git review's files are found anew).
 - The page follows its own code too: the server stamps the page with its code's version as it sends it,
   and once that code changes and holds still for two looks (about four seconds; an edit of several of
-  its files is not caught halfway), an open page loads itself again, unless a comment is being typed. A
+  its files is not caught halfway), an open page loads itself again, but not while a comment is being
+  written (`isWriting()`, above): the bar says so, and the page loads again at the first look after. A
   page that did not start (its code broken, or not loaded) keeps watching, and loads again once the code
   changes, so it heals when the code is fixed.
 - A session's diff is against the file before the session's first edit to it, so a change made
@@ -753,8 +760,10 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   work tree's, untracked files among them, but a tool's own in a hidden folder (`.claude/`, `.wptcache/`)
   (`tree_texts()`): the CL's commit with the edits not amended into
   it yet, so the threads stand at their lines in the code being reworked, and one whose lines were edited
-  away is outdated. A page load reads the work tree again (`reread()`), at most every 30 s, git outside the
-  records' lock (`gathered()` before `read()`): in Chromium's work tree that takes seconds.
+  away is outdated. A page load, and the open page's poll, read the work tree again (`reread()`), at most
+  every 30 s, git outside the records' lock (`gathered()` before `read()`): in Chromium's work tree that
+  takes seconds. A reread writes only the record's files whose bytes changed (`write_changed()`): a
+  file's signature moves with every write, and its open page draws a file whose signature moved anew.
 - Beside it, its view since the latest patch set (`since_review()`, `cl-<host>-<N>-<hash>-tree-since`),
   read with it from the same texts at each reread: its older texts are the patch set's (its commit, as
   Gerrit's change names it, fetched from `refs/changes/` by the git host's address where the clone has it
