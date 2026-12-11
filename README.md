@@ -517,8 +517,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   none, so a slow server gets no pile of them.
 - Nothing is drawn anew under a comment being written (`isWriting()`: a comment box or a reply open over
   the code, the offer of one on a selection, a field of the page or of its frame that has the keys or
-  holds text, text selected): the open file changed or gone is held back, and a bar at the bottom says
-  so ("This file changed. It is drawn anew once your comment is sent or closed."). **Show now** draws it
+  holds text, text selected; not the editor's own fields, its Find box with a search in it among them):
+  the open file changed or gone is held back, and a bar at the bottom says so ("This file changed. It is
+  drawn anew once your comment is sent or closed."). **Show now** draws it
   at once, the comment box opened again on its lines with what was typed and the caret where it was, a
   reply in its thread the same; else the first look after the box closes draws it.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen

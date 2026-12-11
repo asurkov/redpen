@@ -348,10 +348,14 @@ const filesUnder = folder => [...folder.files, ...folder.folders.flatMap(filesUn
 // What the page takes up again after loading itself: the view, the file and the line at the top.
 const resumed = 'redpenResumed';
 
+// The fields a comment is written in: Monaco's own are not, its hidden input (.inputarea, .ime-text-area) and
+// its Find box (a textarea), whose search a drawing anew keeps and which would else hold the file back.
+const writtenFields = 'textarea:not(.inputarea, .ime-text-area, .find-widget textarea)';
+
 // Whether the user is writing, which a drawing of the open file anew or a load of the page would take away: a
 // comment box open over the code, or a reply in a thread there (DiffView.isWriting()); a field of the page or
 // of a frame of it (a rendered doc's comment box is in its frame) that has the keys or holds text, the
-// editor's own hidden field aside; or text selected there.
+// editor's own fields aside (writtenFields); or text selected there.
 function isWriting() {
   const docs = [document, ...[...document.querySelectorAll('iframe')].map(frame => {
     try {
@@ -360,7 +364,7 @@ function isWriting() {
       return null;
     }
   }).filter(Boolean)];
-  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll('textarea:not(.inputarea)')].some(input => input.value.trim() || doc.activeElement === input)
+  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll(writtenFields)].some(input => input.value.trim() || doc.activeElement === input)
     || !(doc.defaultView?.getSelection()?.isCollapsed ?? true));
 }
 
