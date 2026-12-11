@@ -52,6 +52,29 @@ class Actions(unittest.TestCase):
         rv.flip(rejected['id'])
         self.assertEqual((top / 'a.py').read_text(), 'L1\nl2\nl3\nl4\nL5\n')
 
+    def test_a_file_accepted_in_part_is_opened_with_its_steps_for_all(self):
+        top = repo({'a.py': 'l1\nl2\nl3\nl4\nl5\n'})
+        write(top, {'a.py': 'L1\nl2\nl3\nl4\nL5\n'})
+        rv = reviewed(top)
+        key = listed(rv)['a.py']['key']
+        # Nothing accepted: All's changes are Pending's, and need no steps.
+        self.assertNotIn('steps', rv.opened(key))
+        first = {'leftStart': 0, 'leftEnd': 1, 'rightStart': 0, 'rightEnd': 1}
+        rv.apply(key, 'accept', first, scratch.expected(rv, key, 'accept'))
+        last = {'leftStart': 4, 'leftEnd': 5, 'rightStart': 4, 'rightEnd': 5}
+        self.assertEqual(rv.opened(key)['steps'], {'accepted': [first], 'pending': [last]})
+        # Nor with all of it accepted, nor for a file the page only counts.
+        self.assertNotIn('steps', rv.opened(key, is_bare=True))
+        rv.apply(key, 'accept', None, scratch.expected(rv, key, 'accept'))
+        self.assertNotIn('steps', rv.opened(key))
+        # A new file's text before is empty, as an accept splices it.
+        write(top, {'new.py': 'n1\nn2\n'})
+        rv = reviewed(top)
+        key = listed(rv)['new.py']['key']
+        rv.apply(key, 'accept', {'leftStart': 0, 'leftEnd': 0, 'rightStart': 0, 'rightEnd': 1}, scratch.expected(rv, key, 'accept'))
+        self.assertEqual(rv.opened(key)['steps'], {'accepted': [{'leftStart': 0, 'leftEnd': 0, 'rightStart': 0, 'rightEnd': 1}],
+                                                   'pending': [{'leftStart': 1, 'leftEnd': 1, 'rightStart': 1, 'rightEnd': 2}]})
+
     def test_an_action_on_a_file_changed_since_is_refused(self):
         top = repo({'a.py': 'one\n'})
         write(top, {'a.py': 'two\n'})

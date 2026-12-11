@@ -947,8 +947,17 @@ class Review:
             kind = image_type(data) if data is not None and texts[name]['text'] is None and len(data) <= shown_bytes else None
             if kind:
                 texts[name]['image'] = f'data:{kind};base64,{base64.b64encode(data).decode()}'
-        return {'key': key, 'path': file['path'], 'movedFrom': moved[1]['path'] if moved else None,
-                'isLink': bool(file.get('link')), 'texts': texts}
+        opened = {'key': key, 'path': file['path'], 'movedFrom': moved[1]['path'] if moved else None,
+                  'isLink': bool(file.get('link')), 'texts': texts}
+        # A text there is none of is empty, as spliced() takes it: a new file's text before, a deleted one's now.
+        lines = {name: text['text'].split('\n') for name, text in texts.items() if text['text'] is not None}
+        if not is_bare and not file.get('link') and len(lines) == 3 and lines['orig'] != lines['base'] != lines['disk']:
+            # Accepted in part: All's changes, from the text before to the file, are each matched against what
+            # was accepted (from the text before to the accepted one) and what is pending (from that to the
+            # file), as the spans Unaccept and Accept take (reviewSteps() in page/views/code.js).
+            opened['steps'] = {'accepted': [span_of(op[1:]) for op in changes_between(lines['orig'], lines['base'])],
+                               'pending': [span_of(op[1:]) for op in changes_between(lines['base'], lines['disk'])]}
+        return opened
 
     def side_text(self, path, name):
         """The file at path as one of the review's texts has it (orig, base or disk), for a spec's render:

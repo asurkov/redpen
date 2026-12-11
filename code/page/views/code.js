@@ -1,7 +1,49 @@
 // The code view: the file's two texts in the diff editor (DiffView, editor.js), its changes coloured,
 // each with its bar of actions, its threads in the editor. A view drawn over it (the rendered one) leaves
 // it the file, where what is done to its changes is done too.
-import { DiffView } from '../editor.js';
+import { DiffView, spans } from '../editor.js';
+
+// Whether a step's lines, start to end in one text (counted from 0, the end left out), meet a change's, from
+// to to there: lines in common, or where either has none, the place it stands at within the other's, its
+// ends included.
+const meets = (start, end, from, to) => (start === end || from === to ? from <= end && start <= to : start < to && from < end);
+
+// In All, where the file before the review is compared with the file now: how far the review of each change
+// is, and what can be done to it, from what of its lines was accepted and what is pending (reviewOf() of
+// DiffView.show()). Accept takes the steps from the accepted text to the file that meet the change's lines in
+// the file, Unaccept those from the text before to the accepted one that meet its lines there; a file
+// accepted in part has them from the server (opened.steps), one with nothing accepted, or nothing pending,
+// has the change itself as its one step. A change with both is to review again: an edit made after an
+// accept, or one beside lines accepted, which Show since shows alone, in Pending.
+function reviewSteps(opened, showSince) {
+  const { orig, base, disk } = opened.texts;
+  const isAcceptedNone = orig.sha === base.sha;
+  const isPendingNone = base.sha === disk.sha;
+  // What the toast says a list of spans was, a change's own, not the selected lines (whatOf() in page.js).
+  const asChange = taken => Object.assign(taken, { what: 'a change' });
+  return change => {
+    const own = spans(change);
+    const accept = isPendingNone ? [] : isAcceptedNone ? [own]
+      : (opened.steps?.pending || []).filter(step => meets(step.rightStart, step.rightEnd, own.rightStart, own.rightEnd));
+    const unaccept = isAcceptedNone ? [] : isPendingNone ? [own]
+      : (opened.steps?.accepted || []).filter(step => meets(step.leftStart, step.leftEnd, own.leftStart, own.leftEnd));
+    if (accept.length) {
+      const isAgain = unaccept.length > 0;
+      return {
+        state: isAgain ? 'again' : 'pending',
+        said: isAgain ? 'To review again' : '',
+        actions: [['accept', 'Accept', 'a', asChange(accept)]],
+        more: isAgain ? [{
+          label: 'Show since',
+          title: 'Show what changed since the text you accepted, in Pending, to accept that alone',
+          act: () => showSince(Math.max(1, change.modifiedStartLineNumber)),
+        }] : [],
+      };
+    }
+    return unaccept.length ? { state: 'accepted', said: 'Accepted', actions: [['unaccept', 'Unaccept', 'a', asChange(unaccept)]], more: [] }
+      : { state: 'none', said: '', actions: [], more: [] };
+  };
+}
 
 export function createCodeView(diffView, shell) {
   const { state, toast } = shell;
@@ -22,6 +64,9 @@ export function createCodeView(diffView, shell) {
         // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any.
         place: place && typeof place === 'object' ? place.line : place,
         isDiffHidden: state.sourceView === 'all' && !state.isAllDiffShown,
+        // All has no actions of its own: each change has those its review comes to.
+        reviewOf: state.sourceView === 'all' && !state.isReadOnly && !ctx.file.isLink && state.opened
+          ? reviewSteps(state.opened, line => shell.showSince(ctx.key, line)) : null,
       });
     },
     hide() {},
@@ -66,7 +111,12 @@ export function createCodeView(diffView, shell) {
     // After Space: on from where the change was, once the editor has the file anew (never waited for long).
     async afterAct() {
       await Promise.race([diffView.settled(), new Promise(resolve => setTimeout(resolve, 3000))]);
-      if (diffView.current >= 0) {
+      // In All the change stays, accepted now: on to the one after it.
+      if (state.sourceView === 'all') {
+        if (!diffView.go('next')) {
+          await shell.stepNow('next');
+        }
+      } else if (diffView.current >= 0) {
         diffView.goTo(diffView.current);
       } else {
         await shell.stepNow('next');

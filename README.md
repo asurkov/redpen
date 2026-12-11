@@ -369,9 +369,16 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the editor gave up comparing (after 5 seconds, it calls the whole file one change), is counted, not
   compared: accepted or rejected whole. **Show the diff anyway** compares it all the same, which may
   stall the page for seconds.
-- **All** is everything the session changed, pending or accepted, with no buttons, in colour as in
-  Pending: added lines green, removed ones red, whether accepted or not (the Pending and Accepted tabs
-  tell those apart). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
+- **All** is everything the session changed, pending or accepted, in colour as in Pending: added lines
+  green, removed ones red. Each change's bar says how far its review is and has what that comes to:
+  **Accept** for one to review, "Accepted" with **Unaccept**, "To review again" with **Accept** and
+  **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
+  opens the file in Pending, where what changed since shows alone. `a` and Space act on the current change
+  as its bar does, and Space goes on to the next, the change staying in All; the selected lines take no
+  action there. The file bar has **Accept file** and **Unaccept file** as the file has something pending
+  and something accepted. For a file accepted in part the server sends the steps from the text before to
+  the accepted one and from that to the file (`opened()`'s `steps`), and the page takes those that meet a
+  change's lines (`reviewSteps()` in `page/views/code.js`). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
   in the margin (green added, blue changed, a red notch where lines were removed) and on the scrollbar,
   the current change's lines tinted; again, back to the colours. A doc's rendered view keeps its own
   marks. The file bar's ↑ and ↓, at its right end in every view, step through the changes as `p` and

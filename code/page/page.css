@@ -781,6 +781,13 @@ body.listHidden #splitter {
   font-size: 11px;
 }
 
+/* In All, how far a change's review is, before its actions: Accepted, To review again. */
+.changeBar .said {
+  padding: 0 7px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
 /* The current change, the one the keys act on: its bar, in a faint tone of what is chosen elsewhere (the
    open file's row, the view's tab), its Accept filled, the keys after the buttons' words, and an edge
    along its lines in the accent. */

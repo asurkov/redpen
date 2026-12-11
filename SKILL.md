@@ -71,6 +71,9 @@ actions, the accepted changes shown, the list of docs, Overview and History. **C
 in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at
 the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
 alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
+The source's **All** tab, the file before the review against it now, gives each change its state too:
+"Accepted" with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and
+**Show since** (which opens it in Pending, what changed since alone) for one edited after an accept.
 
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:

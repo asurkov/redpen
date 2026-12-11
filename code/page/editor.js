@@ -231,13 +231,15 @@ export class DiffView {
   // two texts, {left, right}; place: 'kept' to stay where the view is, 'last' for the last change, a
   // line's number for that line, else the first change comes into view; canComment: false for a text
   // nothing can be said on; isDiffHidden: the right text alone, its changes marked in the margin.
-  show({ path, left, right, changeActions, canSplice, sides, threads, place, canComment = true, isDiffHidden = false }) {
+  // reviewOf(change), where each change has actions of its own instead of changeActions (All's, of a file
+  // accepted in part): {state, said, actions: [[action, label, key, spans]], more: [{label, title, act}]}.
+  show({ path, left, right, changeActions, canSplice, sides, threads, place, canComment = true, isDiffHidden = false, reviewOf = null }) {
     const was = { top: this.viewTop(), position: this.shown.getPosition(), hadCurrent: this.current >= 0 };
     const language = languageOf(path);
     const old = this.editor.getModel();
     const shown = JSON.stringify([path, sides, canComment, isDiffHidden]);
     if (place === 'kept' && old && shown === this.shownOf) {
-      return this.edit({ left, right, changeActions, canSplice, threads, was });
+      return this.edit({ left, right, changeActions, canSplice, threads, was, reviewOf });
     }
     this.shownOf = shown;
     // The same file drawn anew ('kept': its text changed on disk, say) keeps the comment being written, its
@@ -248,6 +250,7 @@ export class DiffView {
     this.dropWidget('box');
     this.canComment = canComment;
     this.changeActions = canSplice ? changeActions : [];
+    this.reviewOf = canSplice ? reviewOf : null;
     this.sides = sides;
     // No change is current, nor known, until the editor has compared the two texts.
     this.current = -1;
@@ -299,12 +302,13 @@ export class DiffView {
   // that changed is edited in the model that shows it, where it changed, and the editor compares them again; all
   // that stands on them stays as it is, the threads and the zones they stand in, the comment box being written
   // and the reply, the selection and the place. Nothing is drawn anew of what did not change.
-  edit({ left, right, changeActions, canSplice, threads, was }) {
+  edit({ left, right, changeActions, canSplice, threads, was, reviewOf = null }) {
     const { original, modified } = this.editor.getModel();
     const compared = this.isDiffHidden ? this.comparer.getModel() : null;
     const texts = [[original, this.isDiffHidden ? right : left], [modified, right],
       ...(compared ? [[compared.original, left], [compared.modified, right]] : [])];
     this.changeActions = canSplice ? changeActions : [];
+    this.reviewOf = canSplice ? reviewOf : null;
     const edited = texts.filter(([model, text]) => model.getValue() !== text);
     if (edited.length) {
       this.current = -1;
@@ -525,6 +529,14 @@ export class DiffView {
   // changes, or else on the current change; isGoingOn, then on to the next change.
   actByKey(key, isGoingOn = false) {
     const change = this.changes[this.current];
+    // A change with actions of its own takes the one that has the key, the selection aside.
+    if (this.reviewOf) {
+      const [action, , , acted] = (change && this.reviewOf(change).actions.find(([, , actionKey]) => actionKey === key)) || [];
+      if (action) {
+        this.handlers.act(action, acted, isGoingOn);
+      }
+      return;
+    }
     const [action] = this.changeActions.find(([, , actionKey]) => actionKey === key) || [];
     const selected = this.selectedSpans();
     if (action && selected.length) {
@@ -542,7 +554,8 @@ export class DiffView {
   // The parts of the changes that lie in the selected lines; none with no text selected.
   selectedSpans() {
     const target = this.selectionTarget();
-    if (!target) {
+    // The lines of changes with actions of their own are not the texts the actions take: none.
+    if (!target || this.reviewOf) {
       return [];
     }
     return this.changes.map(change => spansWithin(change, target.start, target.end)).filter(Boolean);
@@ -850,7 +863,21 @@ export class DiffView {
     for (const name of ['mousedown', 'pointerdown']) {
       bar.addEventListener(name, event => event.stopPropagation());
     }
-    this.actionButtons(bar, spans(change), true);
+    // Where each change has its own actions: how far its review is, said first, then those actions, and its
+    // own ways on (Show since).
+    const review = this.reviewOf?.(change);
+    if (review) {
+      bar.classList.add(review.state);
+      if (review.said) {
+        const said = bar.appendChild(document.createElement('span'));
+        said.className = 'said';
+        said.textContent = review.said;
+      }
+    }
+    this.actionButtons(bar, spans(change), true, review?.actions);
+    for (const way of review?.more || []) {
+      button(bar, way.label, way.act).title = way.title;
+    }
     // Revise: what to change, or what to ask before accepting, for the agent; with Accept, what a change's
     // review comes to. In a PR's review, whose comments are drafts for GitHub, it is Comment.
     const words = commentWords(this.agent, this.delivery, this.canAsk);
@@ -866,9 +893,10 @@ export class DiffView {
 
   // A button for each action on the spans; beside the one a key carries out, ↓: the same, then on
   // to the next change, as Space does. isKeyShown: the current bar shows the keys after the words.
-  actionButtons(parent, spansActed, isKeyShown) {
-    for (const [action, label, key] of this.changeActions) {
-      const act = isGoingOn => this.handlers.act(action, spansActed, isGoingOn);
+  // actions: a change's own, each with the spans it takes, instead of changeActions.
+  actionButtons(parent, spansActed, isKeyShown, actions = null) {
+    for (const [action, label, key, acted = spansActed] of actions || this.changeActions) {
+      const act = isGoingOn => this.handlers.act(action, acted, isGoingOn);
       if (key) {
         // Accept leads, as it does in a rendered doc: filled on the current change's bar and at a selection.
         actionPair(parent, label, key, act, { isKeyShown, kind: action === 'accept' ? 'main' : '' });

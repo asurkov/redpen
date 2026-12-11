@@ -766,6 +766,15 @@ function showPlain(path) {
   return queued(() => openPlain(path));
 }
 
+// Shows what changed in a file since the text accepted of it, Pending's diff, at a line of the file.
+function showSince(key, line) {
+  return queued(async () => {
+    state.view = 'pending';
+    drawViews();
+    await show(key, line);
+  });
+}
+
 // Opens a file reviewed in full where what was done to it shows: in Accepted, where it can be
 // unaccepted, or with nothing accepted, in All.
 function openReviewed(file) {
@@ -1007,7 +1016,10 @@ async function show(key, place) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
   }
-  for (const [action, label, kind] of state.isDocPage ? [] : fileActionsOf(view)) {
+  // All has no actions of its own: the file's are those of what is pending of it and what is accepted.
+  const fileActions = viewName === 'all' ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf(views.accepted) : [])]
+    : fileActionsOf(view);
+  for (const [action, label, kind] of state.isDocPage ? [] : fileActions) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
     if (file.movedFrom) {
       made.title = { accept: 'Keep the move', unaccept: 'Make the move pending again' }[action];
@@ -4103,6 +4115,7 @@ async function main() {
     drawProgress,
     open,
     openPlain,
+    showSince,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {
       state.forcedDiffs.add(key);
