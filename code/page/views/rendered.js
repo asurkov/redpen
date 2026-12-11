@@ -11,8 +11,9 @@
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid } from '../editor.js';
 import { forgeOf } from '../forges.js';
-import { linesTarget, wordsLines } from '../places.js';
+import { linesTarget, placed, wordsLines } from '../places.js';
 import { byId, span } from '../ui.js';
+import { newUnsentId, unsentList } from '../unsent.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
 let shell, state, renderedView;
@@ -1211,14 +1212,42 @@ function openRenderedBox(target = renderedTarget()) {
   if (!target) {
     return toast('Select text, or click a change, then press r; or press v for the source.');
   }
-  state.renderedReply = { target, text: '', isOpening: true };
+  // What was typed on the same lines and not sent (unsent.js) is in it again.
+  const left = unsentList(entry => entry.kind === 'lines' && entry.file === state.key && !entry.target?.isRemoved
+    && ['side', 'start', 'end'].every(name => entry.target?.[name] === target[name]) && Boolean(entry.target?.isFile) === Boolean(target.isFile))[0];
+  state.renderedReply = { target, text: left?.text || '', unsentId: left?.id || newUnsentId('lines'), isOpening: true };
   drawRenderedThreads(true);
+}
+
+// The open doc's comment left unsent (unsent.js), the last typed in, opened again with what was typed while
+// no box is open under the doc: one on lines of its texts (made here or in the source, not on removed
+// lines), at those lines as they read now; or a reply in one of its threads.
+function leftReply() {
+  const ids = new Set(state.threads.filter(thread => thread.key === state.key).map(thread => thread.id));
+  const texts = state.opened?.texts || {};
+  const left = unsentList(entry => (entry.kind === 'reply' && ids.has(entry.thread))
+    || (entry.kind === 'lines' && entry.file === state.key && !entry.target?.isRemoved && typeof texts[entry.target?.side]?.text === 'string'))[0];
+  if (!left) {
+    return null;
+  }
+  if (left.kind === 'reply') {
+    return { thread: left.thread, text: left.text, isQuiet: true };
+  }
+  const { anchor, ...target } = left.target;
+  if (!target.isFile) {
+    const lines = texts[target.side].text.split('\n');
+    Object.assign(target, placed(left.lines || target, line => lines[line - 1] ?? '', lines.length));
+  }
+  return { target, text: left.text, unsentId: left.id, isQuiet: true };
 }
 
 // Under the rendered doc: the current change's threads, or with none current the file's, and the box
 // being written there. A poll that found nothing new leaves them alone, and what is typed with them.
 function drawRenderedThreads(isForced = false) {
   const change = renderedChange();
+  if (!state.renderedReply) {
+    state.renderedReply = leftReply();
+  }
   const writing = state.renderedReply;
   if (shutAt !== currentAt()) {
     shutAt = null;
@@ -1246,6 +1275,7 @@ function drawRenderedThreads(isForced = false) {
   const boxOf = thread => {
     const replyDraft = thread.replied && state.threads.find(other => other.id === thread.replied);
     return threadBox(thread, writing?.thread === thread.id ? writing : null, {
+      unsent: { id: `reply:${thread.id}`, kind: 'reply', thread: thread.id, file: thread.key },
       replyDraft,
       replyBox: replyDraft && (() => boxOf(replyDraft)),
       send: (text, asked) => {
@@ -1255,7 +1285,7 @@ function drawRenderedThreads(isForced = false) {
       },
       cancel,
       reply: () => {
-        state.renderedReply = { thread: thread.id, text: '', isOpening: true };
+        state.renderedReply = { thread: thread.id, text: unsentList(entry => entry.id === `reply:${thread.id}`)[0]?.text || '', isOpening: true };
         drawRenderedThreads(true);
       },
     });
@@ -1293,6 +1323,8 @@ function drawRenderedThreads(isForced = false) {
       placeholder: commentWords(state.agent, state.delivery).placeholder(writing.target.isFile ? 'file' : renderedChange() ? 'change' : 'text'),
       send: (text, asked) => commentRendered({ ...writing.target, text, ...asked }),
       cancel,
+      // Kept as typed till sent (unsent.js), as a comment on lines of the source is: the source opens it too.
+      unsent: writing.unsentId ? { id: writing.unsentId, kind: 'lines', file: state.key, target: writing.target, where: shell.unsentWhere?.({ ...writing.target, key: writing.target.key || state.key }) } : undefined,
       // A PR's comment on lines no hunk of its diff has, or on the whole file, goes into the review's text:
       // the box says so.
       inText: shell.inTextWhy(writing.target),

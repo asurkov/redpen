@@ -1495,6 +1495,15 @@ button.commitFile.out:hover:not(:disabled) {
   --hue: var(--theirs);
 }
 
+/* A comment written and not sent (unsent.js): grey, its border dashed, as a thing not yet anyone's. */
+#comments .unsent {
+  --hue: var(--dim);
+}
+
+#commentList li.unsent {
+  border-left-style: dashed;
+}
+
 /* Resolved · N, shown: pressed. */
 #resolvedButton[aria-pressed='true'] {
   color: var(--text);
@@ -1761,6 +1770,10 @@ button.commitFile.out:hover:not(:disabled) {
 
 #waitingList .state.claude {
   color: var(--accent);
+}
+
+#waitingList .state.unsent {
+  font-style: italic;
 }
 
 #waitingList .text {

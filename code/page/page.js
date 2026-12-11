@@ -9,6 +9,7 @@ import { createCodeView } from './views/code.js';
 import { createRenderedView } from './views/rendered.js';
 import { imagesView } from './views/images.js';
 import { createNoteView } from './views/note.js';
+import { dropUnsent, pruneUnsent, raiseUnsent, sendFailed, takeSending, unsentList, unsentOf } from './unsent.js';
 
 const session = location.pathname.split('/').at(-2);
 const api = `../../api/${session}`;
@@ -364,7 +365,8 @@ function isWriting() {
       return null;
     }
   }).filter(Boolean)];
-  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll(writtenFields)].some(input => input.value.trim() || doc.activeElement === input)
+  // A field whose text unsent.js keeps (data-unsent) loses nothing to a drawing anew: only its keys count.
+  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll(writtenFields)].some(input => (input.value.trim() && !input.dataset.unsent) || doc.activeElement === input)
     || !(doc.defaultView?.getSelection()?.isCollapsed ?? true));
 }
 
@@ -549,6 +551,7 @@ async function refresh() {
   state.comments = listing.comments;
   state.allThreads = listing.threads;
   state.threads = shownThreads();
+  pruneLeft();
   state.goneFolders = new Set((listing.goneFolders || []).map(path => `${path}/`));
   state.delivery = listing.delivery;
   diffView.delivery = listing.delivery;
@@ -1936,8 +1939,11 @@ function drawProgress() {
   byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
   const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
   const count = orderedThreads().length;
-  // Shown with no thread too where some are resolved on the forge: Resolved · N, at its end, brings them back.
-  byId('threadSteps').hidden = !count && !state.allThreads.some(thread => thread.isResolved);
+  // Comments written and not sent, in a PR's review: its Comments drawer lists them (elsewhere the strip does).
+  const unsent = state.isPrReview ? unsentList().length : 0;
+  // Shown with no thread too where some are resolved on the forge: Resolved · N, at its end, brings them back;
+  // and where some are not sent, which the Comments drawer it opens lists.
+  byId('threadSteps').hidden = !count && !unsent && !state.allThreads.some(thread => thread.isResolved);
   // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
   const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
   // One control, ‹ and › round a way to the threads' list (toggleThreadsList()): it reads their count
@@ -1958,7 +1964,8 @@ function drawProgress() {
   // After the control, apart from it, as it stays whatever is stepped to: how many are answered, the first
   // the doc page's bar sheds, short of room (fitFileBar()), and how many wait.
   byId('threadTally').replaceChildren(...(answered ? [span('answered', `${answered} answered`)] : []),
-    answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '');
+    answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '',
+    unsent ? `${answered || awaited ? ', ' : ''}${unsent} not sent` : '');
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
 }
@@ -2047,6 +2054,11 @@ function drawList() {
     const isChanged = under.length > 0;
     // Its thread, and the box to comment or reply in while it is open.
     const thread = state.threads.find(candidate => candidate.folder === folder.path);
+    // One left unsent (unsent.js) is open again, with what was typed, while no other folder's box is.
+    const left = !state.folderReply && unsentOf(`folder:${folder.path}`);
+    if (left) {
+      state.folderReply = { path: folder.path, text: left.text };
+    }
     const writing = state.folderReply?.path === folder.path ? state.folderReply : null;
     const fold = document.createElement('details');
     fold.className = `folder${isChanged ? '' : ' plain'}`;
@@ -2144,6 +2156,7 @@ function drawList() {
         // A PR's goes into the review's text, a folder having no line.
         inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
         send: (text, asked) => commentFolder(folder.path, text, thread?.id, asked),
+        unsent: { id: `folder:${folder.path}`, kind: 'folder', path: folder.path, where: `Folder: ${folderShown(folder.path)}` },
         cancel: () => {
           state.folderReply = null;
           drawList();
@@ -2949,6 +2962,11 @@ function purposeFold(parts, count, askedState) {
 // in; nothing while neither is.
 function itemThread(item, index) {
   const thread = state.threads.find(candidate => candidate.item === item.title);
+  // One left unsent (unsent.js) is open again, with what was typed, while no other item's box is.
+  const left = !state.itemReply && unsentOf(`item:${item.title}`);
+  if (left) {
+    state.itemReply = { title: item.title, text: left.text };
+  }
   const writing = state.itemReply?.title === item.title ? state.itemReply : null;
   if (!thread && !writing) {
     return [];
@@ -2958,6 +2976,7 @@ function itemThread(item, index) {
     // A PR's goes into the review's text, an item having no line.
     inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
     send: (text, asked) => commentItem(index, item, text, thread?.id, asked),
+    unsent: { id: `item:${item.title}`, kind: 'item', title: item.title, where: `Overview: ${item.title}` },
     cancel: () => {
       state.itemReply = null;
       renderOverview();
@@ -3049,7 +3068,7 @@ const pageWords = () => commentWords(state.agent, state.delivery, state.canAsk);
 
 // Opens the box under an overview item, to comment on it or reply in its thread.
 function openItemBox(item) {
-  state.itemReply = { title: item.title, text: '', isOpening: true };
+  state.itemReply = { title: item.title, text: unsentOf(`item:${item.title}`)?.text || '', isOpening: true };
   renderOverview();
   if (!byId('comments').hidden) {
     renderComments();
@@ -3340,7 +3359,7 @@ function fitFileBar() {
 // Opens the box under a folder of the list, to comment on it or reply in its thread; a folded folder
 // opens.
 function openFolderBox(path) {
-  state.folderReply = { path, text: '', isOpening: true };
+  state.folderReply = { path, text: unsentOf(`folder:${path}`)?.text || '', isOpening: true };
   state.closedFolders.delete(path);
   drawList();
 }
@@ -3450,10 +3469,151 @@ function commentHref(thread) {
 // is compact, two lines at most: its place, a link to its lines on the page, its kind, by colour and word,
 // where it stands, and its last word; at the end of the second line the way to its lines among the PR's
 // files (GitHub ↗) and on a draft its own Copy and ✕. The drawer's head counts each kind.
+// Comments being written and not sent (unsent.js), as the page lists them: in the Comments drawer, else in
+// the strip at the bottom, the last typed in first, each a way back to its box, with ✕ to let it go.
+
+// The open file's name among them: its key, or the plain file's path.
+const openFileOf = () => (state.plain ? `plain:${state.plain}` : state.key);
+
+// Where a box's comment would stand, in the words a thread's place has (threadWhere()).
+function unsentWhere(on) {
+  const path = on.path || (on.key?.startsWith('plain:') ? on.key.slice(6) : state.files.find(file => file.key === on.key)?.path) || '';
+  return threadWhere({ ...on, path });
+}
+
+// The thread a reply or a draft's rewording left unsent is in.
+function unsentThread(entry) {
+  return entry.kind === 'reply' ? state.allThreads.find(thread => thread.id === entry.thread)
+    : entry.kind === 'edit' ? state.allThreads.find(thread => [...thread.entries, ...(thread.asked || [])].some(said => said.id === entry.comment)) : null;
+}
+
+// What the lists say of one: its place, and what it is.
+function unsentRowWords(entry) {
+  const thread = unsentThread(entry);
+  return {
+    where: thread ? threadWhere(thread) : entry.where || '',
+    kind: { reply: 'Unsent reply', edit: 'Unsent edit' }[entry.kind] || 'Unsent',
+  };
+}
+
+// Lets go those whose thread is gone, or whose draft is no longer one to reword; and opens again a draft
+// left being reworded, while none is (draftEdit). Not on a listing with no thread, which could be a glitch.
+function pruneLeft() {
+  if (!state.allThreads?.length) {
+    return;
+  }
+  const ids = new Set(state.allThreads.map(thread => thread.id));
+  const rewordable = new Set(state.allThreads.flatMap(thread => [...thread.entries, ...(thread.asked || [])])
+    .filter(said => said.by === 'user' && (said.state === 'draft' || said.state === 'pushed')).map(said => said.id));
+  pruneUnsent(entry => (entry.kind === 'reply' && !ids.has(entry.thread)) || (entry.kind === 'edit' && !rewordable.has(entry.comment)));
+  const left = !draftEdit.id && unsentList(entry => entry.kind === 'edit')[0];
+  if (left) {
+    Object.assign(draftEdit, { id: left.comment, text: left.text });
+  }
+}
+
+// Opens one where it was written, its box open with what was typed: the last typed in is the one a view
+// opens again, which it is made.
+async function openUnsent(entry) {
+  raiseUnsent(entry.id);
+  const thread = unsentThread(entry);
+  if (entry.kind === 'item') {
+    await showDrawer('overview');
+    return openItemBox({ title: entry.title });
+  }
+  if (entry.kind === 'folder') {
+    unfold(entry.path);
+    return openFolderBox(entry.path);
+  }
+  if (entry.kind === 'edit' && thread) {
+    Object.assign(draftEdit, { id: entry.comment, text: entry.text });
+  }
+  if (thread) {
+    await showThread(thread);
+    if (entry.kind === 'reply') {
+      diffView.replyIn(thread.id);
+    }
+    return drawThreads();
+  }
+  if (entry.kind === 'lines') {
+    const line = entry.target?.isFile ? undefined : entry.target?.start;
+    return entry.file?.startsWith('plain:') ? openPlain(entry.file.slice(6), line) : show(entry.file, line);
+  }
+}
+
+// Its rows: as the Comments drawer's rows are (rowText), or as the strip's (isStrip).
+function unsentRows(isStrip) {
+  return unsentList().map(entry => {
+    const { where, kind } = unsentRowWords(entry);
+    const row = document.createElement('li');
+    row.className = 'unsent';
+    const go = () => queued(() => openUnsent(entry));
+    const discard = parent => (button(parent, '✕', () => {
+      dropUnsent(entry.id);
+      closeUnsent(entry);
+      drawUnsent();
+    }, 'quiet').title = 'Discard what was written');
+    const text = entry.text.trim().replace(/\s+/g, ' ');
+    if (isStrip) {
+      row.append(Object.assign(span('where', where), { title: where }), span('state unsent', kind.toLowerCase()));
+      button(row, text, go).className = 'text';
+      discard(row);
+    } else {
+      const flow = row.appendChild(document.createElement('div'));
+      flow.className = 'rowText';
+      const head = flow.appendChild(span('rowEnds', ''));
+      discard(head);
+      const going = flow.appendChild(Object.assign(document.createElement('a'), { className: 'where', href: '#', textContent: where }));
+      going.addEventListener('click', event => {
+        event.preventDefault();
+        go();
+      });
+      flow.append(span('kind unsent', kind), span('state', 'not sent'));
+      flow.appendChild(span('note', text)).title = entry.text.trim();
+    }
+    row.title = `${kind}: written here, not sent; it reaches no one till sent`;
+    row.addEventListener('click', event => !event.target.closest('button, a') && go());
+    return row;
+  });
+}
+
+// Closes its box, where it is open on the page, as its ✕ in a list lets it go: what was typed goes with it.
+function closeUnsent(entry) {
+  diffView.closeUnsent(entry.id);
+  if (entry.kind === 'folder' && state.folderReply?.path === entry.path) {
+    state.folderReply = null;
+    drawList();
+  }
+  if (entry.kind === 'item' && state.itemReply?.title === entry.title) {
+    state.itemReply = null;
+    if (!byId('overview').hidden) {
+      renderOverview();
+    }
+  }
+  if (entry.kind === 'edit' && draftEdit.id === entry.comment) {
+    draftEdit.id = null;
+  }
+  const rendered = state.renderedReply;
+  if (rendered && (rendered.unsentId === entry.id || (rendered.thread && `reply:${rendered.thread}` === entry.id))) {
+    state.renderedReply = null;
+    state.renderedDrawn = null;
+  }
+  drawThreads();
+}
+
+// The lists drawn anew, as one was typed, sent or let go here or in another tab.
+function drawUnsent() {
+  drawWaiting();
+  if (!byId('comments').hidden) {
+    renderComments();
+  }
+}
+
 let commentsDrawn = '';
 function renderComments() {
   const threads = orderedThreads(true);
-  commentsDrawn = JSON.stringify([threads, state.agent]);
+  const unsent = unsentRows(false);
+  commentsDrawn = JSON.stringify([threads, state.agent, unsentList()]);
   const counts = {};
   for (const thread of threads) {
     counts[commentKind(thread)] = (counts[commentKind(thread)] || 0) + 1;
@@ -3463,13 +3623,13 @@ function renderComments() {
     count.title = `${counts[kind]} · ${commentKindWords[kind]()[counts[kind] === 1 ? 0 : 1]}`;
     return count;
   }));
-  if (!threads.length) {
+  if (!threads.length && !unsent.length) {
     const none = document.createElement('li');
     none.className = 'none';
     none.textContent = `No comment on the ${forge().change} yet. A line's Comment makes one.`;
     return byId('commentList').replaceChildren(none);
   }
-  byId('commentList').replaceChildren(...threads.map(thread => {
+  byId('commentList').replaceChildren(...unsent, ...threads.map(thread => {
     const row = document.createElement('li');
     const kind = commentKind(thread);
     row.dataset.thread = thread.id;
@@ -3555,7 +3715,7 @@ function drawCopyAllButton() {
 function drawComments() {
   drawResolvedButton();
   drawCopyAllButton();
-  if (!byId('comments').hidden && JSON.stringify([orderedThreads(true), state.agent]) !== commentsDrawn) {
+  if (!byId('comments').hidden && JSON.stringify([orderedThreads(true), state.agent, unsentList()]) !== commentsDrawn) {
     renderComments();
   }
   const foot = byId('outline').querySelector('.reviewFoot');
@@ -3573,15 +3733,18 @@ function drawComments() {
 function drawWaiting() {
   const { comments, delivery, agent } = state;
   const threads = state.isPrReview ? [] : orderedThreads();
-  const drawing = JSON.stringify({ comments, threads, delivery, agent, current: state.thread });
+  // Those not sent are listed there too, over the threads (unsentRows()); a PR's, in its Comments drawer.
+  const unsent = state.isPrReview ? [] : unsentList();
+  const drawing = JSON.stringify({ comments, threads, delivery, agent, current: state.thread, unsent });
   if (drawing === drawn.waiting) {
     return;
   }
   drawn.waiting = drawing;
-  byId('waiting').hidden = !threads.length;
+  byId('waiting').hidden = !threads.length && !unsent.length;
   const awaited = threads.filter(thread => thread.entries.at(-1).by === 'user' && !thread.goesTo).length;
-  byId('waitingButton').hidden = !threads.length;
-  byId('waitingButton').textContent = [`${threads.length} ${threadWord(threads.length)}`, awaited ? `${awaited} waiting for ${agent}` : '',
+  byId('waitingButton').hidden = !threads.length && !unsent.length;
+  byId('waitingButton').textContent = [threads.length ? `${threads.length} ${threadWord(threads.length)}` : '', unsent.length ? `${unsent.length} not sent` : '',
+    awaited ? `${awaited} waiting for ${agent}` : '',
     comments.length && delivery !== 'now' ? `${agent} takes them ${delivery === 'turn' ? 'when its turn ends' : 'with your next message in the chat'}` : '']
     .filter(Boolean).join(' · ');
   const rows = threads.map(thread => {
@@ -3601,7 +3764,7 @@ function drawWaiting() {
     }
     return row;
   });
-  byId('waitingList').replaceChildren(...rows);
+  byId('waitingList').replaceChildren(...(state.isPrReview ? [] : unsentRows(true)), ...rows);
 }
 
 // Shows or puts away the strip's list of threads: the strip's own press, and that of the count of threads.
@@ -3699,12 +3862,17 @@ function setResolves(id, resolved) {
 // What the user does to a comment or a thread, asked of the server (path, body) in turn with the page's
 // other asks: a refusal is said in a toast, and either way the page then reads the review anew. after:
 // taken(), once the server took it; drawn(), once the page has read anew, for what the reading does not draw.
+// A comment box's Send (threadBox()'s, entrySaid()'s) marks its place as sending (unsent.js): what was kept
+// of it as typed goes once the server takes it, and stays, unsent, where the server refuses it.
 function posted(path, body, { taken, drawn } = {}) {
+  const sending = takeSending();
   return queued(async () => {
     try {
       await asked(path, body);
+      dropUnsent(sending);
       taken?.();
     } catch (error) {
+      sendFailed(sending);
       toast(error.message);
     }
     await refresh();
@@ -3893,12 +4061,12 @@ function sizeListBySplitter() {
 async function main() {
   drawBehind();
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy, unsentWhere,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
     drawProgress,
@@ -4039,6 +4207,8 @@ async function main() {
   // once. One whose looks were held back (a browser does so to a page it does not show), or whose read is
   // long in coming, is behind too.
   document.addEventListener('visibilitychange', () => document.hidden || catchUp());
+  // A comment written, sent or let go in another tab of the review is listed or left out here too.
+  window.addEventListener('storage', event => event.key === `redpenUnsent${location.pathname}` && drawUnsent());
   window.addEventListener('pageshow', event => event.persisted && catchUp());
   let isLookWaiting = false;
   setInterval(() => {

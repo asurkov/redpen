@@ -42,7 +42,7 @@ that saves a file's text before the agent's first edit to it, and a way to hand 
 | `recorder.py` | the hook that records a session's edits, and what its shell commands change in a git work tree: each file's baseline, in `~/.redpen/code/<session>/`; it deletes the records idle for 30 days (`prune`) |
 | `review.py` | answers the review page's requests (`/code/…` on the server), hands the page's comments to Claude (`--wait`, the command Claude keeps waiting, and `--prompt-hook`, the hook), puts Claude's answer under a comment (`--answer`, with `--change` a link to the change made in answer), keeps the overview Claude writes when asked (`--outline`), and says which files their projects generate (`--generated`) |
 | `plugins/` | the kinds of review, each a plugin the server loads with `review.py` (`load_kinds()`): `session.py`, a session's edits as the recorder keeps them; `round.py`, a round of them a commit closed, to read; `git.py`, a git work tree's every change against a commit (`--git`). Each has a `Source` that decides what differs between kinds: whose the changes are, who comments reach, what a scope means, what follows a commit, where the newer text is |
-| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `forges.js` the places a review's threads come from and its drafts go to (GitHub, Gerrit, Google Docs), each a plug-in of the one thread box: its name, how its authors are called and, of a forge, what it calls a change, whether drafts are pushed to it and what Resolve does there, so that no other file asks for one by name; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
+| `page/` | the review page: `page.js` the page itself (the header, the list, the file bar, History, Commit, the overview, the keys), laid out as a patch's or as a doc's (`layPage()`: the doc page, a review of docs alone); `drawers.js` the drawer those three open in, one at a time: Overview's and History's docked at the right while the code keeps 760px beside them, else floating over the code's right side, Commit's a popover under its button; `views/` the views a file shows in, each a plug-in the page picks by how it applies to the file (`views/index.js` says what the page asks of one): the code view (the diff editor, `editor.js`), the rendered one over it (`rendered.js`'s doc, its buttons under the current change and its threads), the images, the note; `places.js` where a thread stands in its text, for every view; `unsent.js` the comments written and not sent, kept in the browser as typed; `forges.js` the places a review's threads come from and its drafts go to (GitHub, Gerrit, Google Docs), each a plug-in of the one thread box: its name, how its authors are called and, of a forge, what it calls a change, whether drafts are pushed to it and what Resolve does there, so that no other file asks for one by name; `ui.js` the small pieces they share (a menu under a button, the clipboard) |
 | `find_session.py` | finds a Claude desktop session by an alias (kept in `~/.claude/session-aliases.json` by `--alias`, the `/alias` command's) or by the title its sidebar shows and prints its ids, the current one and those before each `/clear`, with which of them hold recorded edits: what `/redpen @title` opens another session's review by. It reads the app's own session files (`~/Library/Application Support/Claude/claude-code-sessions/`), an undocumented format |
 | `cursor.py` | writes the record into Cursor as its inline diffs |
 | `extension/` | redpen in Cursor: a status-bar item, "redpen · N to review", that opens the review |
@@ -424,6 +424,20 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   one of its own, at once while the session is idle, else as its turn ends ([code/ in Claude
   Code](#code-in-claude-code)). The comment box and the thread say which: "Goes to Claude at once",
   "when its turn ends", or "with your next message in the chat".
+- A comment written and not sent is kept as it is typed, from its first key (`code/page/unsent.js`): in
+  the browser's own storage (`localStorage`, one record per review page), never on the server, so it
+  reaches no session, by the waiting command, the prompt hook or the mod, until it is sent. Every box
+  keeps its text so: a new comment on lines (in the source or under a rendered doc, one record for both,
+  its lines found again as a thread's are), a reply in a thread, **Ask Claude**, a draft's **Edit** (only
+  while it reads otherwise than the draft), and an overview item's or a folder's box. Another file opened,
+  the page loaded again, or the page in another tab of the same browser, the box is open again in its
+  place, with what was typed, without taking the keys: in a file, the last one typed in, the others
+  listed. The Comments drawer, else the strip at the bottom, lists them over the threads, each **Unsent**
+  (**Unsent reply**, **Unsent edit**), grey, its border dashed, "N not sent" in the count: a click opens
+  its box, **✕** lets it go and closes it. Send takes it off once the server has the comment; a send the
+  server refused leaves it. Cancel, the box's ✕, Esc and a field emptied let it go, as does its thread
+  gone or its draft no longer one; one untouched for 30 days goes as a page loads. Another browser, the
+  Browser pane against Chrome say, has its own.
 - **Generated files** fold into "N generated" at the end of the list, with **Accept generated** for
   those with something pending, as one History line: the files the project's `.gitattributes` marks
   `linguist-generated` (as GitHub reads it), and where it says nothing, lockfiles (`package-lock.json`,
@@ -515,9 +529,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   on a text that changed since the page showed it is refused, and the page shows it anew. It reads
   the review one read at a time: while one waits for the server's answer, the next looks ask for
   none, so a slow server gets no pile of them.
-- Nothing is drawn anew under a comment being written (`isWriting()`: a comment box or a reply open over
-  the code, the offer of one on a selection, a field of the page or of its frame that has the keys or
-  holds text, text selected; not the editor's own fields, its Find box with a search in it among them):
+- Nothing is drawn anew under a comment being written (`isWriting()`: a comment box or a reply over the
+  code whose field has the keys, the offer of one on a selection, a field of the page or of its frame that
+  has the keys or holds text no record keeps (a box left alone loses nothing: its text is kept as typed,
+  above), text selected; not the editor's own fields, its Find box with a search in it among them):
   the open file changed or gone is held back, and a bar at the bottom says so ("This file changed. It is
   drawn anew once your comment is sent or closed."). **Show now** draws it
   at once, the comment box opened again on its lines with what was typed and the caret where it was, a

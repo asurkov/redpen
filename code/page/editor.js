@@ -3,6 +3,7 @@
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
 import { outside } from './ui.js';
+import { armSending, dropUnsent, keepUnsent, newUnsentId, unsentList, unsentOf } from './unsent.js';
 
 const languageByEnding = {
   cc: 'cpp',
@@ -231,6 +232,7 @@ export class DiffView {
     // The same file drawn anew ('kept': its text changed on disk, say) keeps the comment being written, its
     // box opened again on its lines with what was typed, the caret where it was; and the reply being written.
     const keptBox = place === 'kept' && this.widgets?.box ? this.box : null;
+    const keptReply = place === 'kept' ? this.reply : null;
     this.dropWidget('offer');
     this.dropWidget('box');
     this.canComment = canComment;
@@ -262,20 +264,68 @@ export class DiffView {
     }
     // The editor dropped the threads' zones with the texts it showed.
     this.threadsDrawn = '';
-    if (place !== 'kept' || !threads?.some(thread => thread.id === this.reply?.thread)) {
+    if (!threads?.some(thread => thread.id === keptReply?.thread)) {
       this.reply = null;
+    }
+    // A reply left unsent in one of the file's threads (unsent.js) is open in it again, with what was typed.
+    const ids = new Set((threads || []).map(thread => thread.id));
+    const leftReply = !this.reply && canComment && unsentList(entry => entry.kind === 'reply' && ids.has(entry.thread))[0];
+    if (leftReply) {
+      this.reply = { thread: leftReply.thread, text: leftReply.text, isQuiet: true };
     }
     this.mark(threads);
     const lineCount = this.shown.getModel().getLineCount();
     if (keptBox && keptBox.target.anchor <= lineCount && keptBox.target.end <= lineCount) {
       this.openBox(keptBox.target, keptBox.writing);
+    } else if (canComment) {
+      this.openLeftBox();
     }
   }
 
-  // Whether a comment is being written over the text: its box open, or the offer of one on the text
-  // selected, either of which a drawing of the file anew takes away; or a reply in a thread.
+  // The file's comment on lines left unsent (unsent.js), the last typed in, opened again at its lines as they
+  // read now, with what was typed: on the text it was made on, where the view shows that text.
+  openLeftBox() {
+    const file = this.handlers.fileOf?.();
+    const sides = [this.sides.left, this.sides.right];
+    const left = unsentList(entry => entry.kind === 'lines' && entry.file === file && sides.includes(entry.target?.side))[0];
+    const target = left && this.placedTarget(left);
+    if (target) {
+      this.openBox(target, { text: left.text, unsentId: left.id, isQuiet: true });
+    }
+  }
+
+  // Where a comment left unsent (its target and the lines it was on, left.lines, as linesTarget() says them)
+  // stands in the text shown now: its lines found again as a thread's are; nothing where they are past the text.
+  placedTarget(left) {
+    const { target } = left;
+    const model = target.isRemoved ? this.editor.getOriginalEditor().getModel() : this.shown.getModel();
+    const count = model.getLineCount();
+    const shownCount = this.shown.getModel().getLineCount();
+    if (target.isFile) {
+      return { ...target, start: 1, end: shownCount, anchor: 1 };
+    }
+    const { start, end } = left.lines ? placed(left.lines, line => model.getLineContent(line), count) : target;
+    const moved = target.isRemoved ? 0 : start - target.start;
+    const anchor = Math.max(1, Math.min(target.anchor + moved, shownCount));
+    return start >= 1 && end <= count ? { ...target, start, end, anchor } : null;
+  }
+
+  // Closes the box or the reply whose text unsent.js keeps as id, where one is open: let go from a list.
+  closeUnsent(id) {
+    if (this.widgets?.box && this.box?.writing.unsentId === id) {
+      this.dropWidget('box');
+    }
+    if (this.reply && `reply:${this.reply.thread}` === id) {
+      this.replyIn(null);
+    }
+  }
+
+  // Whether a comment is being written over the text, which a drawing of the file anew would disturb: the
+  // offer of one on the text selected; a box or a reply whose field has the keys, or whose text is kept
+  // nowhere else. A box or a reply left alone is drawn again with its text (unsent.js keeps it as typed).
   isWriting() {
-    return Boolean(this.widgets?.box || this.widgets?.offer || this.reply);
+    const isTyping = writing => writing && (writing.hasKeys || (writing.text.trim() && !writing.unsent));
+    return Boolean(this.widgets?.offer || isTyping(this.widgets?.box && this.box?.writing) || isTyping(this.reply));
   }
 
   // The view's place in the text: its first line and where that line's top is against the view's.
@@ -486,8 +536,9 @@ export class DiffView {
     });
     this.threadZones.forEach(zone => this.threadSizes.observe(zone.domNode.firstChild));
     this.shown.setScrollTop(top);
+    // A reply opened takes the keys; one opened again unsent (show()) waits for a click.
     const input = this.threadZones.map(zone => zone.domNode.querySelector('textarea')).find(Boolean);
-    if (input) {
+    if (input && !this.reply?.isQuiet) {
       focusLaidOut(input, () => this.bringUp(input));
     }
   }
@@ -497,10 +548,10 @@ export class DiffView {
     return [];
   }
 
-  // Opens the reply of a thread, or with nothing closes the one open; what was typed is kept while
-  // the threads are drawn again around it.
+  // Opens the reply of a thread, with what was typed there and not sent (unsent.js), or with nothing closes the
+  // one open; what was typed is kept while the threads are drawn again around it.
   replyIn(thread) {
-    this.reply = thread ? { thread, text: '' } : null;
+    this.reply = thread ? { thread, text: unsentOf(`reply:${thread}`)?.text || '' } : null;
     this.mark(this.threads);
   }
 
@@ -581,6 +632,7 @@ export class DiffView {
       agent: this.agent,
       delivery: this.delivery,
       isCurrent: thread.id === this.currentThread,
+      unsent: { id: `reply:${thread.id}`, kind: 'reply', thread: thread.id, file: this.handlers.fileOf?.(), where: this.handlers.whereOf?.(thread) },
         send: (text, asked) => {
         const { side, start, end, quote, anchor, anchorSide } = thread;
         this.handlers.comment({ side, start, end, quote, anchor, anchorSide, text, thread: thread.id, ...asked });
@@ -750,10 +802,19 @@ export class DiffView {
   }
 
   // Opens the box of a comment on target at its lines: threadBox()'s, under the words that say what it is on.
-  // writing: what was typed in it before it was drawn anew (show()), the caret where it was.
-  openBox(target, writing = { text: '' }) {
+  // writing: what was typed in it before it was drawn anew (show()), the caret where it was; else what was
+  // typed in a box on the same lines and not sent (unsent.js). writing.unsentId names its place there;
+  // writing.isQuiet, a box opened again by the page, not by the user, leaves the keys where they are.
+  openBox(target, writing) {
     this.dropWidget('offer');
     this.dropWidget('box');
+    const file = this.handlers.fileOf?.();
+    if (!writing) {
+      const same = ['side', 'start', 'end', 'isFile', 'isRemoved'];
+      const left = unsentList(entry => entry.kind === 'lines' && entry.file === file
+        && same.every(name => Boolean(entry.target?.[name]) === Boolean(target[name]) && (typeof target[name] !== 'number' || entry.target[name] === target[name])))[0];
+      writing = left ? { text: left.text, unsentId: left.id } : { text: '', unsentId: newUnsentId('lines') };
+    }
     this.box = { target, writing };
     const node = document.createElement('div');
     node.className = 'commentWidget';
@@ -776,6 +837,18 @@ export class DiffView {
       placeholder: words.placeholder(target.isFile ? 'file' : 'change'),
       inText,
       suggested: canSuggest ? Array.from({ length: target.end - target.start + 1 }, (_, at) => shown.getLineContent(target.start + at)).join('\n') : undefined,
+      // Kept as typed till sent: what it is on, and its lines as found again (placedTarget()).
+      unsent: writing.unsentId && file ? {
+        id: writing.unsentId,
+        kind: 'lines',
+        file,
+        target: { side: target.side, start: target.start, end: target.end, anchor: target.anchor, quote: target.quote,
+          ...(target.isFile ? { isFile: true } : {}), ...(target.isRemoved ? { isRemoved: true } : {}) },
+        lines: target.isFile ? null : linesTarget(target.side, target.start, target.end, target.quote,
+          line => (target.isRemoved ? this.editor.getOriginalEditor().getModel() : shown).getLineContent(line),
+          (target.isRemoved ? this.editor.getOriginalEditor().getModel() : shown).getLineCount()),
+        where: this.handlers.whereOf?.({ ...target, key: file }),
+      } : undefined,
       // asked: {ask: true} where it is asked of the agent, not drafted for GitHub.
       send: (text, asked) => {
         // Removed lines are counted in the text they were removed from.
@@ -800,7 +873,9 @@ export class DiffView {
     this.shown.revealLineInCenterIfOutsideViewport(target.anchor);
     const shownLines = target.side === this.sides.right && !target.isFile ? target : null;
     this.addWidget('box', node, { lineNumber: target.anchor, column: 1 }, false, this.barsUnder(target.anchor, shownLines));
-    focusLaidOut(box.querySelector('textarea'));
+    if (!writing.isQuiet) {
+      focusLaidOut(box.querySelector('textarea'));
+    }
   }
 
   // yields: the change bars the widget stands over, by their changes' places, hidden while it is open.
@@ -922,8 +997,17 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // this one. For a comment being written: its placeholder; inText, why a PR's would go into
 // the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
 // Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
-// which its ✕ closes, with no Cancel.
+// which its ✕ closes, with no Cancel. unsent: the box's place ({id, kind, where, …}), where what is typed in it
+// is kept till it is sent (unsent.js): Cancel, ✕ and Escape let it go, and Send once the server took it.
 export function threadBox(thread, writing, on) {
+  if (on.unsent && writing) {
+    const { cancel } = on;
+    on = { ...on, cancel: () => {
+      dropUnsent(on.unsent.id);
+      cancel();
+    } };
+    writing.unsent = on.unsent.id;
+  }
   const box = document.createElement('div');
   box.className = on.head ? 'commentBox'
     : `thread${lastSaid(thread)?.by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
@@ -1123,12 +1207,21 @@ export function threadBox(thread, writing, on) {
     if (writing.input && writing.input.value === writing.text) {
       input.setSelectionRange(writing.input.selectionStart, writing.input.selectionEnd, writing.input.selectionDirection);
     }
+    // Kept as typed, the first key on (unsent.js); the field says so, for the page's isWriting().
+    const keep = () => on.unsent && keepUnsent(on.unsent, input.value);
+    if (on.unsent) {
+      input.dataset.unsent = on.unsent.id;
+    }
     input.addEventListener('input', () => {
       writing.text = input.value;
+      keep();
     });
     // Whether the field has the keys, for the box drawn anew: so while it does, and when it went with the
     // box (a rendered doc shown anew takes it away); not once the keys went elsewhere on the page.
-    input.addEventListener('focus', () => (writing.hasKeys = true));
+    input.addEventListener('focus', () => {
+      writing.hasKeys = true;
+      writing.isQuiet = false;
+    });
     input.addEventListener('blur', () => setTimeout(() => {
       if (input.isConnected && input.ownerDocument.activeElement !== input) {
         writing.hasKeys = false;
@@ -1137,8 +1230,9 @@ export function threadBox(thread, writing, on) {
     // In a thread on the forge the reply is a draft, Enter's, or asked of the agent to draft (Ask), with
     // what it should say, or nothing: then it drafts the reply as it sees fit.
     const askedDraft = `Draft the reply to this thread${thread?.origin ? ` on ${thread.origin}` : ''}.`;
+    // Sent, what was kept of it goes once the server takes it (the page's posted()).
     const send = (asked = isAsking ? { ask: true } : {}) => (input.value.trim() || (isTheirs && asked.ask))
-      && on.send(input.value.trim() || askedDraft, asked);
+      && (on.unsent && armSending(on.unsent.id), on.send(input.value.trim() || askedDraft, asked));
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -1158,6 +1252,7 @@ export function threadBox(thread, writing, on) {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);
         writing.text = input.value;
+        keep();
       }, 'quiet').title = suggestTitle;
     }
     if (!on.head) {
@@ -1481,7 +1576,7 @@ export const lastSaid = thread => (thread?.asked?.length ? thread.asked : thread
 // long as the redraw takes, so that every drawing sees it (the source's, under a rendered doc, and the doc's
 // own), and the one in sight takes the keys.
 function startEdit(entry, redraw) {
-  Object.assign(draftEdit, { id: entry.id, text: entry.text, isOpening: true });
+  Object.assign(draftEdit, { id: entry.id, text: unsentOf(`edit:${entry.id}`)?.text ?? entry.text, isOpening: true });
   redraw();
   draftEdit.isOpening = false;
 }
@@ -1509,9 +1604,16 @@ export function entrySaid(row, head, entry, quote, on) {
   }
   const input = row.appendChild(document.createElement('textarea'));
   input.value = draftEdit.text;
-  input.addEventListener('input', () => (draftEdit.text = input.value));
-  const save = () => input.value.trim() && on.save(entry.id, input.value);
+  // Kept as reworded till saved (unsent.js), unless it reads as the draft does.
+  const unsent = { id: `edit:${entry.id}`, kind: 'edit', comment: entry.id };
+  input.dataset.unsent = unsent.id;
+  input.addEventListener('input', () => {
+    draftEdit.text = input.value;
+    keepUnsent(unsent, input.value === entry.text ? '' : input.value);
+  });
+  const save = () => input.value.trim() && (armSending(unsent.id), on.save(entry.id, input.value));
   const cancel = () => {
+    dropUnsent(unsent.id);
     draftEdit.id = null;
     on.redraw();
   };

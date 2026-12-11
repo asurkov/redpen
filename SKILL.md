@@ -87,6 +87,9 @@ the user's next message, or, in Claude Code with redpen's mod, with the redpen p
 ("2 new comments on the review page."), which the mod sends while you are idle or as your turn ends:
 answer those the same way. While a git review of the session's has no command waiting and no mod sends
 its comments on, the hook says so with the prompt: start the command then.
+A comment the user has typed and not sent stays in their browser (the page keeps it as typed, and opens
+it again in its box after another file or a reload): nothing of it reaches you, by any of these, until they
+send it.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your
