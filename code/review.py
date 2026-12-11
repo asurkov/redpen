@@ -2798,7 +2798,7 @@ def commit_draft(session, is_kept, failed=None):
 def draft(name):
     """Keeps the comments on stdin, JSON, as drafts for its forge (GitHub, Gerrit) on the page of a PR's or a
     CL's review, the agent's for the user to read, delete and post (plugins/revisions.py's add_drafts()),
-    and says where each goes."""
+    the forge asked again first where what the record has is old (fresh_forge()), and says where each goes."""
     try:
         data = json.load(sys.stdin)
     except ValueError as e:
@@ -2808,6 +2808,8 @@ def draft(name):
         add = getattr(review.source, 'add_drafts', None)
         if not add:
             raise Refusal(400, 'Only a review of a PR or a CL takes drafts: what you have to say of another review, say in the chat.')
+        # The forge asked again where what the record has is old: a thread made there since takes a reply.
+        review.source.fresh_forge()
         kept = add(data)
     except Refusal as e:
         sys.exit(str(e))
@@ -2829,8 +2831,7 @@ def forge_threads(name):
         forge = getattr(review.source, 'forge', None)
         if not forge:
             raise Refusal(400, 'Only a review of a PR or a CL has threads on a forge.')
-        if time.time() - (review.source.forge_cache().get('checked') or 0) > forge.api.FRESH:
-            review.source.ask_forge()
+        review.source.fresh_forge()
         threads = forge.threads()
         drafted = [comment for comment, _ in review.source.drafted()]
     except Refusal as e:

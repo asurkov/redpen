@@ -856,7 +856,10 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,
   each with its id and whose it is; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one
-  (`Source.add_drafts()`), the agent's draft till you accept or reword it. Both serve a PR's review too.
+  (`Source.add_drafts()`), the agent's draft till you accept or reword it. Both serve a PR's review too,
+  and both ask the forge again first where the record's copy is older than five minutes, as a page load
+  does (`Source.fresh_forge()`): each review of a CL, the work tree's and the commit's, has its own copy,
+  and one whose page is not open is read by nothing else.
 - A work tree's review (`--tree`) keeps its drafts where the CL's own review does, in that review's
   record (`Source.drafts_place()`), so a draft made on either page is on both; a reply stands under
   its thread where that thread is in the page's own texts (`drafted_threads()`), and another draft is

@@ -2681,6 +2681,25 @@ class GerritChange(unittest.TestCase):
         self.assertRegex(under, r"Draft \w+, Claude's, for the user to accept, not on Gerrit yet:\n```\nReworded\.\n```")
         self.assertRegex(said[said.index("1 draft on the page in no thread of Gerrit's:"):], r"a\.cc:3\nDraft \w+, .*\n```\nA note\.")
 
+    def test_a_reply_drafted_by_the_command_asks_gerrit_again_where_what_the_record_has_is_old(self):
+        told = self.told()
+        told['data']['comments'].append({**told['data']['comments'][0], 'id': 'c9', 'text': 'New since.', 'time': '2026-12-09T10:00:00Z'})
+        drafted = lambda: review.draft(self.rv.session)
+        with mock.patch('sys.stdin', io.StringIO(json.dumps({'comments': [{'thread': 'gr-c9', 'text': 'Done.'}]}))), \
+                contextlib.redirect_stdout(io.StringIO()), mock.patch.object(self.gerrit, 'fetch', return_value=told) as fetched:
+            # Fresh: Gerrit is not asked, and a thread it has not told of is none.
+            with self.assertRaises(SystemExit) as refused:
+                drafted()
+            self.assertIn('no thread gr-c9', str(refused.exception))
+            self.assertFalse(fetched.called)
+        cache = self.rv.source.forge_cache()
+        write(self.rv.folder, {'gerrit.json': json.dumps({**cache, 'checked': time.time() - 3600})})
+        with mock.patch('sys.stdin', io.StringIO(json.dumps({'comments': [{'thread': 'gr-c9', 'text': 'Done.'}]}))), \
+                contextlib.redirect_stdout(io.StringIO()), mock.patch.object(self.gerrit, 'fetch', return_value=told) as fetched:
+            drafted()
+        self.assertTrue(fetched.called)
+        self.assertEqual([c['replyTo'] for c, _ in self.rv.source.drafted()], ['gr-c9'])
+
     def test_a_work_tree_review_has_a_thread_on_a_file_the_work_tree_renamed_on_the_file_as_named_now(self):
         git(self.top, 'checkout', '-q', 'cl')
         test_text = ''.join(f't{n}\n' for n in range(1, 9))

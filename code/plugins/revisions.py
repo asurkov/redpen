@@ -1298,6 +1298,13 @@ class Source:
         if self.forge and self.of.get('tree'):
             reread(self.review, lock)
 
+    def fresh_forge(self):
+        """Asks the forge again where what the record has of it is older than the forge's FRESH, as a page
+        load does, for a command that reads it with no page loaded (review.py --threads, --draft): a thread
+        made, answered or resolved there since is known to it."""
+        if self.forge and time.time() - (self.forge_cache().get('checked') or 0) > self.forge.api.FRESH:
+            self.ask_forge()
+
     def ask_forge(self):
         """Asks the forge for the change's comments and the change itself again (its fetch()) and keeps what
         it said in the record (forge_cache()): what it had, where the forge is not reached. Returns it."""
