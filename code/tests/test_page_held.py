@@ -1,7 +1,7 @@
 """The review page in a browser: the open file changed on disk is drawn anew at once unless a comment is being
 written over it, when the bar says the file changed; Monaco's Find box, a search typed in it, is not a comment;
 Show now draws the file, and a look with nothing new does not bring the bar back; an accept made on the page
-under the comment is the user's own doing, drawn at once, in place, with no bar.
+under the comment is the user's own doing, drawn at once, in place, with no bar; one made elsewhere is held.
 
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
 WebSocket); skipped where either is missing. The server is redpen's own, on a free port, over the
@@ -120,6 +120,20 @@ steps['box kept after the accept'] = await evaluate(`${box}?.value`);
 writeFileSync(file, 'one\nTWO\nthree\nfour\nfive\nsix\n');
 steps['held at a change after'] = await until(held, 'the bar at a change after the accept').catch(() => false);
 steps['drawn under the comment after'] = await evaluate(shows('six'));
+
+// Accepted whole from elsewhere (the mod's Accept all) under the comment: it leaves Pending, which holds it; Show
+// now draws it as it is, out of that view, and looks with nothing new leave the bar away.
+await evaluate(`(document.querySelector('#held button').click(), true)`);
+// Either side may hold TWO once it is accepted: any of the editors shows six.
+await until(`document.getElementById('held').hidden && monaco.editor.getEditors().some(editor => editor.getModel()?.getValue().includes('six'))`, 'six drawn by Show now');
+const { origin, pathname } = new URL(pageUrl);
+await fetch(`${origin}/code/api/${pathname.split('/').at(-2)}/accept-all`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', Origin: origin } });
+steps['held at an accept from elsewhere'] = await until(held, 'the bar after an accept from elsewhere').catch(() => false);
+await evaluate(`(document.querySelector('#held button').click(), true)`);
+await until(`document.getElementById('held').hidden`, 'the bar gone at Show now');
+await quiet();
+steps['held after Show now of the accepted, quiet'] = await evaluate(held);
+steps['box kept after Show now of the accepted'] = await evaluate(`${box}?.value`);
 console.log(JSON.stringify({ steps }));
 ws.close();
 process.exit(0);
@@ -192,6 +206,10 @@ class HeldDrawingInTheBrowser(unittest.TestCase):
         self.assertEqual(steps['box kept after the accept'], 'half a thought')
         self.assertTrue(steps['held at a change after'])
         self.assertFalse(steps['drawn under the comment after'])
+        # Accepted whole from elsewhere: held; Show now draws it out of Pending, and the bar stays away.
+        self.assertTrue(steps['held at an accept from elsewhere'])
+        self.assertFalse(steps['held after Show now of the accepted, quiet'])
+        self.assertEqual(steps['box kept after Show now of the accepted'], 'half a thought')
 
 
 if __name__ == '__main__':
