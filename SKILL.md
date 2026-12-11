@@ -94,7 +94,9 @@ answer those the same way. While a git review of the session's has no command wa
 its comments on, the hook says so with the prompt: start the command then.
 A comment the user has typed and not sent stays in their browser (the page keeps it as typed, and opens
 it again in its box after another file or a reload): nothing of it reaches you, by any of these, until they
-send it.
+send it. Sent, it goes once: its box's **Revise** (and **Add reply**, **Ask**, …) is held, taking no click,
+till the server has it, and comes back only where the server refused it. Any other button whose action goes
+on after the click (**Accept**, **Resolve**, **Push**, a file opened, …) is held so till it is done.
 
 Each comment names its file and lines and quotes them as the user saw them, and carries its id; one on
 "the whole file" quotes nothing. A comment "of the accepted text" or "of the file as it was before your

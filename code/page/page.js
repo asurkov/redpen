@@ -3,7 +3,7 @@ import { DiffView, button, commentWords, draftEdit, isNestedReply, isReadyDraft,
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
-import { byId, copied, outside, span, toggleMenu } from './ui.js';
+import { actOnClick, byId, copied, outside, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
 import { createRenderedView } from './views/rendered.js';
@@ -2006,7 +2006,7 @@ function drawList() {
     made.title = file.path;
     made.append(span(`mark${recorded && !recorded.pending ? ' done' : ''}`, !recorded ? '' : !recorded.pending ? '✓' : recorded.accepted ? '◐' : ''));
     made.append(span('name', nameOf(file.path)));
-    made.addEventListener('click', () => showPlain(file.path));
+    actOnClick(made, () => showPlain(file.path));
     return made;
   };
   const fileRow = (file, depth) => {
@@ -2052,7 +2052,7 @@ function drawList() {
       made.appendChild(span('state again', 'rebased')).title = 'The branch was rebased, and what was accepted in this file did not fit the new base: nothing of it is accepted now, look at it again';
     }
     made.append(...counts(isFaded ? file.all : file[state.view]));
-    made.addEventListener('click', () => queued(() => show(file.key)));
+    actOnClick(made, () => queued(() => show(file.key)));
     return made;
   };
   // A folder's row folds what is in it. It says how far the changed files in it are, ✓ and ◐ as a
@@ -2148,7 +2148,7 @@ function drawList() {
             // The fold is not the button's.
             event.preventDefault();
             event.stopPropagation();
-            actFolder(action, folder, acted);
+            return actFolder(action, folder, acted);
           }, 'quiet');
           const count = `${acted.length} file${acted.length === 1 ? '' : 's'}`;
           made.title = { accept: `Accept the ${count} in it`, unaccept: `Unaccept the ${count} in it` }[action];
@@ -2195,7 +2195,7 @@ function drawList() {
       more.textContent = `${folder.hidden} more`;
       more.title = `Show every file of ${folder.path}`;
       more.style.setProperty('--depth', depth);
-      more.addEventListener('click', () => widen(folder.path, true));
+      actOnClick(more, () => widen(folder.path, true));
       rows.push(more);
     }
     if (folder.more) {
@@ -2235,7 +2235,7 @@ function drawList() {
       button(head, 'Accept generated', event => {
         event.preventDefault();
         event.stopPropagation();
-        actGenerated(pending);
+        return actGenerated(pending);
       }, 'quiet').title = `Accept the ${pending.length} generated file${pending.length === 1 ? '' : 's'} with something pending, as one History line`;
     }
     fold.append(...rowsOf(treeOf(generated, isFull ? state.top : workRoot()), 0));
@@ -2460,12 +2460,9 @@ function renderCommit() {
           const row = fileRow(group.appendChild(document.createElement('button')), left);
           row.className = 'commitFile out';
           row.title = `${row.title}\nOpen it in the review`;
-          row.addEventListener('click', () => {
+          actOnClick(row, () => {
             const file = state.files.find(candidate => candidate.path === left.path);
-            if (!file) {
-              return;
-            }
-            queued(() => show(file.key));
+            return file && queued(() => show(file.key));
           });
         }
       }
@@ -3884,12 +3881,15 @@ function setResolves(id, resolved) {
 // other asks: a refusal is said in a toast, and either way the page then reads the review anew. after:
 // taken(), once the server took it; drawn(), once the page has read anew, for what the reading does not draw.
 // A comment box's Send (threadBox()'s, entrySaid()'s) marks its place as sending (unsent.js): what was kept
-// of it as typed goes once the server takes it, and stays, unsent, where the server refuses it.
+// of it as typed goes once the server takes it, and stays, unsent, where the server refuses it. Resolves, once
+// the page is drawn anew, to whether the server took it: the box's buttons come back where it did not.
 function posted(path, body, { taken, drawn } = {}) {
   const sending = takeSending();
   return queued(async () => {
+    let isTaken = false;
     try {
       await asked(path, body);
+      isTaken = true;
       dropUnsent(sending);
       taken?.();
     } catch (error) {
@@ -3898,6 +3898,7 @@ function posted(path, body, { taken, drawn } = {}) {
     }
     await refresh();
     await drawn?.();
+    return isTaken;
   });
 }
 
@@ -4105,7 +4106,7 @@ async function main() {
   fileViews = [codeView, renderedView, imagesView, createNoteView(shell)];
   state.chosen = keptChoices(fileViews, state.isDocPage);
   state.isFlat = keptFlatChoice();
-  byId('flatButton').addEventListener('click', () => showFlat(!state.isFlat));
+  actOnClick(byId('flatButton'), () => showFlat(!state.isFlat));
   byId('moreButton').addEventListener('click', () => toggleMenu(byId('moreButton'), docMenu()));
   byId('roundButton').addEventListener('click', () => toggleMenu(byId('roundButton'), roundItems()));
   byId('copyButton').addEventListener('click', openCopy);
@@ -4117,14 +4118,14 @@ async function main() {
   // The count of threads, or the place of the one in sight, is a way to their list; ‹ and › round it step
   // through them, as Shift+t and t do.
   byId('threadsButton').addEventListener('click', toggleThreadsList);
-  byId('copyAllButton').addEventListener('click', copyDrafts);
-  byId('resolvedButton').addEventListener('click', () => {
+  actOnClick(byId('copyAllButton'), copyDrafts);
+  actOnClick(byId('resolvedButton'), () => {
     state.showResolved = !state.showResolved;
     localStorage.setItem(keptResolvedShown, state.showResolved ? 'yes' : '');
-    queued(() => refresh().catch(() => {}));
+    return queued(() => refresh().catch(() => {}));
   });
-  byId('previousThread').addEventListener('click', () => stepThread('previous'));
-  byId('nextThread').addEventListener('click', () => stepThread('next'));
+  actOnClick(byId('previousThread'), () => stepThread('previous'));
+  actOnClick(byId('nextThread'), () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
     iconed(made, made.dataset.icon);
   }
@@ -4133,22 +4134,22 @@ async function main() {
   fileBarSizes.observe(byId('fileBar'));
   fileBarSizes.observe(byId('fileButtons'));
   byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
-  byId('acceptAllButton').addEventListener('click', acceptAll);
-  byId('pushButton').addEventListener('click', () => (state.canPush ? push() : copyDrafts()));
-  byId('publishButton').addEventListener('click', () => runGoogleDocs('publish'));
-  byId('refreshButton').addEventListener('click', () => runGoogleDocs('refresh'));
+  actOnClick(byId('acceptAllButton'), acceptAll);
+  actOnClick(byId('pushButton'), () => (state.canPush ? push() : copyDrafts()));
+  actOnClick(byId('publishButton'), () => runGoogleDocs('publish'));
+  actOnClick(byId('refreshButton'), () => runGoogleDocs('refresh'));
   try {
     state.areUnchangedShown = localStorage.getItem(keptUnchangedShown) === 'yes';
   } catch {
     // A browser that keeps nothing: the unchanged files wait behind "N more".
   }
   byId('unchangedButton').classList.toggle('chosen', state.areUnchangedShown);
-  byId('unchangedButton').addEventListener('click', () => showUnchanged(!state.areUnchangedShown));
+  actOnClick(byId('unchangedButton'), () => showUnchanged(!state.areUnchangedShown));
   state.view = keptView();
-  byId('reviewedButton').addEventListener('click', () => showReviewed(state.view !== 'all'));
+  actOnClick(byId('reviewedButton'), () => showReviewed(state.view !== 'all'));
   sizeListBySplitter();
-  byId('previousChange').addEventListener('click', () => step('previous'));
-  byId('nextChange').addEventListener('click', () => step('next'));
+  actOnClick(byId('previousChange'), () => step('previous'));
+  actOnClick(byId('nextChange'), () => step('next'));
   // Esc in a field is the field's: a comment box drops its comment, say. The editor's text, read-only, is
   // no such field.
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
@@ -4165,7 +4166,7 @@ async function main() {
     },
     opener: byId('threadsButton'),
   });
-  byId('scopeButton').addEventListener('click', () => queued(async () => {
+  actOnClick(byId('scopeButton'), () => queued(async () => {
     await asked('/unscope', {});
     await refreshAll();
   }));
@@ -4179,9 +4180,9 @@ async function main() {
     onClose: markOutlined,
   });
   // In a PR's review the drawer's head is its text's: Write, and no ↑ and ↓ (renderOverview()).
-  byId('describeButton').addEventListener('click', () => describe(state.outline?.review ? 'text' : undefined));
-  byId('previousBlock').addEventListener('click', () => stepBlock('previous'));
-  byId('nextBlock').addEventListener('click', () => stepBlock('next'));
+  actOnClick(byId('describeButton'), () => describe(state.outline?.review ? 'text' : undefined));
+  actOnClick(byId('previousBlock'), () => stepBlock('previous'));
+  actOnClick(byId('nextBlock'), () => stepBlock('next'));
   byId('waitingButton').addEventListener('click', toggleWaitingList);
   document.addEventListener('keydown', takeKey, true);
   // A link to a page of the web opens apart (outside): in the Claude app, in the default browser. A click

@@ -21,6 +21,36 @@ export const outside = {
   },
 };
 
+// Wires a button to act(event) as it is clicked. An act that goes on after the click (it returns a promise: a
+// request to the server, a file shown) holds the button till it is done (heldButton()), so that a second
+// click, or a double click, does not do it again; one done at once leaves it as it was.
+export function actOnClick(made, act) {
+  made.addEventListener('click', event => {
+    if (made.classList.contains('acting')) {
+      return;
+    }
+    const done = act(event);
+    if (typeof done?.then === 'function') {
+      heldButton(made, true);
+      const release = () => heldButton(made, false);
+      done.then(release, release);
+    }
+  });
+  return made;
+}
+
+// Holds a button while what it does is under way, or lets it go: held, it is faded and takes no click
+// (.acting, actions.css), and says it is disabled. Not by its disabled, which the page sets as it draws, by
+// what there is to do: letting it go would undo that.
+export function heldButton(made, isHeld) {
+  made.classList.toggle('acting', isHeld);
+  if (isHeld) {
+    made.setAttribute('aria-disabled', 'true');
+  } else {
+    made.removeAttribute('aria-disabled');
+  }
+}
+
 export function span(kind, text) {
   const made = document.createElement('span');
   made.className = kind;

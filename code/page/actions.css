@@ -31,6 +31,16 @@
   cursor: default;
 }
 
+/* Any button of the page, and of a rendered doc's frame, which links this sheet too, while what it does is
+   under way (heldButton() in ui.js): it takes no click. Faded only once it has taken a moment, so that a
+   quick one, a file shown, a step to the next change, does not flicker; back at once when it is done. */
+button.acting,
+:is(.changeBar, .offerRow, .chip, .thread) button.acting {
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 0s 0.15s;
+}
+
 /* The action beside it, then on to the next change: close to it, and small. */
 .changeBar button.goOn,
 .offerRow button.goOn,

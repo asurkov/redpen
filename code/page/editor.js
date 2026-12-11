@@ -2,7 +2,7 @@
 // button and box, and under a commented line its thread: the comments and Claude's answers.
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
-import { outside } from './ui.js';
+import { actOnClick, heldButton, outside } from './ui.js';
 import { armSending, dropUnsent, keepUnsent, newUnsentId, raiseUnsent, unsentList, unsentOf } from './unsent.js';
 
 const languageByEnding = {
@@ -1102,12 +1102,12 @@ export function addSuggestion(input, text) {
   input.focus();
 }
 
+// A button for act, held while an act that goes on after the click is under way (actOnClick()).
 export function button(parent, label, act, kind) {
   const made = parent.appendChild(document.createElement('button'));
   made.textContent = label;
   made.className = kind || '';
-  made.addEventListener('click', act);
-  return made;
+  return actOnClick(made, act);
 }
 
 // A change's button for an action and, close beside it, ↓: the same, then on to the next change, as Space
@@ -1423,9 +1423,19 @@ export function threadBox(thread, writing, on) {
     // In a thread on the forge the reply is a draft, Enter's, or asked of the agent to draft (Ask), with
     // what it should say, or nothing: then it drafts the reply as it sees fit.
     const askedDraft = `Draft the reply to this thread${thread?.origin ? ` on ${thread.origin}` : ''}.`;
-    // Sent, what was kept of it goes once the server takes it (the page's posted()).
-    const send = (asked = isAsking ? { ask: true } : {}) => (input.value.trim() || (isTheirs && asked.ask))
-      && (on.unsent && armSending(on.unsent.id), on.send(input.value.trim() || askedDraft, asked));
+    // Sent, what was kept of it goes once the server takes it (the page's posted()). Sent once: from the
+    // first click, or Enter, till the server has answered, the box's buttons that send are held and send
+    // nothing more, in the box drawn anew meanwhile too (writing.isSending); they come back where the
+    // server refused it (on.send() resolves to whether it took it), for the user to send it again.
+    const send = (asked = isAsking ? { ask: true } : {}) => {
+      if (writing.isSending || !(input.value.trim() || (isTheirs && asked.ask))) {
+        return;
+      }
+      on.unsent && armSending(on.unsent.id);
+      sendingIn(writing, true);
+      Promise.resolve(on.send(input.value.trim() || askedDraft, asked))
+        .then(isTaken => isTaken || sendingIn(writing, false), () => sendingIn(writing, false));
+    };
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -1451,18 +1461,24 @@ export function threadBox(thread, writing, on) {
     if (!on.head) {
       button(foot, 'Cancel', on.cancel, 'quiet');
     }
+    const sendButtons = [];
     // Beside Ask, the comment drafted for GitHub, as a PR's page with no one to ask makes every one.
     if (isAsking) {
-      button(foot, `Draft for ${forge.name}`, () => send({}), 'quiet').title = goesWords(on.agent, on.delivery, on.inText);
+      const drafting = button(foot, `Draft for ${forge.name}`, () => send({}), 'quiet');
+      drafting.title = goesWords(on.agent, on.delivery, on.inText);
+      sendButtons.push(drafting);
     }
     // In a thread on the forge: the agent asked to draft the reply, beside the draft Enter saves.
     if (isTheirs && on.canAsk) {
-      button(foot, `Ask ${on.agent}`, () => send({ ask: true }), 'quiet')
-        .title = `Ask ${on.agent} to draft the reply, as what you wrote says, or as it sees fit with nothing written: the draft is yours to accept, edit or post`;
+      const asking = button(foot, `Ask ${on.agent}`, () => send({ ask: true }), 'quiet');
+      asking.title = `Ask ${on.agent} to draft the reply, as what you wrote says, or as it sees fit with nothing written: the draft is yours to accept, edit or post`;
+      sendButtons.push(asking);
     }
-    button(foot, isTheirs ? 'Save draft'
+    sendButtons.push(button(foot, isTheirs ? 'Save draft'
       : isAsked ? 'Add reply' : draft ? `Ask ${on.agent}` : thread ? 'Add reply' : isAsking ? `Ask ${on.agent}`
-        : commentWords(on.agent, on.delivery).verb, () => send(), 'main');
+        : commentWords(on.agent, on.delivery).verb, () => send(), 'main'));
+    writing.sendButtons = sendButtons;
+    sendingIn(writing, Boolean(writing.isSending));
     writing.input = input;
   } else if (thread.origin) {
     elsewhereFoot(foot, thread, on.settle);
@@ -1497,6 +1513,13 @@ export function threadBox(thread, writing, on) {
     body.appendChild(on.replyBox());
   }
   return box;
+}
+
+// Whether a box being written (threadBox()'s writing) is sending what it says: its buttons that send, as the
+// box is drawn now, held while it is (heldButton()).
+function sendingIn(writing, isSending) {
+  writing.isSending = isSending;
+  writing.sendButtons?.forEach(made => heldButton(made, isSending));
 }
 
 // What a PR's or a CL's review's comment is, at a glance, by its colour (thread.css), here and in the
