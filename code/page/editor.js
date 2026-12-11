@@ -529,9 +529,11 @@ export class DiffView {
   // changes, or else on the current change; isGoingOn, then on to the next change.
   actByKey(key, isGoingOn = false) {
     const change = this.changes[this.current];
-    // A change with actions of its own takes the one that has the key, the selection aside.
+    // A change with actions of its own takes the one that has the key; the selected lines, those their
+    // review gives them (reviewSelected()).
     if (this.reviewOf) {
-      const [action, , , acted] = (change && this.reviewOf(change).actions.find(([, , actionKey]) => actionKey === key)) || [];
+      const selected = this.reviewSelected();
+      const [action, , , acted] = (selected.length ? selected : change ? this.reviewOf(change).actions : []).find(([, , actionKey]) => actionKey === key) || [];
       if (action) {
         this.handlers.act(action, acted, isGoingOn);
       }
@@ -549,6 +551,13 @@ export class DiffView {
   // Resolves once the editor has compared the texts last shown and put the view in its place.
   settled() {
     return this.afterDiff ? new Promise(resolve => (this.whenSettled = resolve)) : Promise.resolve();
+  }
+
+  // Where each change has actions of its own (reviewOf), what the selected lines take: [action, label, key,
+  // spans], Accept on what of them is pending, Unaccept on what is accepted; none with no text selected.
+  reviewSelected() {
+    const target = this.selectionTarget();
+    return target && this.reviewOf?.selected ? this.reviewOf.selected(target.start, target.end, this.changes) : [];
   }
 
   // The parts of the changes that lie in the selected lines; none with no text selected.
@@ -953,7 +962,10 @@ export class DiffView {
     const row = node.appendChild(document.createElement('div'));
     row.className = 'offerRow';
     const selected = this.selectedSpans();
-    if (selected.length) {
+    const reviewed = this.reviewSelected();
+    if (reviewed.length) {
+      this.actionButtons(row, null, false, reviewed);
+    } else if (selected.length) {
       this.actionButtons(row, selected, false);
     }
     button(row, commentWords(this.agent, this.delivery).verb, () => this.openBox(target));

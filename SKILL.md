@@ -74,7 +74,8 @@ alone, a doc shown rendered has the same ends and states, **Reviewed** picking w
 **Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
 everything, the file before the review against it now, each change with its state: "Accepted" with
 **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and **Show since** (what
-changed since alone, **Since** going back) for one edited after an accept.
+changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
+**Accept** for what of them is pending and **Unaccept** for what is accepted.
 
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:

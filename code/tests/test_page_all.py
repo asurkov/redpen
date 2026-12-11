@@ -111,6 +111,28 @@ steps['after since'] = (await barsRead()).map(bar => bar[0]);
 await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
 await until(`document.getElementById('reviewedButton').getAttribute('aria-pressed') === 'false' && document.querySelectorAll('#editor .changeBar').length === 2`, 'Pending again');
 steps['pending again'] = await barsRead();
+
+// Reviewed on, lines selected: what of them is pending takes Accept, what is accepted Unaccept, at the
+// selection. Lines 4 to 7, L4 edited after its accept and L7 accepted: both; Unaccept takes L4's and L7's.
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.querySelectorAll('#editor .changeBar').length === 3 && document.querySelector('#editor .changeBar .said')`, 'All again');
+const shownEditor = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('L7'))`;
+const offered = `[...document.querySelectorAll('#editor .offerRow button')].map(button => button.textContent)`;
+const select = (from, to) => evaluate(`(${shownEditor}.focus(), ${shownEditor}.setSelection({ startLineNumber: ${from}, startColumn: 1, endLineNumber: ${to}, endColumn: ${shownEditor}.getModel().getLineMaxColumn(${to}) }), true)`);
+await select(4, 7);
+await until(`${offered}.includes('Unaccept')`, 'the selection offered its actions');
+steps['offered at 4 to 7'] = await evaluate(offered);
+await evaluate(`([...document.querySelectorAll('#editor .offerRow button')].find(button => button.textContent === 'Unaccept').click(), true)`);
+await until(`document.getElementById('toast').textContent.startsWith('Unaccepted the selected lines')`, 'the selected lines unaccepted');
+await until(`[...document.querySelectorAll('#editor .changeBar')].every(bar => !bar.querySelector('.said'))`, 'nothing accepted left');
+steps['after the selection unaccepted'] = (await barsRead()).map(bar => bar[0]);
+// Line 1 alone, pending: Accept, which a takes.
+await select(1, 1);
+await until(`${offered}.includes('Accept')`, 'the line offered Accept');
+steps['offered at 1'] = await evaluate(offered);
+await evaluate(`([...document.querySelectorAll('#editor .offerRow button')].find(button => button.textContent === 'Accept').click(), true)`);
+await until(`document.querySelector('#editor .changeBar .said')?.textContent === 'Accepted'`, 'line 1 accepted');
+steps['after line 1 accepted'] = (await barsRead()).map(bar => bar[0]);
 console.log(JSON.stringify({ steps }));
 ws.close();
 process.exit(0);
@@ -189,6 +211,11 @@ class AllInTheBrowser(unittest.TestCase):
         self.assertEqual(steps['reviewed at since'], 'true')
         self.assertEqual(steps['after since'], ['', 'To review again', 'Accepted'])
         self.assertEqual([bar[:2] for bar in steps['pending again']], [['', 'Accept'], ['', 'Accept']])
+        # Selected lines in All: Accept on what of them is pending, Unaccept on what is accepted.
+        self.assertEqual([word for word in steps['offered at 4 to 7'] if word in ('Accept', 'Unaccept')], ['Accept', 'Unaccept'])
+        self.assertEqual(steps['after the selection unaccepted'], ['', '', ''])
+        self.assertEqual([word for word in steps['offered at 1'] if word in ('Accept', 'Unaccept')], ['Accept'])
+        self.assertEqual(steps['after line 1 accepted'], ['Accepted', '', ''])
 
 if __name__ == '__main__':
     unittest.main()

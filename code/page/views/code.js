@@ -1,7 +1,7 @@
 // The code view: the file's two texts in the diff editor (DiffView, editor.js), its changes coloured,
 // each with its bar of actions, its threads in the editor. A view drawn over it (the rendered one) leaves
 // it the file, where what is done to its changes is done too.
-import { DiffView, spans } from '../editor.js';
+import { DiffView, spans, spansWithin } from '../editor.js';
 
 // Whether a step's lines, start to end in one text (counted from 0, the end left out), meet a change's, from
 // to to there: lines in common, or where either has none, the place it stands at within the other's, its
@@ -21,7 +21,7 @@ function reviewSteps(opened, showSince) {
   const isPendingNone = base.sha === disk.sha;
   // What the toast says a list of spans was, a change's own, not the selected lines (whatOf() in page.js).
   const asChange = taken => Object.assign(taken, { what: 'a change' });
-  return change => {
+  const reviewOf = change => {
     const own = spans(change);
     const accept = isPendingNone ? [] : isAcceptedNone ? [own]
       : (opened.steps?.pending || []).filter(step => meets(step.rightStart, step.rightEnd, own.rightStart, own.rightEnd));
@@ -42,6 +42,48 @@ function reviewSteps(opened, showSince) {
     }
     return unaccept.length ? { state: 'accepted', said: 'Accepted', actions: [['unaccept', 'Unaccept', 'a', asChange(unaccept)]], more: [] }
       : { state: 'none', said: '', actions: [], more: [] };
+  };
+  // The selected lines, start to end of the file as it is now, of the changes shown: Accept takes what of the
+  // pending steps lies in them, Unaccept what of the accepted steps lies in the lines of the accepted text
+  // they stand for, as spansWithin() takes a change's part. Accept first, and on a: lines edited after an
+  // accept have both. A file with nothing accepted, or nothing pending, has the changes shown as its steps.
+  const steps = opened.steps || { pending: [], accepted: [] };
+  reviewOf.selected = (start, end, changes) => {
+    const pending = isPendingNone ? [] : isAcceptedNone ? changes : steps.pending.map(asLines);
+    const accepted = isAcceptedNone ? [] : isPendingNone ? changes : steps.accepted.map(asLines);
+    const accept = pending.map(change => spansWithin(change, start, end)).filter(Boolean);
+    // The accepted text's lines under the selection: a line the pending steps leave alone is where it was,
+    // moved by what they added and removed above it; one within a step stands for the step's old lines.
+    const onBase = line => {
+      let shift = 0;
+      for (const step of steps.pending) {
+        if (line < step.rightStart || line === step.rightStart && step.rightStart === step.rightEnd) {
+          break;
+        }
+        if (line < step.rightEnd) {
+          return null;
+        }
+        shift += step.rightEnd - step.rightStart - (step.leftEnd - step.leftStart);
+      }
+      return line - shift;
+    };
+    const stepAt = line => steps.pending.find(step => step.rightStart <= line && line < step.rightEnd);
+    const baseStart = onBase(start - 1) ?? stepAt(start - 1).leftStart;
+    const baseEnd = onBase(end - 1) ?? stepAt(end - 1).leftEnd - 1;
+    const unaccept = baseEnd < baseStart ? [] : accepted.map(change => spansWithin(change, baseStart + 1, baseEnd + 1)).filter(Boolean);
+    return [...accept.length ? [['accept', 'Accept', 'a', accept]] : [], ...unaccept.length ? [['unaccept', 'Unaccept', accept.length ? '' : 'a', unaccept]] : []];
+  };
+  return reviewOf;
+}
+
+// A step's spans as the editor gives a change, its lines counted from 1 and an empty side 0 at its end, so
+// spansWithin() takes its part in lines.
+function asLines({ leftStart, leftEnd, rightStart, rightEnd }) {
+  return {
+    originalStartLineNumber: leftStart === leftEnd ? leftStart : leftStart + 1,
+    originalEndLineNumber: leftStart === leftEnd ? 0 : leftEnd,
+    modifiedStartLineNumber: rightStart === rightEnd ? rightStart : rightStart + 1,
+    modifiedEndLineNumber: rightStart === rightEnd ? 0 : rightEnd,
   };
 }
 

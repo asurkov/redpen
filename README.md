@@ -376,8 +376,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
   shows what changed since alone, as Pending does, Reviewed left on, with **Since** in the file bar while it
   lasts, which goes back to the whole change; another file ends it. `a` and Space act on the current change
-  as its bar does, and Space goes on to the next, the change staying in All; the selected lines take no
-  action there. The file bar has **Accept file** and **Unaccept file** as the file has something pending
+  as its bar does, and Space goes on to the next, the change staying in All. Selected lines take, at
+  the selection, **Accept** for what of them is pending and **Unaccept** for what is accepted, lines edited
+  after an accept both (`reviewSteps()`'s `selected`, which finds the accepted text's lines under them past
+  the pending steps); `a` takes Accept where there is one. The file bar has **Accept file** and **Unaccept file** as the file has something pending
   and something accepted. For a file accepted in part the server sends the steps from the text before to
   the accepted one and from that to the file (`opened()`'s `steps`), and the page takes those that meet a
   change's lines (`reviewSteps()` in `page/views/code.js`). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
