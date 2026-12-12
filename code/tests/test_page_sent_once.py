@@ -1,7 +1,7 @@
 """The review page in a browser: a comment's Revise sends it once. Clicked again, or Enter pressed, while the
 server has it, it sends nothing more; its buttons are held, and come back where the server refused it, so
 that it can be sent again. So is any button whose action goes on after the click: Accept, clicked twice,
-accepts once.
+accepts once; a draft reworded, Enter pressed twice, is saved once.
 
 Under a rendered doc, whose box stays open till the server has taken the comment and the page read the review
 anew. Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
@@ -16,7 +16,7 @@ from test_page_held import answered, chrome, free_port, node
 # The steps, in the page: {wsUrl, pageUrl} on argv; prints {steps} as JSON. A /comment is held a while in the
 # page's hands before it goes (window.commentHeld, ms), and refused there, not sent, while window.commentRefused
 # counts more than 0; commentPosts, the text of every /comment the page asked for; applyPosts, how many
-# /apply (Accept).
+# /apply (Accept); editPosts, the text of every /edit-comment (a draft reworded), held as a /comment is.
 driver = r"""
 const [wsUrl, pageUrl] = process.argv.slice(2);
 const ws = new WebSocket(wsUrl);
@@ -64,8 +64,13 @@ await send('Runtime.enable');
 await send('Page.addScriptToEvaluateOnNewDocument', { source: `
   window.commentPosts = [];
   window.applyPosts = 0;
+  window.editPosts = [];
   const fetched = window.fetch;
   window.fetch = async (url, options) => {
+    if (options?.method === 'POST' && String(url).endsWith('/edit-comment')) {
+      window.editPosts.push(JSON.parse(options.body).text);
+      await new Promise(resolve => setTimeout(resolve, window.commentHeld || 0));
+    }
     if (options?.method === 'POST' && String(url).endsWith('/apply')) {
       window.applyPosts += 1;
     }
@@ -121,6 +126,22 @@ steps.backAfterRefusal = await until(`${sendButton} && !${held(sendButton)} && $
 await evaluate(`${sendButton}.click()`);
 await until(`${threadSaid('again')} && !${docBox}`, 'the comment sent again, its thread shown');
 steps.posts = await evaluate('window.commentPosts');
+
+// A draft reworded, Enter pressed twice while the server has the text: saved once.
+const threadButton = word => `[...${frame}?.querySelectorAll('.thread button') || [], ...document.querySelectorAll('#renderedThreads .thread button')].find(button => button.textContent === ${JSON.stringify(word)})`;
+const rewording = `(${frame}?.querySelector('.thread textarea[data-draft]') || document.querySelector('#renderedThreads .thread textarea[data-draft]'))`;
+await until(`Boolean(${rewording}) || (${threadButton('Edit')}?.click(), false)`, 'the rewording box');
+steps.savedOnce = await evaluate(`(() => {
+  const input = ${rewording};
+  input.value = 'once, reworded';
+  input.dispatchEvent(new Event('input'));
+  for (const time of [1, 2]) {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }
+  return ${held(`${threadButton('Save')}`)};
+})()`);
+await until(`${threadSaid('once, reworded')} && !${rewording}`, 'the draft reworded');
+steps.editPosts = await evaluate('window.editPosts');
 
 // The change's Accept clicked twice, the server not answered yet: one accept, the button held meanwhile.
 steps.acceptHeld = await evaluate(`(() => {
@@ -178,7 +199,10 @@ class SentOnceInTheBrowser(unittest.TestCase):
         self.assertTrue(steps['disabledTillRefused'])
         self.assertEqual(steps['backAfterRefusal'], 'again')
         self.assertEqual(steps['posts'], ['once', 'again', 'again'])
-        self.assertEqual([comment['text'] for comment in review.Review(self.session).comments()], ['once', 'again'])
+        # Reworded, Enter twice: one save, Save held from the first.
+        self.assertTrue(steps['savedOnce'])
+        self.assertEqual(steps['editPosts'], ['once, reworded'])
+        self.assertEqual(sorted(comment['text'] for comment in review.Review(self.session).comments()), ['again', 'once, reworded'])
         # Accept clicked twice: one accept, the button held from the first.
         self.assertTrue(steps['acceptHeld'])
         self.assertEqual(steps['applyPosts'], 1)

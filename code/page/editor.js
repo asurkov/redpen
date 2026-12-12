@@ -1833,19 +1833,20 @@ export function entrySaid(row, head, entry, quote, on) {
     draftEdit.id = null;
     on.redraw();
   };
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      save();
-    } else if (event.key === 'Escape') {
-      cancel();
-    }
-  });
   const foot = row.appendChild(document.createElement('div'));
   foot.className = 'foot';
   foot.append(spring());
   button(foot, 'Cancel', cancel, 'quiet');
-  button(foot, 'Save', save, 'main');
+  const saveButton = button(foot, 'Save', save, 'main');
+  // Enter is Save's click: held while the server has the text (actOnClick()), it saves it once.
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      saveButton.click();
+    } else if (event.key === 'Escape') {
+      cancel();
+    }
+  });
   // The box takes the keys as it opens, and again when drawn anew while it had them; only where it is in
   // sight: a thread of the file's is drawn in the source too, which a rendered doc covers.
   const wasTyping = document.activeElement?.dataset?.draft === entry.id;
