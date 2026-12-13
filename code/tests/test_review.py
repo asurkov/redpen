@@ -2825,6 +2825,51 @@ class GerritChange(unittest.TestCase):
             since.source.on_poll(threading.Lock())
         self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
 
+    def test_a_work_tree_review_follows_its_branch_rebased_onto_a_newer_base(self):
+        # The review is made on the CL's branch, which depot_tools ties to the CL; the branch is then
+        # rebased onto a base that adds u.cc. Compared with the old base, the work tree would differ in
+        # every file the new one brought in: the next read takes the new base, and u.cc is in neither view.
+        git(self.top, 'checkout', '-q', 'cl')
+        git(self.top, 'config', 'branch.cl.gerritissue', '77')
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        is_run_now = mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        with is_run_now:
+            review.Review(name).source.on_page_load(threading.Lock())
+        git(self.top, 'checkout', '-q', self.base)
+        write(self.top, {'u.cc': 'u1\n'})
+        git(self.top, 'add', 'u.cc')
+        git(self.top, 'commit', '-qm', 'Upstream')
+        upstream = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', 'cl')
+        git(self.top, 'rebase', '-q', upstream)
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            review.Review(f'{name}-since').source.on_poll(threading.Lock())
+        tree, since = review.Review(name), review.Review(f'{name}-since')
+        self.assertEqual((tree.source.of['base'], tree.source.of['head']), (upstream, git(self.top, 'rev-parse', 'cl').strip()))
+        self.assertEqual(tree.source.of['rebased']['from'], self.base)
+        self.assertEqual(since.source.of['base'], upstream)
+        for rv in (tree, since):
+            self.assertEqual(set(listed(rv)), {'a.cc', 'b.cc', 'COMMIT_MSG'})
+
+    def test_a_read_of_the_work_tree_refused_is_said_in_the_log_once(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        is_run_now = mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        said = io.StringIO()
+        too_many = mock.patch.object(review.KINDS['revisions'], 'gathered', side_effect=review.Refusal(413, '6000 files differ'))
+        with is_run_now, too_many, contextlib.redirect_stderr(said):
+            for _ in range(2):
+                review.KINDS['revisions'].reread_at.clear()
+                review.Review(name).source.on_poll(threading.Lock())
+        self.assertEqual(said.getvalue(), f'redpen: {name} not read again: 6000 files differ\n')
+
     def test_a_poll_that_reads_the_work_tree_again_leaves_a_file_with_nothing_new_as_it_was(self):
         # The open page redraws a file whose signature moved, and a comment box open over it went with
         # the redraw: a read of the work tree that finds the same texts writes none of them again.

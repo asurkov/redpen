@@ -29,7 +29,7 @@ latest patch set (since_review()); and the CL's description is a file of the
 review, COMMIT_MSG, numbered as Gerrit numbers it, with the threads on it and on the patch set as a whole.
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import datetime, difflib, functools, json, os, pathlib, re, subprocess, threading, time, urllib.parse
+import datetime, difflib, functools, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
 
 KIND = 'revisions'
 ORDER = 20
@@ -127,6 +127,27 @@ def cl_branch(repo, number):
                        if name.endswith('.gerritissue') and value.strip() == str(number)), None)
 
 
+def cl_head(top, number):
+    """What a CL's review is of where no head is named: the CL's own branch in the clone, as depot_tools
+    keeps it; else what is checked out."""
+    branch = cl_branch(top, number)[1]
+    return f"refs/heads/{branch[len('branch.'):]}" if branch else 'HEAD'
+
+
+def moved_commits(info):
+    """Of a work tree's CL review, the commits it is of now where they moved since the record was read,
+    {base, head}; else None. Its head is the CL's branch as it is now, its base that commit's parent, as
+    revisions_review() takes them: a rebase of the branch moves the base, and the work tree compared with
+    the old one would differ in every file the new base brought in."""
+    top, number = pathlib.Path(info['repo']), info['cl'].split('#')[1]
+    ref = cl_head(top, number)
+    commits = {name: (redpen.git(top, 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}') or b'').decode().strip()
+               for name, rev in (('base', f'{ref}^'), ('head', ref))}
+    if not all(commits.values()) or all(commits[name] == info[name] for name in commits):
+        return None
+    return commits
+
+
 def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     """Makes the review of the repository's base..head (the commits both name), or brings the one there
     is up to them: of a PR or a CL, the one of that change, whatever its revisions; else the one of those
@@ -143,9 +164,7 @@ def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     if tree and not cl:
         raise redpen.Refusal(400, "--tree is a CL's: the work tree with the CL's threads.")
     if cl and not head:
-        # The CL's own branch in the clone, as depot_tools keeps it; else what is checked out.
-        branch = cl_branch(top, cl_of(top, cl)[1])[1]
-        head = f"refs/heads/{branch[len('branch.'):]}" if branch else 'HEAD'
+        head = cl_head(top, cl_of(top, cl)[1])
     commits = {}
     for name, rev in (('base', base or f'{head}^'), ('head', head)):
         found = redpen.git(top, 'rev-parse', '--verify', '--quiet', f'{rev}^{{commit}}')
@@ -229,7 +248,12 @@ def reread(review, lock):
 
     def run():
         try:
-            info = info_of(tree_record)
+            info = old = info_of(tree_record)
+            moved = moved_commits(info)
+            if moved:
+                info = {**old, **moved, 'updated': redpen.now()}
+                if moved['base'] != old['base']:
+                    info['rebased'] = {'from': old['base'], 'to': moved['base'], 'time': redpen.now(), 'isAhead': False}
             described = redpen.read_bytes(tree_record / 'head' / redpen.key(str(pathlib.Path(info['repo']) / Gerrit.message_file)))
             if described is not None:
                 described = described.decode('utf-8', 'replace')
@@ -240,10 +264,17 @@ def reread(review, lock):
                                        texts[name] if name in texts else redpen.read_bytes(pathlib.Path(info['repo']) / name))
                 known = gathered(tree_record, info, names, newest)
                 with lock:
-                    read_cl(tree_record, info, info, described, texts, known)
+                    read_cl(tree_record, info, old, described, texts, known)
+                    if moved:
+                        write_changed(tree_record / 'revisions.json', json.dumps(info, indent=1).encode())
                 since_review(tree_record, info, described, texts, lock)
-        except (redpen.Refusal, OSError):
-            pass
+            refused.pop(tree_record.name, None)
+        except (redpen.Refusal, OSError) as e:
+            # Behind the page, which keeps showing what it had: said in the server's log, once until it
+            # changes, as the poll asks again every reread_gap seconds.
+            if refused.get(tree_record.name) != str(e):
+                refused[tree_record.name] = str(e)
+                print(f'redpen: {tree_record.name} not read again: {e}', file=sys.stderr)
         finally:
             with fetching_lock:
                 rereading.discard(tree_record.name)
@@ -1889,6 +1920,8 @@ since_suffix = '-since'
 # The work trees' CL reviews being read anew now, when each was last, and how many seconds apart (reread()).
 rereading = set()
 reread_at = {}
+# What each work tree's CL review was last refused, as its reread() logged it.
+refused = {}
 reread_gap = 30
 # The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.
 fetching = set()

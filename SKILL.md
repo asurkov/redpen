@@ -322,7 +322,9 @@ With `--tree`, the code is the work tree's as it is now, the CL's commit with th
 and the CL's threads stand at their lines there, a thread whose lines were edited away **outdated**: one
 page for the code being reworked and what the CL's reviewers said of it. It is a review of its own beside
 the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
-drafted on either under its thread on both, wherever the thread stands there.
+drafted on either under its thread on both, wherever the thread stands there. A rebase of the CL's branch
+(`git rebase-update`) moves the review onto the new base at that read, as `--tree` run again would, what
+was accepted kept where it fits.
 The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
 reworking the CL is led to its threads, not to a page of its own edits alone. Opened so, its comments
 and thread asks (**Ask Claude**) reach that session, until the one that made it runs `--tree` again.
