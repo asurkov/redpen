@@ -497,7 +497,15 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   to accept. The keys need the page to have the focus, which the app leaves in the chat when it opens
   the page; till then the current bar says "Click the page to use the keys" in the keys' place (a key shows after its button's word, a faint letter). A change's buttons look the same in the source and in a rendered doc (`actions.css`): one size, quiet words but for Accept, the default, its words a shade heavier on a grey ground (no colour, not filled), with its ↓ one button in two parts; in the source on the current change's bar alone, the other bars' faint till the pointer is on them. With lines selected, `a`, Space and the Accept and ↓
   buttons at the selection, beside Revise, take only the selected lines of the
-  changes, whole lines; removed lines go with the lines on both sides of them. While those buttons,
+  changes, whole lines; removed lines go with the lines on both sides of them. Text selected in a
+  change's removed lines, which the inline diff draws in a zone of its own where the browser selects
+  them and the editor's selection knows nothing of it (`editor.js` `removedSelection()`), offers the
+  same, in the place of the change's bar: Accept, or in All Unaccept, takes what the new lines they go
+  with would (a changed line goes with the old line at its place, the change's last with the old lines
+  left over), and the whole change for lines removed alone; Revise and `r` start a comment on those
+  removed lines, the words selected quoted, standing where Revise on the change would. A selection
+  drawn out of the removed lines of one change offers nothing: the browser runs it through the page's
+  nodes in their order, not the lines'. While those buttons,
   or a comment box, are open, the bars of the changes they stand over are hidden, their room kept.
   `t` and `Shift+t` step to the next and the previous thread, through every file's, as the **›** and
   **‹** round the count of threads do; the thread's place among them ("3 of 12") then stands between the two.

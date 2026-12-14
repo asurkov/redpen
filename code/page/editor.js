@@ -216,6 +216,16 @@ export class DiffView {
       this.dropWidget('offer');
       this.offerTimer = setTimeout(() => this.offerComment(), 250);
     });
+    // Removed lines are selected by the browser, not the editor (removedSelection()): text selected there, or
+    // no longer, offers or takes away the same as in the text shown.
+    document.addEventListener('selectionchange', () => {
+      if (this.isRemovedOffered || this.removedSelection()) {
+        clearTimeout(this.offerTimer);
+        this.dropWidget('offer');
+        this.isRemovedOffered = false;
+        this.offerTimer = setTimeout(() => this.offerComment(), 250);
+      }
+    });
     // The browser scrolls the editor's own layers to show what a widget focuses (a thread drawn in
     // place of a comment box, say); the editor puts the vertical scroll back alone, and the text would
     // stay shifted sideways. Nothing of the editor's scrolls natively: it goes back.
@@ -556,18 +566,30 @@ export class DiffView {
   // Where each change has actions of its own (reviewOf), what the selected lines take: [action, label, key,
   // spans], Accept on what of them is pending, Unaccept on what is accepted; none with no text selected.
   reviewSelected() {
+    if (!this.reviewOf?.selected) {
+      return [];
+    }
+    // Removed lines take what the new lines they go with take; lines removed alone, what their change's review does.
+    const removed = this.removedSelection();
+    if (removed) {
+      const { start, end } = this.removedLines(removed);
+      return removed.change.modifiedEndLineNumber > 0 ? this.reviewOf.selected(start, end, this.changes) : this.reviewOf(removed.change).actions;
+    }
     const target = this.selectionTarget();
-    return target && this.reviewOf?.selected ? this.reviewOf.selected(target.start, target.end, this.changes) : [];
+    return target ? this.reviewOf.selected(target.start, target.end, this.changes) : [];
   }
 
-  // The parts of the changes that lie in the selected lines; none with no text selected.
+  // The parts of the changes that lie in the selected lines; none with no text selected. Removed lines selected
+  // take their change's part that the new lines they go with would (removedLines()).
   selectedSpans() {
-    const target = this.selectionTarget();
+    const removed = this.removedSelection();
+    const target = removed ? this.removedLines(removed) : this.selectionTarget();
     // The lines of changes with actions of their own are not the texts the actions take: none.
     if (!target || this.reviewOf) {
       return [];
     }
-    return this.changes.map(change => spansWithin(change, target.start, target.end)).filter(Boolean);
+    const changes = removed ? [removed.change] : this.changes;
+    return changes.map(change => spansWithin(change, target.start, target.end)).filter(Boolean);
   }
 
   // Opens the comment box on the selected text, or else on the current change; says whether there
@@ -825,6 +847,12 @@ export class DiffView {
       return;
     }
     this.changes = changes || [];
+    // The editor draws the removed lines anew with the changes, the browser's selection in them going with the
+    // lines drawn before, and no word of it: the buttons offered at it go too.
+    if (this.isRemovedOffered) {
+      this.dropWidget('offer');
+      this.isRemovedOffered = false;
+    }
     this.marginMarks.set(this.isDiffHidden ? this.changes.map(marginMark) : []);
     const zones = this.isDiffHidden ? [] : this.changes.map(change => this.bar(change));
     this.bars = zones.map(zone => zone.firstChild);
@@ -933,8 +961,15 @@ export class DiffView {
     return { side: this.sides.right, start: 1, end: this.shown.getModel().getLineCount(), quote: '', anchor: 1, isFile: true };
   }
 
-  // What a comment on the selected text is on; nothing with no text selected.
+  // What a comment on the selected text is on; nothing with no text selected. Text selected in removed lines
+  // (removedSelection()) is on those lines, in the text they were removed from, as Revise on a change of
+  // removed lines alone is.
   selectionTarget() {
+    const removed = this.removedSelection();
+    if (removed) {
+      const { change, start, end, quote } = removed;
+      return { side: this.sides.left, start, end, quote, anchor: Math.max(1, change.modifiedStartLineNumber), isRemoved: true };
+    }
     const selection = this.shown.getSelection();
     if (!selection || selection.isEmpty()) {
       return null;
@@ -951,8 +986,101 @@ export class DiffView {
     };
   }
 
+  // The text selected in a change's removed lines: {change, zone, start, end, quote}, the lines in the text they were
+  // removed from and the words selected there. The inline diff draws removed lines in a zone of its own, out of
+  // the text shown, where the browser selects them and the editor's selection knows nothing of it. Nothing for a
+  // selection that is not in one zone alone: one drawn out of a zone runs through the page's nodes in their
+  // order, not the lines', taking others' removed lines.
+  removedSelection() {
+    const selection = document.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed || this.isDiffHidden) {
+      return null;
+    }
+    const range = selection.getRangeAt(0);
+    // A point of the selection as a line of the zone (its node) and the characters drawn before it there.
+    const pointAt = (node, offset) => {
+      const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      const zone = element?.closest('.line-delete');
+      if (!zone || !this.shown.getDomNode()?.contains(zone)) {
+        return null;
+      }
+      const lines = [...zone.querySelectorAll(':scope > .view-line')];
+      // A point on the zone itself stands before its offset-th line, or past the last.
+      const line = element === zone ? lines[Math.min(offset, lines.length - 1)] : element.closest('.view-line');
+      const drawn = document.createRange();
+      drawn.setStart(line, 0);
+      if (element === zone && offset >= lines.length) {
+        drawn.setEnd(line, line.childNodes.length);
+      } else if (element === zone) {
+        drawn.setEnd(line, 0);
+      } else {
+        drawn.setEnd(node, offset);
+      }
+      return { zone, index: lines.indexOf(line), drawn: drawn.toString().length };
+    };
+    const [first, last] = [pointAt(range.startContainer, range.startOffset), pointAt(range.endContainer, range.endOffset)];
+    if (!first || !last || first.zone !== last.zone) {
+      return null;
+    }
+    const change = this.changeOfZone(first.zone);
+    if (!change) {
+      return null;
+    }
+    const model = this.editor.getOriginalEditor().getModel();
+    const tabSize = model.getOptions().tabSize;
+    // The column of the character drawn after so many: a tab is drawn as far as the next tab stop.
+    const columnOf = (line, drawn) => {
+      const text = model.getLineContent(line);
+      let width = 0;
+      for (let at = 0; at < text.length; at += 1) {
+        if (width >= drawn) {
+          return at + 1;
+        }
+        width += text[at] === '\t' ? tabSize - (width % tabSize) : 1;
+      }
+      return text.length + 1;
+    };
+    const start = change.originalStartLineNumber + first.index;
+    let end = change.originalStartLineNumber + last.index;
+    const quote = model.getValueInRange(new monaco.Range(start, columnOf(start, first.drawn), end, columnOf(end, last.drawn)));
+    // A selection that ends at a line's start does not take that line.
+    if (last.drawn === 0 && end > start) {
+      end -= 1;
+    }
+    return { change, zone: first.zone, start, end, quote };
+  }
+
+  // The change whose removed lines a zone of the editor's draws: the one they stood after, the zone standing
+  // between that line and the next.
+  changeOfZone(zone) {
+    const top = parseFloat(zone.style.top);
+    const lineCount = this.shown.getModel().getLineCount();
+    const count = zone.querySelectorAll(':scope > .view-line').length;
+    return this.changes.find(change => {
+      if (!(change.originalEndLineNumber > 0) || change.originalEndLineNumber - change.originalStartLineNumber + 1 !== count) {
+        return false;
+      }
+      const after = change.modifiedEndLineNumber > 0 ? change.modifiedStartLineNumber - 1 : change.modifiedStartLineNumber;
+      const [from, to] = [after >= 1 ? this.shown.getBottomForLineNumber(after) : 0, after < lineCount ? this.shown.getTopForLineNumber(after + 1) : Infinity];
+      return from - 1 <= top && top < to;
+    }) || null;
+  }
+
+  // The lines of the text shown a selection in a change's removed lines takes, as spansWithin() pairs them: a
+  // changed change's new line at the same place, its last one for the old lines left over; for lines removed
+  // alone, the line they stood after and the next, which take the whole change.
+  removedLines({ change, start, end }) {
+    if (!(change.modifiedEndLineNumber > 0)) {
+      return { start: change.modifiedStartLineNumber, end: change.modifiedStartLineNumber + 1 };
+    }
+    const last = change.modifiedEndLineNumber - change.modifiedStartLineNumber;
+    const at = line => change.modifiedStartLineNumber + Math.min(line - change.originalStartLineNumber, last);
+    return { start: at(start), end: at(end) };
+  }
+
   offerComment() {
     const target = this.widgets?.box || !this.canComment ? null : this.selectionTarget();
+    this.isRemovedOffered = Boolean(target?.isRemoved);
     if (!target) {
       return;
     }
@@ -969,6 +1097,21 @@ export class DiffView {
       this.actionButtons(row, selected, false);
     }
     button(row, commentWords(this.agent, this.delivery).verb, () => this.openBox(target));
+    if (target.isRemoved) {
+      // The browser's selection in removed lines is lost to a press on the page: the buttons keep it.
+      node.addEventListener('mousedown', event => event.preventDefault());
+      const { change, zone } = this.removedSelection();
+      const { BELOW } = monaco.editor.ContentWidgetPositionPreference;
+      // In the change's bar's place: under its last line, or for lines removed alone, under the editor's zone of
+      // them, where the widget under the line they stood after is moved down to.
+      const lineNumber = Math.max(1, change.modifiedEndLineNumber || change.modifiedStartLineNumber);
+      if (!(change.modifiedEndLineNumber > 0)) {
+        const under = this.shown.getTopForLineNumber(lineNumber) + this.shown.getOption(monaco.editor.EditorOption.lineHeight);
+        node.style.marginTop = `${parseFloat(zone.style.top) + parseFloat(zone.style.height) - under}px`;
+      }
+      this.addWidget('offer', node, { lineNumber, column: 1 }, true, [this.changes.indexOf(change)], [BELOW]);
+      return;
+    }
     const { lineNumber, column } = this.shown.getSelection().getPosition();
     this.addWidget('offer', node, { lineNumber, column }, true, this.barsUnder(lineNumber, target));
   }
@@ -1052,14 +1195,14 @@ export class DiffView {
   }
 
   // yields: the change bars the widget stands over, by their changes' places, hidden while it is open.
-  addWidget(name, node, position, suppressMouseDown, yields = []) {
+  addWidget(name, node, position, suppressMouseDown, yields = [], preference = null) {
     const { ABOVE, BELOW } = monaco.editor.ContentWidgetPositionPreference;
     const widget = {
       suppressMouseDown,
       yields,
       getId: () => `redpen.${name}`,
       getDomNode: () => node,
-      getPosition: () => ({ position, preference: [BELOW, ABOVE] }),
+      getPosition: () => ({ position, preference: preference || [BELOW, ABOVE] }),
     };
     this.widgets = { ...this.widgets, [name]: widget };
     this.shown.addContentWidget(widget);
