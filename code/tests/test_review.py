@@ -2630,8 +2630,10 @@ class GerritChange(unittest.TestCase):
             tree = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, 'another', 'https://gerrit.example.com/c/proj/src/+/77', True)
         # Made by another session, it shows the CL's threads beside this one's edits: the one the row opens.
         self.assertEqual(review.current_review(who, [a]), tree)
-        # A file outside its work tree is not its: the session's own review shows that.
-        self.assertEqual(review.current_review(who, [a, str(scratch.home / 'elsewhere.py')]), who)
+        # A file outside its work tree, another repository's, leaves it the one the row opens: the
+        # session's own review shows that file. With none of its files in the work tree, the session's own.
+        self.assertEqual(review.current_review(who, [a, str(scratch.home / 'elsewhere.py')]), tree)
+        self.assertEqual(review.current_review(who, [str(scratch.home / 'elsewhere.py')]), who)
         # Opened from this session's row, a thread's ask there (Ask Claude) reaches this session's next
         # message, not the one of the session that made the review.
         printed = io.StringIO()

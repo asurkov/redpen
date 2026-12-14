@@ -2630,8 +2630,8 @@ def waited_reviews(session):
 def current_review(session, paths):
     """The review that shows the session's work now, its record's name: the git review the session made
     last (review.py --git), while that is the one the user reviews in; else a CL's review of its work tree
-    (--cl --tree) that holds the files, whoever made it, as the CL's threads stand beside the code being
-    reworked there; else the session's own. With the files in question given (the ones a turn edited, or
+    (--cl --tree) that holds the files in that work tree, whoever made it, as the CL's threads stand beside
+    the code being reworked there (tree_review()); else the session's own. With the files in question given (the ones a turn edited, or
     the session's with changes pending), a review if it holds them all: in its work tree and in its scope.
     With none, the git review if it was made after the session's last recorded edit. A git review nothing
     was done in for active_seconds is left out. None where the session has neither."""
@@ -2658,9 +2658,11 @@ def holds_all(review, paths):
 
 
 def tree_review(paths):
-    """The CL's review of a work tree (--cl --tree) that holds all the files, the one made last, whoever
-    made it: a session reworking a CL edits the work tree another session reviews it in. None where none
-    does. Not its view since the latest patch set, a page of the same review."""
+    """The CL's review of a work tree (--cl --tree) that holds all the files in its work tree, at least
+    one, the one made last, whoever made it: a session reworking a CL edits the work tree another session
+    reviews it in, and may edit files of another repository on the way (a tool it fixes), which the
+    session's own page shows. None where none does. Not its view since the latest patch set, a page of the
+    same review."""
     found = []
     for folder, info in KINDS['revisions'].records():
         if not (info.get('tree') and info.get('cl')) or info.get('since'):
@@ -2669,7 +2671,9 @@ def tree_review(paths):
             review = Review(folder.name)
         except Refusal:
             continue
-        if holds_all(review, paths):
+        top = review.top() or ''
+        inside = [path for path in paths if top and (os.path.realpath(path).startswith(top) or path.startswith(top))]
+        if inside and holds_all(review, inside):
             found.append((str(info.get('updated') or ''), review.session))
     return max(found)[1] if found else None
 

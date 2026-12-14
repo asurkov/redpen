@@ -325,8 +325,9 @@ the CL's, read anew from the work tree as its page loads; the drafts are the sam
 drafted on either under its thread on both, wherever the thread stands there. A rebase of the CL's branch
 (`git rebase-update`) moves the review onto the new base at that read, as `--tree` run again would, what
 was accepted kept where it fits.
-The redpen plugin's row opens it for any session whose edits it holds, whoever ran `--tree`: a session
-reworking the CL is led to its threads, not to a page of its own edits alone. Opened so, its comments
+The redpen plugin's row opens it for any session whose edits in that work tree it holds, whoever ran
+`--tree`: a session reworking the CL is led to its threads, not to a page of its own edits alone, even
+when it also edited files of another repository, which its own page shows. Opened so, its comments
 and thread asks (**Ask Claude**) reach that session, until the one that made it runs `--tree` again.
 A session that runs `--threads` or `--draft` on a CL's review takes its asks the same way, however its
 tab reached the page; the page names the session an ask goes to.
