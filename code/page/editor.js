@@ -1407,9 +1407,10 @@ export function threadBox(thread, writing, on) {
   // Your draft for the forge, ready to post there (isReadyDraft()) or pending on it, with nothing said of it
   // with the agent since it became yours: nothing is left to do with it here, where it is posted with the
   // review's others (the bar's Copy text, Review, Push), so it is one line until opened, as a resolved thread
-  // is: whose, its state and its first words, Copy & open on it. The thread stepped to shows open; a word said
-  // of it since, a reply being written in it or the draft reworded shows it open again. What stays open is what
-  // waits on the user here: the agent's draft to accept, a thread to answer, a word to read.
+  // is: whose, its state and its first words, Copy & open on it. Stepped to, it stays folded, as a resolved thread
+  // does: ‹ › land on its line, which says what it is; a click opens it. A word said of it since, a reply being
+  // written in it or the draft reworded shows it open again. What stays open is what waits on the user here:
+  // the agent's draft to accept, a thread to answer, a word to read.
   const ready = !isSettled && !writing && forge && thread?.goesTo && !thread.origin ? thread.entries[0] : null;
   const isDone = Boolean(ready && (isReadyDraft(thread, forge) || (ready.state === 'pushed' && !ready.draftedBy)) && draftEdit.id !== ready.id
     && (thread.asked || []).every(entry => !(entry.time > (ready.accepted || ready.time))));
@@ -1417,13 +1418,12 @@ export function threadBox(thread, writing, on) {
   if (isDone) {
     const fold = box.appendChild(document.createElement('details'));
     fold.className = 'readyFold';
-    fold.open = shownReady.has(thread.id) || (Boolean(on.isCurrent) && !shutReady.has(thread.id));
-    // Opened or closed by hand: kept through the redraws, till the thread is stepped to again (openStepped()).
+    fold.open = shownReady.has(thread.id);
+    // Opened or closed by hand: kept through the redraws.
     const wasOpen = fold.open;
     fold.addEventListener('toggle', () => {
       if (fold.open !== wasOpen) {
         shownReady[fold.open ? 'add' : 'delete'](thread.id);
-        shutReady[fold.open ? 'delete' : 'add'](thread.id);
       }
     });
     const whose = thread.resolves === true ? 'Resolving reply' : thread.replyTo ? 'Your reply' : 'Your draft';
@@ -1738,9 +1738,8 @@ function discussionCaption(tag, agent, rest) {
 const shownDiscussions = new Set();
 // And the threads resolved elsewhere that the user opened.
 const shownSettled = new Set();
-// And your drafts folded as done with here (threadBox()'s isDone) that the user opened, or closed while stepped to.
+// And your drafts folded as done with here (threadBox()'s isDone) that the user opened.
 const shownReady = new Set();
-const shutReady = new Set();
 // And the long threads, and the long words, the user opened whole: by thread id, by entry id.
 const shownLong = new Set();
 const shownWhole = new Set();
@@ -1754,12 +1753,6 @@ export function isNestedReply(thread, threads) {
 // Opens the fold of a thread resolved elsewhere, its draft of a reply to be seen (id, the thread's).
 export function openSettled(id) {
   shownSettled.add(id);
-}
-
-// A thread stepped to (id): your draft folded as done with, closed by hand while it was stepped to before,
-// shows open again.
-export function openStepped(id) {
-  shutReady.delete(id);
 }
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft

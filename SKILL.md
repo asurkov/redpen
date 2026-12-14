@@ -303,7 +303,7 @@ and `n` `p` step through the changes alone. Their list is the **Comments** drawe
 colour and word (your draft, Claude's draft, a discussion with Claude, GitHub's thread), where it stands
 and its first line. Your draft (accepted, or your own), ready to post, with nothing said of it since, folds to
 one line on the page, with **Copy & open lines ↗**: nothing is left to do with it there, and what stays open
-is what waits on you. Stepped to, it shows open. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
+is what waits on you. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 

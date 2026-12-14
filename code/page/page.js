@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, lastSaid, loaded, marked, openSettled, openStepped, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -1583,8 +1583,6 @@ async function showThread(thread) {
     thread =state.threads.find(other => other.id === thread.replyTo);
   }
   const file = state.files.find(candidate => candidate.key === thread.key);
-  // Your draft folded as done with here shows open, stepped to, though closed by hand before.
-  openStepped(thread.id);
   state.thread = thread.id;
   state.isThreadLeft = false;
   diffView.currentThread = thread.id;

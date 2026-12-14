@@ -1,6 +1,6 @@
 """The review page in a browser: your draft for the forge, ready to post with nothing said of it since, is one line
-until it is stepped to or opened, so what stays open is what waits on you: Claude's draft, not accepted yet, stays
-open. Stepped to, it shows open; closed by hand, it stays closed till it is stepped to again.
+until it is opened, so what stays open is what waits on you: Claude's draft, not accepted yet, stays open. Stepped
+to, it stays folded, as a resolved thread does; opened or closed by hand, it stays so as the steps go on.
 
 On the page of a CL's work tree review since its latest patch set, against a Gerrit of the test's own
 (test_page_answered's); drives the page in headless Google Chrome over the DevTools protocol, from a Node script
@@ -83,12 +83,17 @@ const stepTo = async text => {
 };
 await stepTo('KEPT as it reads');
 steps.steppedTo = await evaluate(state);
-// Closed by hand, then a step away and back: open again.
-await evaluate(`(${boxOf('KEPT as it reads')}.querySelector(':scope > .readyFold > summary').click(), true)`);
-await sleep(500);
-steps.closedByHand = await evaluate(state);
+// Opened by hand, then a step away: kept open. Closed by hand, then a step back to it: kept folded.
+const toggle = async () => {
+  await evaluate(`(${boxOf('KEPT as it reads')}.querySelector(':scope > .readyFold > summary').click(), true)`);
+  await sleep(500);
+};
+await toggle();
+steps.openedByHand = await evaluate(state);
 await stepTo('STILL to accept');
 steps.steppedAway = await evaluate(state);
+await toggle();
+steps.closedByHand = await evaluate(state);
 await stepTo('KEPT as it reads');
 steps.steppedBack = await evaluate(state);
 steps.errors = errors;
@@ -102,7 +107,7 @@ class ReadyDraftFolded(test_page_answered.AnsweredInTheBrowser):
     # The fixture's own test is its module's to run, not this one's.
     test_an_answer_and_a_draft_show_in_their_threads_and_nothing_else_moves = None
 
-    def test_your_ready_draft_is_one_line_till_stepped_to(self):
+    def test_your_ready_draft_is_one_line_stepped_to_too(self):
         script = pathlib.Path(self.profile) / 'drive.mjs'
         script.write_text(driver)
         ran = subprocess.run([test_page_answered.node, str(script), self.ws, f'{self.base}/code/s/{self.session}/', sys.executable,
@@ -116,10 +121,11 @@ class ReadyDraftFolded(test_page_answered.AnsweredInTheBrowser):
         self.assertEqual(steps['accepted'][kept]['fold'], 'folded')
         self.assertRegex(steps['accepted'][kept]['line'], r'^Your draft for Gerrit · .+ · KEPT as it reads$')
         self.assertEqual(steps['accepted'][still]['fold'], 'none')
-        self.assertEqual((steps['steppedTo'][kept]['isCurrent'], steps['steppedTo'][kept]['fold']), (True, 'open'))
+        self.assertEqual((steps['steppedTo'][kept]['isCurrent'], steps['steppedTo'][kept]['fold']), (True, 'folded'))
+        self.assertEqual(steps['openedByHand'][kept]['fold'], 'open')
+        self.assertEqual((steps['steppedAway'][still]['isCurrent'], steps['steppedAway'][kept]['fold']), (True, 'open'))
         self.assertEqual(steps['closedByHand'][kept]['fold'], 'folded')
-        self.assertEqual((steps['steppedAway'][still]['isCurrent'], steps['steppedAway'][kept]['fold']), (True, 'folded'))
-        self.assertEqual((steps['steppedBack'][kept]['isCurrent'], steps['steppedBack'][kept]['fold']), (True, 'open'))
+        self.assertEqual((steps['steppedBack'][kept]['isCurrent'], steps['steppedBack'][kept]['fold']), (True, 'folded'))
 
 
 if __name__ == '__main__':
