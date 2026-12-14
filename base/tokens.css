@@ -24,6 +24,8 @@
      over the panel. */
   --open: #d9822b;
   --open-wash: color-mix(in srgb, var(--open) 12%, var(--panel));
+  /* An AI reviewer's comment: its chip. */
+  --ai: #8250c4;
   --checker: #ecebe6;
   --hover: #ecebe6;
   --chosen: #e4e2da;
@@ -44,6 +46,7 @@
     --link: #74a7e0;
     --amber: #d9a520;
     --open: #e8a050;
+    --ai: #b48ef0;
     --checker: #2c2b29;
     --hover: #32312e;
     --chosen: #3d3b37;

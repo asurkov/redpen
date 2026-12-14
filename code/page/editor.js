@@ -1460,7 +1460,13 @@ export function threadBox(thread, writing, on) {
     head.className = 'head';
     // Who and when in one span: copied, one line.
     const said = head.appendChild(document.createElement('span'));
-    said.appendChild(document.createElement('b')).textContent = whoSaid(entry, on.agent);
+    const name = said.appendChild(document.createElement('b'));
+    name.textContent = whoSaid(entry, on.agent);
+    // An AI reviewer's comment (a CL's on Gerrit) says so by a chip after the name, which then drops its "(AI)".
+    if (entry.isAi) {
+      name.textContent = name.textContent.replace(/ \(AI\)$/, '');
+      said.append(' ', Object.assign(document.createElement('span'), { className: 'aiChip', textContent: 'AI', title: 'An AI reviewer\'s comment' }));
+    }
     said.append(` ${new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
     head.append(spring());
     entrySaid(row, head, entry, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw });

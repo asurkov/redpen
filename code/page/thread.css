@@ -287,6 +287,16 @@
   color: var(--accent);
 }
 
+/* AI, after the name of an AI reviewer (a CL's on Gerrit): a chip, as a kind in the Comments drawer is. */
+.thread .head .aiChip {
+  padding: 0 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ai) 16%, transparent);
+  color: var(--ai);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
 /* A comment of the user's that Claude has, or answered: said, so quieter than what waits. */
 .thread .entry.user.taken > .said {
   color: var(--dim);

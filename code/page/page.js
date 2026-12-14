@@ -3679,7 +3679,9 @@ function renderComments() {
     // After its place, its kind, where it stands, with how many words were said where more than one, and its
     // last word, its lines run together.
     const said = thread.entries.length > 1 ? ` · ${thread.entries.length} said` : '';
-    text.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), span('state', `${threadState(thread)}${said}`));
+    // A thread an AI reviewer said in, AI after its kind, in the colour of its chip in the thread (thread.css).
+    const aiChips = thread.entries.some(entry => entry.isAi) ? [span('kind ai', 'AI')] : [];
+    text.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), ...aiChips, span('state', `${threadState(thread)}${said}`));
     text.appendChild(span('note', last.text.trim().replace(/\s+/g, ' '))).title = last.text.trim();
     if (!head.childElementCount) {
       head.remove();

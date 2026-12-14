@@ -1858,8 +1858,10 @@ class Gerrit:
             out.append({'key': k, 'path': path, **where, 'id': f"gr-{root['id']}", 'origin': self.name,
                         'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': True, 'canReply': True,
                         'isResolved': not thread['unresolved'], 'note': ' · '.join(notes),
+                        # An AI reviewer's comment says so in its author's name, for the agent, and by isAi, for the page.
                         'entries': [{'id': f"gr-{c['id']}", 'by': self.key, 'author': c['author'] + (' (AI)' if c.get('isAi') else ''),
-                                     'time': c['time'], 'text': c['text'], 'url': gerrit.comment_url(*self.at(), c['id'])}
+                                     'time': c['time'], 'text': c['text'], 'url': gerrit.comment_url(*self.at(), c['id']),
+                                     **({'isAi': True} if c.get('isAi') else {})}
                                     for c in thread['comments']]})
         return out
 

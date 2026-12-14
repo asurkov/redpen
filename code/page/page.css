@@ -1607,6 +1607,11 @@ button.commitFile.out:hover:not(:disabled) {
   font-weight: 600;
 }
 
+#commentList .kind.ai {
+  --hue: var(--ai);
+  margin-left: 4px;
+}
+
 #commentList .state {
   color: var(--dim);
   font-size: 11px;

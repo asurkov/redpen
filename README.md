@@ -855,7 +855,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
 - Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,
-  each comment its author's (an AI reviewer's said so), with **Open on Gerrit ↗**, the thread's state
+  each comment its author's (an AI reviewer's said so: `(AI)` after the name for the agent, `isAi` for the page,
+  which shows an **AI** chip after the name and after the thread's kind in the Comments drawer), with **Open on Gerrit ↗**, the thread's state
   (unresolved, resolved) and its patch set where that is not the latest. It stands on the lines of the
   review's text that read as its lines did in its patch set (`found()`: the copy with the same lines
   around it, else the nearest); where none read so now, on the line it was at, **outdated**, with the

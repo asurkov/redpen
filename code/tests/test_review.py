@@ -2483,6 +2483,7 @@ class GerritChange(unittest.TestCase):
         self.assertEqual((first['key'], first['origin'], first['canReply'], first['canSettle']), (files['a.cc']['key'], 'Gerrit', True, True))
         self.assertEqual([(entry['by'], entry['author'], entry['text']) for entry in first['entries']],
                          [('gerrit', 'rick (AI)', 'Why upper case?'), ('gerrit', 'rick', 'It reads louder.')])
+        self.assertEqual([entry.get('isAi') for entry in first['entries']], [True, None])
         self.assertEqual((first['entries'][0]['url'], first['url']), ('https://gerrit.example.com/c/proj/src/+/77/comment/c1/',
                                                                       'https://gerrit.example.com/c/proj/src/+/77/comment/c1r2/'))
         # Lines of an older patch set the head has not: on the line it was at, outdated, as they were.
