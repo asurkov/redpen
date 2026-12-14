@@ -3037,6 +3037,13 @@ function sinceOf(thread) {
   if (typeof text !== 'string' || typeof thread.quote !== 'string' || !thread.quote.trim() || !(thread.start >= 1)) {
     return null;
   }
+  const plain = said => said.replace(/\s+/g, ' ').trim();
+  // A thread on removed lines (anchorSide) whose text holds its quote nowhere had their removal accepted: the
+  // accepted text no longer has them, as the change said, and what stands in their place now, or a line that
+  // reads like their first elsewhere, is no rewrite of them.
+  if (thread.anchorSide && !plain(text).includes(plain(thread.quote))) {
+    return null;
+  }
   const lines = text.split('\n');
   const trimmed = lines.map(line => line.trim());
   let [first, last] = threadLines(thread);
@@ -3062,7 +3069,6 @@ function sinceOf(thread) {
     }
   }
   const now = lines.slice(first - 1, last).join('\n');
-  const plain = said => said.replace(/\s+/g, ' ').trim();
   return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now };
 }
 
