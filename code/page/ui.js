@@ -68,6 +68,8 @@ export async function copied(text, html) {
       : navigator.clipboard.writeText(text));
     return true;
   } catch {
+    // The field takes the focus to be copied from: given back after, to the button a key may press again.
+    const focused = document.activeElement;
     const field = document.body.appendChild(Object.assign(document.createElement('textarea'), { value: text }));
     field.style.cssText = 'position:fixed;left:-999px;top:0';
     field.select();
@@ -87,12 +89,17 @@ export async function copied(text, html) {
     }
     document.removeEventListener('copy', both);
     field.remove();
+    focused?.focus?.({ preventScroll: true });
     return isDone;
   }
 }
 
-// A menu under a button: its items, each {label, note, title, isChosen, act}, or null for a line between
-// two groups. One is open at a time; a choice, a click elsewhere, Esc or the button again closes it.
+// A menu under a button: its items, each {label, note, hint, title, isChosen, act}, or null for a line
+// between two groups. A note sits right of the label, short (a count, a name); a hint, a line under it,
+// says what the item is where its label alone does not. One is open at a time; a choice, a click
+// elsewhere, Esc, Tab or the button again closes it, a choice made in the menu giving the focus back to
+// the button. ↑ and ↓ move among its items, round from the last to the first, Home and End to its ends,
+// and the pointer takes the focus along, so the keys go on from the item it is over.
 let openedMenu = null;
 
 export function closeMenu() {
@@ -105,6 +112,8 @@ export function toggleMenu(owner, items) {
   if (wasOwner) {
     return;
   }
+  // Read first: an owner that is no element fails here, before a menu is made that nothing could close.
+  const anchor = owner.getBoundingClientRect();
   const menu = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'menu' }));
   menu.setAttribute('role', 'menu');
   for (const item of items) {
@@ -114,25 +123,39 @@ export function toggleMenu(owner, items) {
     }
     const made = menu.appendChild(Object.assign(document.createElement('button'), { className: item.isChosen ? 'chosen' : '' }));
     made.setAttribute('role', 'menuitem');
-    made.append(span('label', item.label), ...(item.note ? [span('note', item.note)] : []));
+    const words = item.hint ? [Object.assign(document.createElement('span'), { className: 'words' })] : [];
+    words[0]?.append(span('label', item.label), span('hint', item.hint));
+    made.append(...(item.hint ? words : [span('label', item.label)]), ...(item.note ? [span('note', item.note)] : []));
+    made.classList.toggle('hinted', Boolean(item.hint));
     made.title = item.title || '';
     made.disabled = Boolean(item.isOff);
+    made.addEventListener('pointermove', () => made !== document.activeElement && made.focus({ preventScroll: true }));
     made.addEventListener('click', () => {
+      const wasInMenu = menu.contains(document.activeElement);
       closeMenu();
+      if (wasInMenu) {
+        owner.focus({ preventScroll: true });
+      }
       item.act();
     });
   }
   // Under the button, kept within the page: from its left edge, or its right one where that has no room.
-  const anchor = owner.getBoundingClientRect();
   menu.style.top = `${Math.min(anchor.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
   menu.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - menu.offsetWidth - 8))}px`;
   const onPointer = event => !menu.contains(event.target) && !owner.contains(event.target) && closeMenu();
   const onKey = event => {
-    if (event.key === 'Escape') {
+    const choices = [...menu.querySelectorAll('button:not(:disabled)')];
+    const at = choices.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: -1 }[event.key];
+    if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
       event.stopPropagation();
       closeMenu();
       owner.focus();
+    } else if (to !== undefined && choices.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      choices.at(to % choices.length).focus();
     }
   };
   document.addEventListener('pointerdown', onPointer, true);

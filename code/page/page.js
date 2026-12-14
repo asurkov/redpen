@@ -1086,9 +1086,11 @@ function layReviewButton() {
 }
 
 // Opens what Copy offers of the open doc (the server's /copy): its path on this machine, a doc's text as
-// Markdown or formatted, its links elsewhere. A doc's text is the one shown, the file before the review
-// where the doc shows that. A text the server makes is asked for as the menu opens, so that the copy on
-// its click need not wait.
+// Markdown or formatted, its links elsewhere, each kind a group of its own, and what each is (the
+// server's note) a line under its name. A doc's text is the one shown, the file before the review where
+// the doc shows that. A text the server makes is asked for as the menu opens, so that the copy on its
+// click need not wait. A choice closes the menu; once it is on the clipboard Copy says so a moment
+// (sayCopied()), and the toast what it was.
 async function openCopy(owner = byId('copyButton')) {
   const key = state.key;
   let options = [];
@@ -1101,24 +1103,43 @@ async function openCopy(owner = byId('copyButton')) {
     return toast('There is nothing of this file to copy.');
   }
   const side = state.shown?.shownSide?.() === 'orig' ? 'orig' : 'disk';
-  toggleMenu(owner, options.map(option => {
+  const kindOf = option => (option.id === 'path' ? 'path' : option.get ? 'text' : 'link');
+  toggleMenu(owner, options.flatMap((option, at) => {
     const got = option.get ? asked(`/copy/${key}?as=${option.get}&side=${side}`)
       : Promise.resolve({ text: option.text, said: option.label[0].toLowerCase() + option.label.slice(1) });
     got.catch(() => {});
-    return {
+    const item = {
       label: option.label,
-      note: option.note,
+      hint: option.note,
       act: async () => {
         try {
           const { text, html, said } = await got;
           const was = option.get && side === 'orig' ? ', as the doc was before' : '';
-          toast(await copied(text, html) ? `Copied ${said}${was}` : 'Copying failed: the page could not reach the clipboard');
+          const isCopied = await copied(text, html);
+          toast(isCopied ? `Copied ${said}${was}` : 'Copying failed: the page could not reach the clipboard');
+          if (isCopied) {
+            sayCopied(byId('copyButton'));
+          }
         } catch (error) {
           toast(error.message);
         }
       },
     };
+    return at && kindOf(option) !== kindOf(options[at - 1]) ? [null, item] : [item];
   }));
+}
+
+// Copy, a moment after its copy is on the clipboard, says Copied; it is as wide either way (page.css), so
+// the bar does not shift. Where the bar shed it (fitFileBar()), the toast alone says so.
+let copiedTimer;
+function sayCopied(made) {
+  clearTimeout(copiedTimer);
+  made.classList.add('copied');
+  made.textContent = 'Copied';
+  copiedTimer = setTimeout(() => {
+    made.classList.remove('copied');
+    made.textContent = 'Copy';
+  }, 1600);
 }
 
 // The review's docs, for the doc page's bar to switch among: each with what waits of it.
@@ -4128,7 +4149,8 @@ async function main() {
   actOnClick(byId('flatButton'), () => showFlat(!state.isFlat));
   byId('moreButton').addEventListener('click', () => toggleMenu(byId('moreButton'), docMenu()));
   byId('roundButton').addEventListener('click', () => toggleMenu(byId('roundButton'), roundItems()));
-  byId('copyButton').addEventListener('click', openCopy);
+  // Not openCopy itself, which would take the click for the button its menu goes under.
+  byId('copyButton').addEventListener('click', () => openCopy());
   byId('filePath').addEventListener('click', () => {
     if (byId('filePath').classList.contains('switch')) {
       toggleMenu(byId('filePath'), docSwitch());

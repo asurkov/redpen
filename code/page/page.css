@@ -1928,11 +1928,54 @@ body.behind main {
   font-variant-numeric: tabular-nums;
 }
 
+/* The item the keys are on, shown as the one the pointer is over (button:hover), not ringed. */
+.menu button:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+
+/* An item with a hint (Copy's): its label, and a line under it saying what it is, in a note's dim; a
+   long hint, a path, wraps. */
+.menu button.hinted {
+  padding: 5px 8px 6px;
+}
+
+.menu .words {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.menu .hint {
+  color: var(--dim);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .menu hr {
   width: 100%;
   margin: 4px 0;
   border: 0;
   border-top: 1px solid var(--line);
+}
+
+/* Copy, as wide as Copied, which it says a moment once its copy is on the clipboard (sayCopied() in
+   page.js): its word over an unseen Copied, no taller than nothing, in one column. */
+#copyButton:not([hidden]) {
+  display: inline-grid;
+  justify-items: center;
+}
+
+#copyButton::before {
+  content: 'Copied';
+  height: 0;
+  visibility: hidden;
+}
+
+#copyButton.copied {
+  color: var(--added);
 }
 
 /* The doc page: a review of docs alone, laid out as a doc to read (layPage() in page.js). One bar over the

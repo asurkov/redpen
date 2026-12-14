@@ -327,8 +327,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   GitHub** (GitLab, Bitbucket), where the remote has the file, read off the clone with no network, at
   the branch's upstream or else the remote's default branch, saying when the file there differs from
   this copy; **Link in the PR**, in a PR's review; **Link to its Google Doc**, where gdocsync keeps one
-  (`~/.gdocsync/<repository>/map.json`). The toast says what went ("Copied Markdown · 22 links →
-  GitHub · 1 left relative").
+  (`~/.gdocsync/<repository>/map.json`). Each item has a line under its name saying what it is, the
+  path apart from the doc's text and its links; ↑ and ↓ move among them, Enter or a click copies and
+  closes the menu, Esc closes it, as in every menu of the page. Copy then says **Copied** a moment, and
+  the toast what went ("Copied Markdown · 22 links → GitHub · 1 left relative").
 - An `.html` file of a ReSpec spec (under an `index.html` that holds a `respecConfig`) has **Rendered**
   too, and shows the whole spec, at the file's first change. The page renders the view's two texts of
   the spec's sources with ReSpec, each in a hidden frame on `localhost`, another origin
