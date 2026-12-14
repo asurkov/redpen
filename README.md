@@ -539,6 +539,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   **Revise** there ("these belong under `lib/`") goes to Claude as a line's does, naming the folder
   and listing its changed files as they were; its thread stands under the folder's row, and the strip
   at the bottom lists it as "Folder: <path>", a click unfolding the folder at it.
+- **Files**, in the header, is pressed while the list shows; a click hides the list, the file taking
+  its room, and another shows it again. The doc page, which has no header, starts with the list hidden;
+  its ⋯ shows or hides it.
 - **Flat**, in the header, lists the changed files one under another instead, in the tree's order (the
   one `n` and `p` step in), each with its folder after its name, the full tree's unchanged files left
   out; a step to a folder's thread shows the tree again. The browser keeps the choice for a review, and

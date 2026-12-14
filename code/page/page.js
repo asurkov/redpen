@@ -1054,7 +1054,7 @@ function isDocReview(listing) {
 function layPage() {
   const isDoc = state.isDocPage;
   document.body.classList.toggle('docPage', isDoc);
-  document.body.classList.toggle('listHidden', isDoc);
+  showList(!isDoc);
   // The drawer's button in the header, where the others go before it, before layReviewButton() places it.
   byId('historyButton').before(byId('overviewButton'));
   if (isDoc) {
@@ -1065,6 +1065,13 @@ function layPage() {
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
   layReviewButton();
+}
+
+// Shows the list or hides it, Files pressed while it shows, as the header's other toggles are.
+function showList(isShown) {
+  document.body.classList.toggle('listHidden', !isShown);
+  byId('listButton').classList.toggle('chosen', isShown);
+  byId('listButton').setAttribute('aria-pressed', String(isShown));
 }
 
 // The drawer's button and its name: Overview, the changes by purpose; in a PR's review, Review, the review's
@@ -4145,7 +4152,7 @@ async function main() {
   const fileBarSizes = new ResizeObserver(fitFileBar);
   fileBarSizes.observe(byId('fileBar'));
   fileBarSizes.observe(byId('fileButtons'));
-  byId('listButton').addEventListener('click', () => document.body.classList.toggle('listHidden'));
+  byId('listButton').addEventListener('click', () => showList(document.body.classList.contains('listHidden')));
   actOnClick(byId('acceptAllButton'), acceptAll);
   actOnClick(byId('pushButton'), () => (state.canPush ? push() : copyDrafts()));
   actOnClick(byId('publishButton'), () => runGoogleDocs('publish'));

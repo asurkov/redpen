@@ -165,6 +165,7 @@ button.iconOnly .label {
   font-variant-numeric: tabular-nums;
 }
 
+#listButton.chosen,
 #unchangedButton.chosen,
 #reviewedButton.chosen,
 #flatButton.chosen,
