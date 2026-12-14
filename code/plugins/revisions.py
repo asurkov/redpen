@@ -314,7 +314,7 @@ def since_review(tree_record, info, described, texts, lock):
     names = sorted(set(texts) | kept_names(tree_record, top) | {os.fsdecode(n) for n in uploaded.split(b'\0') if n})
     names = [name for name in names if name != Gerrit.message_file] + [Gerrit.message_file]
     newest = lambda name: texts[name] if name in texts else redpen.read_bytes(top / name)
-    older = lambda name: replayed(top, info['base'], parent, commit, name)
+    older = lambda name: replayed(top, info['base'], parent, commit, name, newest(name))
     known = gathered(record, since, names, lambda name: described.encode() if name == Gerrit.message_file else newest(name),
                      lambda name: described.encode() if name == Gerrit.message_file else older(name))
     with lock:
@@ -326,19 +326,85 @@ def since_review(tree_record, info, described, texts, lock):
         write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
 
 
-def replayed(top, base, parent, commit, name):
+def replayed(top, base, parent, commit, name, newer=None):
     """A file as a patch set has it, put onto another base, as git would rebase it: its own change (parent
-    to commit) merged into the base's text. Where the two changed the same lines, both are kept, the base's
-    first (git merge-file --union): lines either added next to the other's read as they would once
-    resolved, and lines both changed show the patch set's as taken away."""
+    to commit) merged into the base's text. Where the two changed the same lines, git leaves a conflict,
+    which whoever rebased resolved by hand: each is resolved here as newer (the text the view compares it
+    with) comes closest to (resolved()), so that the view shows what that resolution changed and none of
+    the base's lines as taken away. Without newer, both sides are kept, the base's first."""
     based, was, uploaded = (redpen.checked_out(top, rev, name) for rev in (base, parent, commit))
     if was == uploaded:
         return based
     if based == was or None in (based, was, uploaded):
         return uploaded
-    # The three texts read from the repository's objects, nothing written.
-    merged = redpen.git(top, 'merge-file', '-p', '--union', '--object-id', *(f'{rev}:{name}' for rev in (base, parent, commit)))
-    return uploaded if merged is None else merged
+    # The three texts read from the repository's objects, nothing written. The conflicts' marks are
+    # longer than git's own, so that a file holding git's marks is not misread, and in git's plain style
+    # whatever merge.conflictStyle the user's configuration sets.
+    try:
+        ran = subprocess.run(['git', '-C', str(top), '-c', 'merge.conflictStyle=merge', 'merge-file', '-p',
+                              f'--marker-size={marker_size}', '--object-id', *(f'{rev}:{name}' for rev in (base, parent, commit))],
+                             capture_output=True, env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'})
+    except OSError:
+        return uploaded
+    # merge-file exits with the number of conflicts, a negative number where it failed.
+    if ran.returncode == 0:
+        return ran.stdout
+    if not 0 < ran.returncode < 128:
+        return uploaded
+    return resolved(ran.stdout, newer)
+
+
+marker_size = 17
+
+
+def resolved(merged, newer):
+    """A merge's text with each conflict resolved as newer comes closest to: the base's side, the patch
+    set's, both in either order, or both with the lines after the conflict between them too, where both
+    added a block ending as the text goes on (two functions, each with the closing brace and blank line
+    git's merge left after the conflict). Conflicts are taken one by one, the others as they stand; each
+    starts with both sides kept, the base's first, which is also what stays without newer."""
+    # parts: the lines both sides agree on, a list, and between them each conflict, a tuple of the base's
+    # lines and the patch set's.
+    parts, side = [[]], None
+    for line in merged.splitlines(keepends=True):
+        mark = line.rstrip(b'\r\n')
+        if side is None and mark.startswith(b'<' * marker_size):
+            parts.append(([], []))
+            side = 0
+        elif side == 0 and mark == b'=' * marker_size:
+            side = 1
+        elif side == 1 and mark.startswith(b'>' * marker_size):
+            parts.append([])
+            side = None
+        elif side is None:
+            parts[-1].append(line)
+        else:
+            parts[-1][side].append(line)
+
+    def ways(index):
+        ours, theirs = parts[index]
+        after = parts[index + 1] if index + 1 < len(parts) else []
+        between = [after[:n] for n in range(1, 4) if n <= len(after) and ours and theirs]
+        return [ours + theirs, theirs, ours, theirs + ours, *(ours + lines + theirs for lines in between)]
+
+    conflicts = [i for i, part in enumerate(parts) if isinstance(part, tuple)]
+    chosen = {i: ways(i)[0] for i in conflicts}
+    text = lambda: b''.join(b''.join(chosen[i] if i in chosen else part) for i, part in enumerate(parts))
+    if newer is not None and len(conflicts) <= 20:
+        wanted = newer.splitlines(keepends=True)
+        for i in conflicts:
+            costs = []
+            for way in ways(i):
+                chosen[i] = way
+                costs.append((unlikeness(text().splitlines(keepends=True), wanted), len(costs), way))
+            chosen[i] = min(costs)[2]
+    return text()
+
+
+def unlikeness(lines, wanted):
+    """How many lines a diff from lines to wanted takes away and adds."""
+    return sum(i2 - i1 + j2 - j1 for op, i1, i2, j1, j2 in
+               difflib.SequenceMatcher(None, lines, wanted, autojunk=False).get_opcodes() if op != 'equal')
 
 
 def changed_names(top, info):

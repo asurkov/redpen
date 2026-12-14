@@ -2918,6 +2918,25 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(replayed, b'a\nb\ntheirs\nmine\nc\n')
         self.assertEqual(review.KINDS['revisions'].replayed(top, based, parent, parent, 'h'), b'a\nb\ntheirs\nc\n')
 
+    def test_a_patch_set_replayed_onto_another_base_takes_each_conflict_as_the_newer_text_resolves_it(self):
+        test = 'f {\n  one;\n}\n\n}  // ns\n'
+        top = repo({'h': 'a\nloop old\nb\n', 't': test})
+        parent = git(top, 'rev-parse', 'HEAD').strip()
+        write(top, {'h': 'a\nloop mine\nb\n', 't': test.replace('}  //', 'mine {\n  two;\n}\n\n}  //')})
+        git(top, 'commit', '-qam', 'Patch set')
+        uploaded = git(top, 'rev-parse', 'HEAD').strip()
+        git(top, 'checkout', '-q', parent)
+        write(top, {'h': 'a\nloop upstream\nb\n', 't': test.replace('}  //', 'theirs {\n  three;\n}\n\n}  //')})
+        git(top, 'commit', '-qam', 'Upstream')
+        based = git(top, 'rev-parse', 'HEAD').strip()
+        replayed = lambda name, newer: review.KINDS['revisions'].replayed(top, based, parent, uploaded, name, newer)
+        # The conflict resolved as upstream's line with one of its own before it: the base's side is the
+        # patch set's text before, and upstream's line is not shown taken away.
+        self.assertEqual(replayed('h', b'a\nprep\nloop upstream\nb\n'), b'a\nloop upstream\nb\n')
+        # Both tests kept: both sides, each with its closing brace and blank line, nothing shown changed.
+        both = test.replace('}  //', 'theirs {\n  three;\n}\n\nmine {\n  two;\n}\n\n}  //').encode()
+        self.assertEqual(replayed('t', both), both)
+
     def test_the_threads_print_with_their_ids_for_the_agent(self):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):

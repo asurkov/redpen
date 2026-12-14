@@ -335,8 +335,9 @@ tab reached the page; the page names the session an ask goes to.
 
 Its header's **Whole CL ▾** switches it to **Since patch set N** and back: what the work tree changed
 since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto
-the review's base for that (its own change merged into the base's texts, lines both added next to each
-other both kept), so a CL rebased onto a newer main shows nothing main brought in. The CL's files with
+the review's base for that (its own change merged into the base's texts, each conflict resolved as the
+work tree resolves it), so a CL rebased onto a newer main shows nothing main brought in, and where the
+rebase conflicted, what its resolution changed and none of main's lines taken away. The CL's files with
 no change since are listed in **All**, so every thread opens at its lines in either view. The patch set's
 commit is fetched from Gerrit's git host when the checkout has it not, the first time either page loads;
 until then the menu is not there.

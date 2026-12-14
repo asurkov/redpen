@@ -830,14 +830,17 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
 - Beside it, its view since the latest patch set (`since_review()`, `cl-<host>-<N>-<hash>-tree-since`),
   read with it from the same texts at each reread: its older texts are the patch set's (its commit, as
   Gerrit's change names it, fetched from `refs/changes/` by the git host's address where the clone has it
-  not) rebased onto the review's base, `git merge-file --union` of base, the patch set's parent and the
-  patch set (`replayed()`), so a rebase onto a newer main adds nothing to it, where diffing the patch set
-  itself would show all main changed in those files. It lists every file of the tree's review, those with
-  no change since too (`lists_unchanged`, in All), so a thread stands at its lines in both; one on the
-  base's lines is found in the base's text from git. Its page is not a review a session made
-  (`made_reviews()`, `tree_review()` leave it out); the header's view menu (`views()`) is in the place of
-  the round's button. Its comments, and a copy's, reach the session the work tree review's reach
-  (`tied_views()`, `viewed()`): its `reached-by` is the work tree review's, named from the CL and the clone.
+  not) rebased onto the review's base, `git merge-file` of base, the patch set's parent and the patch set
+  (`replayed()`), each conflict resolved as the newer text comes closest to (`resolved()`: the base's side,
+  the patch set's, both in either order, or both with the lines after the conflict between them), so a
+  rebase onto a newer main adds nothing to it, where diffing the patch set itself would show all main
+  changed in those files, and a conflict shows what its resolution changed, not main's lines taken away.
+  It lists every file of the tree's review, those with no change since too (`lists_unchanged`, in All),
+  so a thread stands at its lines in both; one on the base's lines is found in the base's text from git.
+  Its page is not a review a session made (`made_reviews()`, `tree_review()` leave it out); the header's
+  view menu (`views()`) is in the place of the round's button. Its comments, and a copy's, reach the
+  session the work tree review's reach (`tied_views()`, `viewed()`): its `reached-by` is the work tree
+  review's, named from the CL and the clone.
 - Gerrit is read with no credential, as a public change is, by its REST API: the change
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
