@@ -898,6 +898,11 @@ body.unfocused .changeBar.current::after {
   display: none;
 }
 
+#threadTally .unresolved {
+  color: var(--open);
+  font-weight: 600;
+}
+
 @keyframes awaitedPulse {
   50% {
     opacity: 0.25;
@@ -1497,6 +1502,11 @@ button.commitFile.out:hover:not(:disabled) {
 /* A thread resolved on its forge, among the comments: quieter. */
 #comments .settled {
   opacity: 0.6;
+}
+
+/* One still to resolve there: on the warm ground its box has (thread.css). */
+#commentList li.open {
+  background: var(--open-wash);
 }
 
 /* A row: its place, a link to its lines, then its kind, where it stands and its last word, as one text of two

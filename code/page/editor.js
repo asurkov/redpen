@@ -1350,10 +1350,12 @@ export function threadBox(thread, writing, on) {
   // A PR's or a CL's review's comment says its kind by its colour (thread.css); a thread on the forge that is
   // resolved there, that it is (a CL's on Gerrit, which shows those too).
   const forge = forgeOf(on.delivery);
-  // One resolved here by a draft of a reply not posted yet (isResolvedHere) shows as resolved too.
+  // One resolved here by a draft of a reply not posted yet (isResolvedHere) shows as resolved too; one still to
+  // resolve there, open, says so by its ground, as Gerrit's do.
   if (thread && forge) {
     box.dataset.kind = threadKind(thread);
     box.classList.toggle('settled', Boolean(thread.isResolved || thread.isResolvedHere));
+    box.classList.toggle('open', isOpenThread(thread));
   }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
@@ -1669,6 +1671,11 @@ function sendingIn(writing, isSending) {
 // Comments drawer: your draft for the forge, the agent's draft made for you (review.py --draft), a
 // discussion with the agent that goes nowhere else, or a thread on the forge, theirs.
 export const threadKind = thread => (thread.origin ? 'theirs' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine');
+
+// Whether a thread on the forge is still to resolve there: one that can be resolved (canSettle; a CL's on
+// Gerrit, a PR's review thread on GitHub), is not, and has no draft of a reply that resolves it
+// (isResolvedHere). Its box, its row in the Comments drawer and the header's tally say it (thread.css, page.css).
+export const isOpenThread = thread => Boolean(thread.origin && thread.canSettle && !thread.isResolved && !thread.isResolvedHere);
 
 // A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
 // it; tag, div or a fold's summary.

@@ -101,6 +101,17 @@
   --hue: var(--dim);
 }
 
+/* One still to resolve there (isOpenThread()): on Gerrit's warm ground, its state in the foot ("unresolved")
+   in that colour, so what waits on the user stands out from what is done. */
+.thread.open {
+  background: var(--open-wash);
+}
+
+.thread.open .remote .state {
+  color: var(--open);
+  font-weight: 600;
+}
+
 .thread .settledFold summary {
   display: flex;
   align-items: center;

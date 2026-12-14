@@ -345,7 +345,9 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 
 - The CL's description is a file of the review, `COMMIT_MSG`, numbered as Gerrit numbers it.
 - Every thread on Gerrit shows at its lines, with **Open on Gerrit ↗** and whether it is
-  resolved. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** after the
+  resolved. An open one, still to resolve, is on Gerrit's warm ground, its **unresolved** in that colour, and
+  so is its line in the Comments drawer; the header counts them, **N unresolved** (a PR's open review threads
+  alike). A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** after the
   thread count in the header shows them (one line each, which opens), or while a draft made after it was
   resolved replies to it. A draft of a reply whose thread was said in and resolved on Gerrit after the
   draft was made (the user answered there in other words, say "Acknowledged" for a drafted "Done, …")

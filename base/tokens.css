@@ -20,6 +20,10 @@
   --link: #3a78c2;
   /* Threads and comments. */
   --amber: #b8860b;
+  /* A thread on the forge still to resolve there, as Gerrit's warm ground says it: its words, and a wash of it
+     over the panel. */
+  --open: #d9822b;
+  --open-wash: color-mix(in srgb, var(--open) 12%, var(--panel));
   --checker: #ecebe6;
   --hover: #ecebe6;
   --chosen: #e4e2da;
@@ -39,6 +43,7 @@
     --changed: #74a7e0;
     --link: #74a7e0;
     --amber: #d9a520;
+    --open: #e8a050;
     --checker: #2c2b29;
     --hover: #32312e;
     --chosen: #3d3b37;

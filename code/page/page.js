@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isNestedReply, isReadyDraft, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -1971,10 +1971,14 @@ function drawProgress() {
   counting.classList.toggle('placed', !!place);
   counting.title = `${place ? `The ${threadWord(1)} in sight, ${place}. ` : ''}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
   // After the control, apart from it, as it stays whatever is stepped to: how many are answered, the first
-  // the doc page's bar sheds, short of room (fitFileBar()), and how many wait.
+  // the doc page's bar sheds, short of room (fitFileBar()), how many wait, and in a forge's review how many
+  // threads there are still to resolve there (isOpenThread()), in the colour their boxes have.
+  const unresolved = state.allThreads.filter(isOpenThread).length;
   byId('threadTally').replaceChildren(...(answered ? [span('answered', `${answered} answered`)] : []),
     answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '',
-    unsent ? `${answered || awaited ? ', ' : ''}${unsent} not sent` : '');
+    unsent ? `${answered || awaited ? ', ' : ''}${unsent} not sent` : '',
+    // Its comma shed with the answered count where that is all before it.
+    ...(unresolved ? [awaited || unsent ? ', ' : answered ? span('answered', ', ') : '', span('unresolved', `${unresolved} unresolved`)] : []));
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
 }
@@ -3638,7 +3642,7 @@ function renderComments() {
     const row = document.createElement('li');
     const kind = commentKind(thread);
     row.dataset.thread = thread.id;
-    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved ? ' settled' : ''}`;
+    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved ? ' settled' : ''}${isOpenThread(thread) ? ' open' : ''}`;
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
     // One flow of text, two lines at most (page.css): its place, its kind, where it stands and its last word,

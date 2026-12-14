@@ -867,6 +867,10 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
+- A thread on its forge still to resolve there (`isOpenThread()` in `editor.js`: it can be resolved, is not,
+  and no draft of a reply resolves it) is `open`: on Gerrit's warm ground (`--open-wash`, `--open` in
+  `base/tokens.css`), in its box and its row in the Comments drawer, and counted in the header's tally
+  (`#threadTally`), **N unresolved**.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till **Resolved · N**, after the
   thread count in the header (`#threadSteps`, in the file's bar on the doc page; there with no thread
