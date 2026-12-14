@@ -5,7 +5,8 @@
 // "n of m", stepped through in their place among its own by its Enter, Shift+Enter, F3 and arrows, the one
 // stepped to brought into view, and marked in the zones (the CSS Custom Highlight API: a range on the zone's
 // text, its colors the editor's own find colors, page.css). The widget, its fields and its options stay
-// Monaco's; a search in a selection, or one past the widget's limit, stays its alone.
+// Monaco's. A search in a selection (Find in Selection) takes the removed lines drawn between two of its lines;
+// one past the widget's limit stays the widget's alone.
 
 const matchesLimit = 19999;
 
@@ -77,28 +78,52 @@ export class RemovedSearch {
   }
 
   isSearching() {
-    return this.state.isRevealed && this.state.searchString !== '' && !this.state.searchScope;
+    return this.state.isRevealed && this.state.searchString !== '';
+  }
+
+  // The selection searched in, as the widget takes it (its research()): ranges of the text shown, those over
+  // more than one line made whole lines, a last line the selection only reaches the start of left out; null for
+  // the whole text. Its own record of them follows edits; the state's is where they were chosen.
+  scopes() {
+    const chosen = this.controller._model?._decorations?.getFindScopes?.() ?? this.state.searchScope;
+    const model = this.shown.getModel();
+    if (!chosen || !model) {
+      return null;
+    }
+    return (Array.isArray(chosen) ? chosen : [chosen]).map(range => {
+      if (range.startLineNumber === range.endLineNumber) {
+        return monaco.Range.lift(range);
+      }
+      const end = range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber;
+      return new monaco.Range(range.startLineNumber, 1, end, model.getLineMaxColumn(end));
+    });
   }
 
   // The widget's own matches in the text shown, as it finds them.
   ownMatches() {
     const model = this.shown.getModel();
-    return model ? model.findMatches(this.state.searchString, false, this.state.isRegex, this.state.matchCase,
+    return model ? model.findMatches(this.state.searchString, this.scopes() || false, this.state.isRegex, this.state.matchCase,
       this.state.wholeWord ? this.shown.getOption(monaco.editor.EditorOption.wordSeparators) : null, false, matchesLimit) : [];
   }
 
   // The removed lines' matches, each within its change's removed lines: a match across them and a line
-  // kept would be no text the page shows in one piece.
+  // kept would be no text the page shows in one piece. In a selection, those of the removed lines drawn
+  // between two of its lines alone.
   removedMatches() {
     const model = this.diffEditor.getOriginalEditor().getModel();
     if (!model || !this.isSearching()) {
       return [];
     }
     const separators = this.state.wholeWord ? this.shown.getOption(monaco.editor.EditorOption.wordSeparators) : null;
+    const scopes = this.scopes();
+    const isInScope = after => !scopes || scopes.some(range => range.startLineNumber <= after && after + 1 <= range.endLineNumber);
     return (this.diffEditor.getLineChanges() || []).filter(change => change.originalEndLineNumber > 0).flatMap(change => {
       const { originalStartLineNumber: start, originalEndLineNumber: end } = change;
       const scope = new monaco.Range(start, 1, end, model.getLineMaxColumn(end));
       const after = change.modifiedEndLineNumber > 0 ? change.modifiedStartLineNumber - 1 : change.modifiedStartLineNumber;
+      if (!isInScope(after)) {
+        return [];
+      }
       const anchor = Math.max(1, change.modifiedStartLineNumber);
       return model.findMatches(this.state.searchString, scope, this.state.isRegex, this.state.matchCase, separators, false, matchesLimit)
         .map(({ range }) => ({ range, after, anchor }));

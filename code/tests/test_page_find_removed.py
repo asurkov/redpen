@@ -1,7 +1,8 @@
 """The review page in a browser: the editor's Find widget (Cmd+F) finds the removed lines' text too, which the
 inline diff draws in view zones, out of the text the widget searches. Their matches are counted in its
 "n of m", stepped to in their place among the others by its next and previous match (Enter, Shift+Enter),
-and marked in their zones, the one stepped to as the current one.
+and marked in their zones, the one stepped to as the current one; in a selection (Find in Selection), those
+drawn between two of its lines.
 
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
 WebSocket); skipped where either is missing. The server is redpen's own, on a free port, over the scratch home.
@@ -94,6 +95,13 @@ await evaluate(`(${shown}.setPosition({ lineNumber: 40, column: 1 }), true)`);
 await sleep(100);
 steps.afterMove = await evaluate(count);
 steps.fromThere = await press('Enter');
+// In a selection, lines 20 to 45 (Find in Selection): the removed lines drawn between two of them alone.
+await evaluate(`(${shown}.setSelection(new monaco.Range(20, 1, 46, 1)), document.querySelector('#editor .find-widget .codicon-find-selection').click(), true)`);
+await until(`${count}?.endsWith('of 3')`, 'three matches in the selection');
+steps.inSelection = [];
+for (let step = 0; step < 4; step++) {
+  steps.inSelection.push(await press('Enter'));
+}
 steps.errors = errors;
 console.log(JSON.stringify({ steps }));
 ws.close();
@@ -158,6 +166,14 @@ class FindInRemovedLines(unittest.TestCase):
         self.assertEqual(steps['again'], ['1 of 6', 10, 'removedOnly'])
         self.assertEqual(steps['afterMove'], '? of 6')
         self.assertEqual(steps['fromThere'][:2], ['5 of 6', 50])
+        # In lines 20 to 45: the two removed after line 30 and the one kept on line 31; round to the first.
+        # Where the first step lands is the widget's (the caret was at the selection); each step after is the
+        # next, round to the first.
+        lines = {'1 of 3': 30, '2 of 3': 30, '3 of 3': 31}
+        self.assertEqual([[count, lines.get(count)] for count, _, _ in steps['inSelection']],
+                         [[count, line] for count, line, _ in steps['inSelection']])
+        places = [int(count.split()[0]) for count, _, _ in steps['inSelection']]
+        self.assertEqual(places[1:], [place % 3 + 1 for place in places[:-1]])
 
 
 if __name__ == '__main__':

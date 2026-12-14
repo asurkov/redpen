@@ -514,7 +514,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the text shown, so alone it never found a word that only removed lines hold. Their matches count in its
   "n of m", in their place among the others, Enter and Shift+Enter (F3, its arrows) step to them, the change
   they are in becoming the current one, and they are marked in their zones in the editor's find colours, the
-  one stepped to as its current match. A search in a selection stays the widget's own.
+  one stepped to as its current match. In a selection (Find in Selection), those drawn between two of its
+  lines count, as its own lines do.
 - Where the room is short the buttons show icons for their words: the header's Files, Unchanged,
   Reviewed, Overview and History once its row has no room for the words and the title, its whole words
   up to 480px (a CL's or a PR's title is worth reading); if it still has not, the header is two rows, the
