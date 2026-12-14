@@ -799,7 +799,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   at its foot (`Source.accept_draft()`, the page's POST `/accept-draft`), or reword it with **Edit**: it is
   yours then. Accepted either way, what was said of it with the agent till then folds under it into one line that
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
-  written, or a word said since, shows it open again. One not accepted leaves with the others all the
+  written, or a word said since, shows it open again. And the draft itself, yours now (accepted, or your
+  own), ready to post or pending on the forge, with no word said of it since, folds to one line: nothing is
+  left to do with it here, where it leaves with the review's others ("Your draft for GitHub · Not pushed yet ·
+  8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDone` in `threadBox()`). What stays
+  open is what waits on you: Claude's draft to accept, a thread to answer, a word to read. The comment
+  stepped to shows open, opened or closed by hand till you step to it again; a word said of it since, a
+  reply being written or **Edit** opens it too. One not accepted leaves with the others all the
   same, and where they leave says how many such there are: **Copy N drafts** over the drawer's
   comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
   the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and

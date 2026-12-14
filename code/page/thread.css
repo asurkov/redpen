@@ -112,7 +112,7 @@
   font-weight: 600;
 }
 
-.thread .settledFold summary {
+.thread :is(.settledFold, .readyFold) summary {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -124,27 +124,27 @@
 }
 
 /* Its words cut to the line; its fold's mark drawn, a flex summary having none. */
-.thread .settledFold summary > span {
+.thread :is(.settledFold, .readyFold) summary > span {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.thread .settledFold summary::before {
+.thread :is(.settledFold, .readyFold) summary::before {
   content: '▸';
 }
 
-.thread .settledFold[open] > summary::before {
+.thread :is(.settledFold, .readyFold)[open] > summary::before {
   content: '▾';
 }
 
-/* Its draft's Copy & open, while the draft is folded with it. */
-.thread .settledFold[open] > summary > button {
+/* Its draft's Copy & open, while the draft is folded with it; your draft's own, while it is folded. */
+.thread :is(.settledFold, .readyFold)[open] > summary > button {
   display: none;
 }
 
-.thread .settledFold .folded {
+.thread :is(.settledFold, .readyFold) .folded {
   display: flex;
   flex-direction: column;
   gap: 6px;
