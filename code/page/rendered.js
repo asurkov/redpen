@@ -562,7 +562,10 @@ export class RenderedView {
       return;
     }
     // A click in a thread shown in the doc is the thread's: it picks nothing, its links open as the doc's.
-    if (!this.threadsBox?.contains(event.target)) {
+    // So is one on what the click's own action took out of the doc before the click got here: a thread's
+    // ‹ or › steps to the next thread and draws the threads anew, in a box of their own, the one clicked
+    // gone with the old box; made to pick, it would find nothing there and put away what the step made current.
+    if (event.target.isConnected && !this.threadsBox?.contains(event.target)) {
       // A comment's icon: its block is picked, then its thread is the one to show (handlers.talked(id)),
       // which draws the icons anew: the one clicked is gone from the doc by then.
       const talked = event.target.closest?.('.talk')?.dataset.thread;
