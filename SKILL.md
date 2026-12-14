@@ -77,6 +77,7 @@ everything, the file before the review against it now, each change with its stat
 changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
 **Accept** for what of them is pending and **Unaccept** for what is accepted. Text selected in a change's
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
+Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest.
 
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:

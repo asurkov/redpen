@@ -2,6 +2,7 @@
 // button and box, and under a commented line its thread: the comments and Claude's answers.
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
+import { RemovedSearch } from './search.js';
 import { actOnClick, heldButton, outside } from './ui.js';
 import { armSending, dropUnsent, keepUnsent, newUnsentId, raiseUnsent, unsentList, unsentOf } from './unsent.js';
 
@@ -167,6 +168,8 @@ export class DiffView {
       unusualLineTerminators: 'off',
     });
     this.shown = this.editor.getModifiedEditor();
+    // Cmd+F finds the removed lines' text too, which the editor's Find widget alone would not.
+    this.removedSearch = new RemovedSearch(this.editor);
     this.marks = this.shown.createDecorationsCollection();
     this.currentEdge = this.shown.createDecorationsCollection();
     // The file's comments on lines written and not sent, but the one open in the box: their lines' edge and,

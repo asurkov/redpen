@@ -836,6 +836,16 @@ body.unfocused .changeBar.current::after {
   cursor: pointer;
 }
 
+/* The Find widget's matches in the removed lines (search.js), in the editor's own find colors: the one stepped
+   to as its current match, the others as its other matches. */
+::highlight(removedMatch) {
+  background-color: var(--vscode-editor-findMatchHighlightBackground);
+}
+
+::highlight(removedMatchCurrent) {
+  background-color: var(--vscode-editor-findMatchBackground);
+}
+
 /* ‹ and › round the count of threads, or the place of the one in sight: one control, framed as the tabs are,
    then how many are answered and waiting; one group, which goes to the bar's next row whole. */
 #threadSteps {
