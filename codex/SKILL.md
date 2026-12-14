@@ -16,6 +16,13 @@ redpen's server at 127.0.0.1:7878, which the sandbox blocks: run it outside the 
 `$CODEX_THREAD_ID`; one that names another session (Codex started from a Claude Code session) takes
 `--session <this thread's id>`.
 
+## Codex chat aliases
+
+For `$redpen @NAME`, resolve the chat with
+`python3 ~/.agents/skills/alias/scripts/threads.py get NAME`, quoting the name as one argument.
+Use the returned Codex thread ID with `--session` for the requested review. If lookup fails,
+report it and stop. Never fall back to the current thread for a named review.
+
 ## The review page
 
 ```bash
