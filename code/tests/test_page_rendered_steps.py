@@ -69,7 +69,12 @@ await ask(9, 'Third added part.', 'On the third?');
 await send('Page.reload');
 await until(`document.querySelectorAll('#list button.file').length >= 1`, 'the file listed again');
 await evaluate(`document.querySelector('#list button.file').click()`);
-await until(`!document.querySelector('#rendered').hidden || ((window.toggled ||= (document.querySelector('button[title^="Rendered:"]').click(), true)), false)`, 'the doc rendered');
+// Rendered is turned on only where the file shows in another view: a review of docs alone shows them rendered
+// already, and a press while that render is under way would turn it off.
+const renderedButton = `document.querySelector('#fileActions button[title^="Rendered:"][aria-pressed]')`;
+await until(renderedButton, 'the views offered');
+await until(`!document.querySelector('#rendered').hidden || (${renderedButton}.getAttribute('aria-pressed') === 'false'
+  && (window.toggled ||= (${renderedButton}.click(), true)), false)`, 'the doc rendered');
 const frame = `document.querySelector('#renderedDoc').contentDocument`;
 // The thread shown in the doc: its lines, its place, and whether it is in sight.
 const shownThread = `(() => {
