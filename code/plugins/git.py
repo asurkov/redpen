@@ -17,8 +17,9 @@ KIND = 'git'
 ORDER = 10
 # The HEAD of each git review's work tree as its page's poll found it last, by review (head_moved()).
 heads_seen = {}
-# When each git review's files were last looked for, by review, and how many seconds its page's poll
-# leaves between two searches; the reviews being searched now, quietly or not (rescan()).
+# When each git review's last search for its files ended (or, while none has, started), by review, and how
+# many seconds its page's poll leaves after one before the next; the reviews being searched now, quietly or
+# not (rescan()). Counted from the end: in a large repository a search can take longer than the gap.
 searched = {}
 search_gap = 6
 searching = set()
@@ -210,11 +211,12 @@ def git_info(record):
     return info if isinstance(info, dict) and all(isinstance(info.get(n), str) for n in ('repo', 'base', 'spec')) else None
 
 
-def git_review(folder, spec, owner):
+def git_review(folder, spec, owner, scope=None):
     """Makes the git review of the folder's repository against the commit its work tree and spec both
     come from, or refreshes the one there is, carried over to that commit if its branch was rebased,
     and makes owner the session its comments reach. With no spec, it is the branch's upstream, else
-    HEAD. Returns the record's name."""
+    HEAD. scope: the paths the command scopes it to, which alone are looked in, else the scope it has.
+    Returns the record's name."""
     top = redpen.git(folder, 'rev-parse', '--show-toplevel')
     if top is None:
         raise redpen.Refusal(404, f'{folder} is in no git work tree.')
@@ -242,10 +244,17 @@ def git_review(folder, spec, owner):
         info = {**carried(redpen.store / name, base), 'owner': owner, 'updated': redpen.now()}
     elif old and old.get('rebased'):
         info['rebased'] = old['rebased']
-    scanned(redpen.store / name, info)
+    scanned(redpen.store / name, info, scope or scope_paths(redpen.store / name))
     (redpen.store / name / 'files').mkdir(parents=True, exist_ok=True)
     redpen.write_atomic(redpen.store / name / 'git.json', json.dumps(info, indent=1).encode())
     return name
+
+
+def scope_paths(record):
+    """The paths a git review is scoped to (review/scope.json, Review.scope()); None for all of it."""
+    kept = redpen.read_json(record / 'review/scope.json', None)
+    paths = kept.get('paths') if isinstance(kept, dict) else None
+    return [path for path in paths if isinstance(path, str)] or None if isinstance(paths, list) else None
 
 
 def titled(top, branch, spec, base):
@@ -408,6 +417,9 @@ def followed(review):
     info = review.git
     if not info or not (is_followed(info) or follows_head(info)):
         return False
+    # Against HEAD, still at the base: nothing to carry, and no git process under the records' lock.
+    if follows_head(info) and info['spec'] in ('HEAD', '@') and redpen.head_commit(info['repo']) == info['base']:
+        return False
     branch = (redpen.git(info['repo'], 'rev-parse', '--abbrev-ref', 'HEAD') or b'').decode().strip()
     base = (redpen.git(info['repo'], 'merge-base', info['spec'], 'HEAD') or b'').decode().strip()
     # Another branch is checked out, or none: its base is not this review's.
@@ -417,19 +429,23 @@ def followed(review):
     return True
 
 
-def scanned(record, info):
+def scanned(record, info, paths=None):
     """Adds to a git review's record each file that differs from the base commit now, tracked or not
     (ignored ones apart), with that commit's text as its orig and its baseline; and of each submodule
     that differs, each of its files that differs from the commit the base keeps for it, with that
-    commit's text. A file the record has stays as it is, so what was accepted stays accepted. Returns
-    how many it added."""
+    commit's text. A file the record has stays as it is, so what was accepted stays accepted. paths: the
+    review's scope (absolute paths, files or folders), the only places git looks at; None for the whole
+    work tree. Returns how many it added."""
     top = pathlib.Path(info['repo'])
     # The work tree and, under it, each submodule that differs, with the commit to compare it with:
     # the one the base keeps for it.
     found, trees = [], [(top, info['base'])]
     while trees:
         tree, base = trees.pop(0)
-        listed = changed_files(tree, base)
+        specs = pathspecs(tree, paths)
+        if specs == []:
+            continue
+        listed = changed_files(tree, base, specs)
         if listed is None:
             if tree == top:
                 raise redpen.Refusal(404, f'git could not compare {top} with {info["base"][:10]}.')
@@ -469,13 +485,42 @@ def scanned(record, info):
     return added
 
 
-def changed_files(top, base):
+def pathspecs(tree, paths):
+    """What of a work tree a scan looks at, as git pathspecs: the scope's paths in it, each literal, and the
+    submodule of the tree each lies in, whose own scan then looks in it; None for all of the tree (no scope,
+    or a path of it at or above the tree), [] for none of it. In Chromium's tree, of half a million files,
+    git takes seconds to compare all of it, and a minute and more while a build runs; a scope's few
+    folders take a tenth of a second."""
+    if not paths:
+        return None
+    tree = str(tree).rstrip('/')
+    found = []
+    for path in sorted(paths):
+        if path == tree or tree.startswith(f'{path}/'):
+            return None
+        if not path.startswith(f'{tree}/'):
+            continue
+        found.append(path)
+        # The outermost submodule on the way up, the one the tree has a commit for: a pathspec of a file in it
+        # does not match the submodule itself.
+        folder, outermost = os.path.dirname(path), None
+        while folder.startswith(f'{tree}/'):
+            if os.path.lexists(os.path.join(folder, '.git')):
+                outermost = folder
+            folder = os.path.dirname(folder)
+        if outermost:
+            found.append(outermost)
+    return [f':(literal){os.path.relpath(path, tree)}' for path in dict.fromkeys(found)]
+
+
+def changed_files(top, base, specs=None):
     """What differs under the work tree at top from the base commit: the files, tracked or not
     (ignored ones apart), by their paths in it, each with its modes then and now, which say a link
     (120000), () for an untracked one; and the submodules that differ, (path, the commit the base
-    keeps for it). None where git cannot compare."""
-    changed = redpen.git(top, 'diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, '--')
-    untracked = redpen.git(top, 'ls-files', '--others', '--exclude-standard', '-z')
+    keeps for it). specs: the pathspecs git looks at (pathspecs()), None for all of it. None where git
+    cannot compare."""
+    changed = redpen.git(top, 'diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, '--', *(specs or []))
+    untracked = redpen.git(top, 'ls-files', '--others', '--exclude-standard', '-z', '--', *(specs or []))
     if changed is None or untracked is None:
         return None
     parts = changed.split(b'\0')
@@ -497,7 +542,7 @@ def changed_files(top, base):
 
 def head_of(review):
     """The commit the HEAD of a git review's work tree is at; '' where git names none."""
-    return (redpen.git(review.git['repo'], 'rev-parse', 'HEAD') or b'').decode().strip()
+    return redpen.head_commit(review.git['repo'])
 
 
 def head_moved(review):
@@ -519,13 +564,14 @@ def rescan(review, lock, is_quiet=False):
         try:
             with lock:
                 followed(review)
-            scanned(review.record, review.git)
+            scanned(review.record, review.git, scope_paths(review.record))
         except (redpen.Refusal, OSError):
             pass
         finally:
             with redpen.scans_lock:
                 redpen.scans.discard(review.session)
                 searching.discard(review.session)
+                searched[review.session] = time.monotonic()
 
     with redpen.scans_lock:
         if review.session in searching:

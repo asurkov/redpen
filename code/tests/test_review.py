@@ -1624,6 +1624,44 @@ class GitFollowsHead(unittest.TestCase):
         self.searched()
         self.assertEqual(self.names(), {'a.md', 'b.md', 'c.md', 'd.md'})
 
+    def test_a_scoped_review_has_git_look_in_its_scope_alone(self):
+        kind = review.KINDS['git']
+        write(self.top, {'docs/e.md': 'e1\n', 'tools/.cache/f.json': '{}\n', '[x]/g.md': 'g1\n'})
+        self.rv.set_scope([f'{self.top}/docs', f'{self.top}/[x]'])
+        self.polled('?away=1')
+        self.searched()
+        record = {os.path.relpath(file['path'], self.top) for _, file in self.rv.entries()}
+        # Its scope's files were found, a bracket in a name taken as it is; nothing outside it was looked at.
+        self.assertTrue({'docs/e.md', '[x]/g.md'} <= record)
+        self.assertNotIn('tools/.cache/f.json', record)
+        self.assertEqual(kind.pathspecs(self.top, None), None)
+        self.assertEqual(kind.pathspecs(self.top, [str(self.top)]), None)
+        self.assertEqual(kind.pathspecs(self.top, ['/elsewhere']), [])
+        # Show all: the whole work tree again.
+        self.rv.set_scope([])
+        self.polled('?away=1')
+        self.searched()
+        self.assertIn('tools/.cache/f.json', {os.path.relpath(file['path'], self.top) for _, file in self.rv.entries()})
+
+    def test_a_scope_in_a_submodule_has_git_look_in_the_submodule(self):
+        kind = review.KINDS['git']
+        sub = self.top / 'third_party/sub'
+        sub.mkdir(parents=True)
+        (sub / '.git').write_text('gitdir: elsewhere\n')
+        self.assertEqual(kind.pathspecs(self.top, [f'{sub}/x/y.md']),
+                         [':(literal)third_party/sub/x/y.md', ':(literal)third_party/sub'])
+        self.assertEqual(kind.pathspecs(sub, [f'{sub}/x/y.md']), [':(literal)x/y.md'])
+
+    def test_the_head_a_poll_reads_moves_with_a_commit_and_asks_git_only_then(self):
+        head = review.head_commit(self.top)
+        self.assertEqual(head, git(self.top, 'rev-parse', 'HEAD').strip())
+        with mock.patch.object(review, 'git', side_effect=AssertionError('git asked')):
+            self.assertEqual(review.head_commit(self.top), head)
+        git(self.top, 'commit', '-qm', 'a', 'a.md')
+        self.assertEqual(review.head_commit(self.top), git(self.top, 'rev-parse', 'HEAD').strip())
+        git(self.top, 'checkout', '-q', '--detach', head)
+        self.assertEqual(review.head_commit(self.top), head)
+
 
 class Revisions(unittest.TestCase):
     """A review of two revisions, a PR's: the head's texts kept in the record, Accept marking a change

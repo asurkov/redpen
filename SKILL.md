@@ -256,7 +256,8 @@ session that ran the command last, through the same waiting command.
 
 `--scope` with files or folders shows their changes alone; `--docs`, the Markdown files and ReSpec specs'
 files alone, on the doc page: for a review of a repo's docs. The scope stays with the review through the
-next `--git` till `--scope` with no paths. Its **Commit** offers the files whose changes the user accepted
+next `--git` till `--scope` with no paths. git looks in the scope's paths alone: in a large work tree
+(Chromium's) scope a review to its change's paths, or every search for changed files reads the whole tree. Its **Commit** offers the files whose changes the user accepted
 all of, whoever made them, with a message the redpen plugin drafts by a fork of the session that ran it:
 never commit for them there. A review against `HEAD` follows it: after a commit what it took leaves the
 review, under the same URL, and what was accepted of the rest stays accepted.

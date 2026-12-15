@@ -589,14 +589,16 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   thread keeps its text, its selection and the keys. The Comments drawer and the counts follow.
 - A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
   again) after missing a look, or goes on without an answer (the browser held its looks back, the read is long in
-  coming), it dims under "Updating…" until the server answers, and reads at once, not at its next
+  coming: over five seconds, or twice as long as the last answer took, so a server that is slow alike at
+  every read does not dim the page at each), it dims under "Updating…" until the server answers, and reads at once, not at its next
   look; an answer within a quarter of a second shows none of it. A page hidden for a blink reads at once and
   does not dim: the desktop app's Browser pane hides and shows the tab it fronts though it is in front already,
   which the Claude Code mod has it do as a turn that edited files ends (an agent's answer to a comment made
   with an edit, say). A read that failed says why and how
   old the view is ("The redpen server does not answer. The review is shown as it was 3 min ago."),
-  until one succeeds. A page that was away tells the server, which then does what it does as the
-  page loads (a git review's files are found anew).
+  until one succeeds. A page that was away (came forward, or had its looks held back) tells the server,
+  which then does what it does as the page loads (a git review's files are found anew); a read that was
+  only slow does not.
 - The page follows its own code too: the server stamps the page with its code's version as it sends it,
   and once that code changes and holds still for two looks (about four seconds; an edit of several of
   its files is not caught halfway), an open page loads itself again, but not while a comment is being
@@ -634,7 +636,10 @@ branch's upstream, else `HEAD`. The script prints the page's URL,
   ReSpec specs' files alone (among the paths, if any), on the doc page, which shows them rendered: it
   keeps Rendered on, or off once turned off there, apart from the choice the other reviews share. The
   scope stays with the review, through the next `--git`, till `--scope` with no paths, or "Show all the
-  files" behind the doc page's ⋯ (the header's "Docs · N files · show all"), shows all of it again.
+  files" behind the doc page's ⋯ (the header's "Docs · N files · show all"), shows all of it again. git
+  looks in the scope's paths alone, and in a submodule a path of it lies in: in a work tree of half a million
+  files (Chromium's) a search for changed files takes a tenth of a second, not seconds, or a minute while a
+  build runs.
 
 - Pending, Accept, Reviewed, Unaccept, History, comments and keys work as for a session, with
   the base commit's text in place of the text before the session. Nothing is written into the work

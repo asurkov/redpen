@@ -140,10 +140,14 @@ submodule_mode = b'160000'
 scanned_files = 5000
 # The most files of one folder the page's full tree lists.
 listed_files = 2000
-# Whether git ignores a path, by repository: {path: (whether, when git said it)}; said again after
-# this many seconds, so an edited .gitignore shows.
+# Whether git ignores a path, by repository: {path: (whether, until when it holds)}; said again after
+# this many seconds, so an edited .gitignore shows, or after ten times as long as git took to say it: in
+# Chromium's tree, while it builds, git takes a minute to say it of a thousand paths.
 ignore_verdicts = {}
 ignore_seconds = 60
+held_times = 10
+# The commit each work tree's HEAD is at, by its top, with what HEAD and its ref were on disk then (head_commit()).
+heads_known = {}
 # Files a project generates, which the page folds away: those its .gitattributes marks
 # linguist-generated, as GitHub reads it; where it says nothing, these lockfiles, and a file whose
 # first lines carry a generator's banner: Meta's @generated (Cargo.lock's too); "generated" with "do
@@ -161,7 +165,7 @@ generated_word = re.compile(r'\b(?:auto-?generated|automatically generated|gener
 do_not_edit = re.compile(r'\bdo not (?:edit|modify)\b', re.I)
 generated_head_lines = 5
 # What a project's .gitattributes says of a path being generated, by repository: {path: (True, False
-# or None for nothing, when git said it)}, asked again after ignore_seconds, as ignore_verdicts.
+# or None for nothing, until when it holds)}, asked again as ignore_verdicts are.
 generated_verdicts = {}
 # Whether a file's first lines say it is generated, by its path: (its signature then, whether).
 generated_heads = {}
@@ -711,7 +715,7 @@ class Review:
         if not top:
             return None
         if top not in heads:
-            heads[top] = (git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+            heads[top] = head_commit(top)
         return committed_hash(top, heads[top], os.path.relpath(file['path'], top)) if heads[top] else None
 
     def read(self, file, name, place):
@@ -2945,14 +2949,47 @@ def repository_top(folder):
     return top.decode().strip() if top else None
 
 
+@functools.lru_cache(maxsize=512)
+def git_folders(top):
+    """The work tree's own git folder and the one its worktrees share, absolute; None where git names none."""
+    said = git(top, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir')
+    lines = os.fsdecode(said or b'').splitlines()
+    return (lines[0], lines[1]) if len(lines) == 2 else None
+
+
+def head_commit(top):
+    """The commit HEAD of the work tree at top is at; '' where git names none. git is asked again only once
+    HEAD, or the ref it names, changed on disk: every open page's poll asks, under the records' lock, and
+    in a large repository on a loaded machine (Chromium's, while it builds) a git process takes a second."""
+    folders = git_folders(str(top))
+    if not folders:
+        return (git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+    own, common = folders
+    head = read_bytes(pathlib.Path(own, 'HEAD'))
+    mark = [head]
+    if head and head.startswith(b'ref: '):
+        ref = os.fsdecode(head[5:].strip())
+        # The branch's ref where it is a file of its own, packed, or in a reftable.
+        mark += [signature(pathlib.Path(common, ref)), signature(pathlib.Path(common, 'packed-refs')),
+                 signature(pathlib.Path(common, 'reftable', 'tables.list'))]
+    kept = heads_known.get(str(top))
+    if kept and kept[0] == mark:
+        return kept[1]
+    # Read after the mark: a ref moved meanwhile moves the mark again, and git is asked at the next call.
+    commit = (git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+    heads_known[str(top)] = (mark, commit)
+    return commit
+
+
 def ignored(repository, paths):
     """Which of the paths, each in the repository, git ignores; all of them when git cannot say. git
-    reads the whole index to say it, so what it said holds for ignore_seconds."""
+    reads the whole index to say it, so what it said holds for a while (held_until())."""
     known = ignore_verdicts.setdefault(repository, {})
     if len(known) > 100_000:
         known.clear()
-    asked = [path for path in paths if known.get(path, (False, 0))[1] < time.time() - ignore_seconds]
+    asked = [path for path in paths if known.get(path, (False, 0))[1] < time.time()]
     if asked:
+        started = time.time()
         try:
             ran = subprocess.run(['git', '-C', repository, 'check-ignore', '-z', '--stdin'],
                                  input=b'\0'.join(os.fsencode(path) for path in asked), capture_output=True,
@@ -2963,9 +3000,16 @@ def ignored(repository, paths):
         if ran.returncode not in (0, 1):
             return set(paths)
         said = {os.fsdecode(path) for path in ran.stdout.split(b'\0') if path}
-        known.update((path, (path in said, time.time())) for path in asked)
+        until = held_until(started)
+        known.update((path, (path in said, until)) for path in asked)
     # A path another read cleared meanwhile counts as ignored, till git is asked again.
     return {path for path in paths if known.get(path, (True, 0))[0]}
+
+
+def held_until(started):
+    """Until when what git said, asked at started, holds: ignore_seconds, or held_times as long as it took."""
+    now = time.time()
+    return now + max(ignore_seconds, held_times * (now - started))
 
 
 def generated_paths(paths):
@@ -2994,8 +3038,9 @@ def attribute_verdicts(paths):
         if len(known) > 100_000:
             known.clear()
         asked = {path: os.path.relpath(os.path.realpath(path), top) for path in members
-                 if known.get(path, (None, 0))[1] < time.time() - ignore_seconds}
+                 if known.get(path, (None, 0))[1] < time.time()}
         if asked:
+            started = time.time()
             try:
                 ran = subprocess.run(['git', '-C', top, 'check-attr', '-z', '--stdin', 'linguist-generated'],
                                      input=b'\0'.join(os.fsencode(name) for name in asked.values()), capture_output=True,
@@ -3005,8 +3050,9 @@ def attribute_verdicts(paths):
                 said = []
             # path NUL attribute NUL value NUL, for each.
             values = {os.fsdecode(said[at]): said[at + 2].decode() for at in range(0, len(said) - 2, 3)}
+            until = held_until(started)
             for path, name in asked.items():
-                known[path] = ({'set': True, 'true': True, 'unset': False, 'false': False}.get(values.get(name)), time.time())
+                known[path] = ({'set': True, 'true': True, 'unset': False, 'false': False}.get(values.get(name)), until)
         verdicts.update((path, known[path][0]) for path in members)
     return verdicts
 
@@ -4431,7 +4477,9 @@ def main():
         try:
             session = (KINDS['revisions'].revisions_review(args.git, args.base or (None if args.cl else 'HEAD'), args.head,
                                                            args.pr, args.session, args.cl, args.tree)
-                       if args.head or args.cl else git_review(args.git, args.base, args.session))
+                       if args.head or args.cl else
+                       git_review(args.git, args.base, args.session,
+                                  [os.path.realpath(path) for path in args.scope] if args.scope else None))
         except Refusal as e:
             sys.exit(str(e))
         # Made again, its comments reach the session that made it, not the one that opened it last.

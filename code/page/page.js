@@ -465,10 +465,12 @@ function openLinked() {
 }
 
 // How the view stands to the review: when the server last answered the page's read of it, when the read
-// under way was asked (0: none is) and when the page last looked; whether the view may be behind the review
-// (the page loads, came forward, had its looks held back, or its read is long in coming or failed), which
-// the page says until the next answer; and what the last read failed with.
-const reading = { at: 0, asked: 0, looked: Date.now(), isBehind: true, failure: '' };
+// under way was asked (0: none is), when the page last looked, and how long the last answer took; whether
+// the view may be behind the review (the page loads, came forward, had its looks held back, or its read is
+// long in coming or failed), which the page says until the next answer; whether the page was away (came
+// forward, or had its looks held back), which has the server look for what changed meanwhile; and what the
+// last read failed with.
+const reading = { at: 0, asked: 0, looked: Date.now(), took: 0, isBehind: true, isAway: false, failure: '' };
 // The page looks at the review every two seconds while it shows.
 const lookGap = 2000;
 
@@ -504,7 +506,8 @@ function aged(time) {
 // missed nothing: the desktop app's Browser pane hides and shows the tab it fronts though it is in front
 // already, as an agent's turn that edited files ends, and the page dimmed under "Updating…" at every such end.
 function catchUp(away = Infinity) {
-  reading.isBehind ||= away > 2.5 * lookGap;
+  reading.isAway ||= away > 2.5 * lookGap;
+  reading.isBehind ||= reading.isAway;
   drawBehind();
   queued(() => refresh().catch(() => {}));
 }
@@ -517,14 +520,15 @@ let hiddenAt = 0;
 async function refresh() {
   const order = listed().map(file => file.key);
   // A page that was away says so: the server looks at once for what changed meanwhile (a git review's
-  // files), as it does when the page loads.
+  // files), as it does when the page loads. A read that was only slow does not: that look costs a large
+  // repository seconds, and asked at each slow read it would keep the server slow.
   reading.asked = Date.now();
-  const listing = await asked(reading.isBehind && reading.at ? '/files?away=1' : '/files').catch(error => {
+  const listing = await asked(reading.isAway && reading.at ? '/files?away=1' : '/files').catch(error => {
     Object.assign(reading, { asked: 0, isBehind: true, failure: error instanceof TypeError ? 'The redpen server does not answer.' : error.message });
     drawBehind();
     throw error;
   });
-  Object.assign(reading, { at: Date.now(), asked: 0, isBehind: false, failure: '' });
+  Object.assign(reading, { at: Date.now(), took: Date.now() - reading.asked, asked: 0, isBehind: false, isAway: false, failure: '' });
   drawBehind();
   state.files = listing.files.sort(treeOrder);
   const wasPrReview = state.isPrReview;
@@ -4272,8 +4276,11 @@ async function main() {
       return;
     }
     const now = Date.now();
-    const isLate = since => now - since > 2.5 * lookGap;
-    reading.isBehind ||= isLate(reading.looked) || Boolean(reading.asked) && isLate(reading.asked);
+    const isLate = (since, gap = 2.5 * lookGap) => now - since > gap;
+    // Looks held back are a page away; a read is late by what the server's answers take, so a server that
+    // is slow alike at each read (a large repository while it builds) does not dim the page at every one.
+    reading.isAway ||= isLate(reading.looked);
+    reading.isBehind ||= reading.isAway || Boolean(reading.asked) && isLate(reading.asked, Math.max(2.5 * lookGap, 2 * reading.took));
     reading.looked = now;
     // Drawn at each look: how old the view is goes on counting.
     drawBehind();
