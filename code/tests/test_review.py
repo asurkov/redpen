@@ -2657,6 +2657,38 @@ class GerritChange(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
 
+    def test_a_work_tree_review_keeps_its_texts_while_another_branch_is_checked_out_and_says_why(self):
+        # Several CLs share the clone, each checked out in turn: with another CL's branch checked out, its
+        # work tree compared with this CL's base would show this CL's files taken away and the other's added.
+        git(self.top, 'checkout', '-q', 'cl')
+        git(self.top, 'config', 'branch.cl.gerritissue', '77')
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        is_run_now = mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        tree = review.Review(name)
+        texts = lambda: {path: tree.opened(file['key'])['texts']['disk']['text'] for path, file in listed(tree).items()}
+        was = texts()
+        git(self.top, 'checkout', '-q', '-f', '-b', 'other', self.base)
+        write(self.top, {'o.cc': 'other\n'})
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            tree.source.on_page_load(threading.Lock())
+        self.assertEqual(texts(), was)
+        told = "The work tree is on other, not this CL's cl"
+        self.assertEqual(tree.listing()['treeElsewhere'], f'{told}: showing the last read')
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()), self.assertRaises(review.Refusal) as refused:
+            review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        self.assertIn(told, str(refused.exception))
+        # Back on the CL's branch, the next read is of its work tree again, and the page says nothing more.
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'a.cc': 'one\nTWO\nback\n'})
+        review.KINDS['revisions'].reread_at.clear()
+        with is_run_now:
+            tree.source.on_page_load(threading.Lock())
+        self.assertNotIn('treeElsewhere', tree.listing())
+        self.assertEqual(texts()['a.cc'], 'one\nTWO\nback\n')
+
     def test_a_session_editing_a_cl_s_work_tree_opens_its_work_tree_review_whoever_made_it(self):
         git(self.top, 'checkout', '-q', 'cl')
         who, a = scratch.session(), str(self.top / 'a.cc')

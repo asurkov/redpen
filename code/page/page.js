@@ -3194,7 +3194,7 @@ let prDrawn = null;
 function drawPr(listing) {
   const title = listing.round?.of || listing.title;
   state.pr = listing.prUrl ? { name: listing.pr, url: listing.prUrl, filesUrl: listing.prFilesUrl, title: listing.prTitle,
-    state: listing.prState, author: listing.prAuthor, isBehind: Boolean(listing.prBehind) } : null;
+    state: listing.prState, author: listing.prAuthor, isBehind: Boolean(listing.prBehind), elsewhere: listing.treeElsewhere || '' } : null;
   // Drawn anew only when it reads otherwise: a link made again under the pointer loses its hover.
   const drawing = JSON.stringify([title, state.pr]);
   if (drawing === prDrawn) {
@@ -3215,9 +3215,16 @@ function drawPr(listing) {
     return link;
   };
   // After the link: the PR's state, and "behind" once the PR has commits the review has not, a button
-  // that brings the review up to them (catchUpWithPr()).
+  // that brings the review up to them (catchUpWithPr()). A work tree's CL review whose clone has another
+  // branch checked out shows what it read last, and says so: "not checked out", why under the pointer.
+  if (pr.elsewhere) {
+    toast(pr.elsewhere);
+  }
   const stateWord = () => {
     const words = pr.state && pr.state !== 'open' ? [span('state', pr.state)] : [];
+    if (pr.elsewhere) {
+      words.push(Object.assign(span('state again', 'not checked out'), { title: pr.elsewhere }));
+    }
     if (pr.isBehind) {
       const behind = Object.assign(document.createElement('button'), { className: 'state again', textContent: 'behind ↻',
         title: 'Behind: the PR has commits this review has not. Click to read the PR again as GitHub has it now: what you accepted stays' });

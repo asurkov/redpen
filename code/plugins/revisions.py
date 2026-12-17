@@ -148,6 +148,21 @@ def moved_commits(info):
     return commits
 
 
+def elsewhere(info):
+    """Of a work tree's CL review, why its work tree is not the CL's where it is not: the checkout's HEAD
+    has not the CL's head commit, another CL's branch checked out in a clone several CLs share, whose work
+    tree compared with this CL's base would show this CL's files taken away and the other's changes added.
+    A branch stacked on the CL's has it, and is read. None where the work tree is the CL's."""
+    top = pathlib.Path(info['repo'])
+    if redpen.git(top, 'merge-base', '--is-ancestor', info['head'], 'HEAD') is not None:
+        return None
+    on = (redpen.git(top, 'symbolic-ref', '--short', '-q', 'HEAD') or b'').decode().strip()
+    if not on:
+        on = f"a detached HEAD at {(redpen.git(top, 'rev-parse', '--short', 'HEAD') or b'').decode().strip()}"
+    branch = cl_branch(top, info['cl'].split('#')[1])[1]
+    return f"The work tree is on {on}, not this CL's {branch[len('branch.'):] if branch else info['head'][:10]}"
+
+
 def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     """Makes the review of the repository's base..head (the commits both name), or brings the one there
     is up to them: of a PR or a CL, the one of that change, whatever its revisions; else the one of those
@@ -190,6 +205,8 @@ def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
         info.update(cl=f'{slug}#{number}', project=change['project'], patchSet=change['patchSet'],
                     title=f"{change['project']}#{number}" + (' in the work tree' if tree else ''))
         described = told['data']['message']
+    if tree and (why := elsewhere(info)):
+        raise redpen.Refusal(409, f'{why}: check it out to review its work tree.')
     (record / 'files').mkdir(parents=True, exist_ok=True)
     if old and old['base'] != commits['base']:
         info['rebased'] = {'from': old['base'], 'to': commits['base'], 'time': redpen.now(), 'isAhead': False}
@@ -250,6 +267,12 @@ def reread(review, lock):
         try:
             info = old = info_of(tree_record)
             moved = moved_commits(info)
+            # Another branch checked out: nothing is read, the texts read last stay, and the page says why.
+            # A move of the CL's branch waits too, to be taken with the work tree it is read with.
+            why = elsewhere({**info, **(moved or {})})
+            elsewhere_said[tree_record.name] = why
+            if why:
+                return
             if moved:
                 info = {**old, **moved, 'updated': redpen.now()}
                 if moved['base'] != old['base']:
@@ -571,10 +594,13 @@ class Source:
         line_url() makes them), and what the forge last said of it, once asked: its title, its state (open,
         draft, merged or closed; a CL's, open, wip, merged or abandoned) and who opened it (prTitle,
         prState, prAuthor), and whether it has commits the review has not (prBehind, the forge's
-        is_behind()). A work tree's CL review, the views of it to choose between (views())."""
+        is_behind()). A work tree's CL review, the views of it to choose between (views()), and why it shows
+        the texts read last where the work tree is another branch's (treeElsewhere, elsewhere())."""
         forge = self.forge
         extra = {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': forge.label() if forge else None,
-                 'rebased': self.of.get('rebased'), **({'views': self.views()} if self.of.get('tree') else {})}
+                 'rebased': self.of.get('rebased'), **({'views': self.views()} if self.of.get('tree') else {}),
+                 **({'treeElsewhere': f'{why}: showing the last read'} if self.of.get('tree') and (why := elsewhere_said.get(
+                     self.review.record.name.removesuffix(since_suffix))) else {})}
         if not forge:
             return extra
         told = forge.facts()
@@ -1988,6 +2014,8 @@ since_suffix = '-since'
 # The work trees' CL reviews being read anew now, when each was last, and how many seconds apart (reread()).
 rereading = set()
 reread_at = {}
+# Of each work tree's CL review, why its last reread() found the work tree not the CL's (elsewhere()).
+elsewhere_said = {}
 # What each work tree's CL review was last refused, as its reread() logged it.
 refused = {}
 reread_gap = 30

@@ -330,7 +330,9 @@ page for the code being reworked and what the CL's reviewers said of it. It is a
 the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
 drafted on either under its thread on both, wherever the thread stands there. A rebase of the CL's branch
 (`git rebase-update`) moves the review onto the new base at that read, as `--tree` run again would, what
-was accepted kept where it fits.
+was accepted kept where it fits. While the clone has another branch checked out (one whose history has not
+the CL's commit, another CL's in a clone CLs share), the work tree is not read: the page keeps what it read
+last, its header saying **not checked out** and why, and `--tree` refuses.
 The redpen plugin's row opens it for any session whose edits in that work tree it holds, whoever ran
 `--tree`: a session reworking the CL is led to its threads, not to a page of its own edits alone, even
 when it also edited files of another repository, which its own page shows. Opened so, its comments
