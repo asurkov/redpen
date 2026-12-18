@@ -238,6 +238,8 @@ class Source:
                         step[1].extend(as_is)
                     else:
                         steps.append([commit, as_is, True])
+        if steps:
+            self.release_landed_scope(steps)
         newest = None
         closing = [index for index, step in enumerate(steps) if step[2]]
         for index, (commit, taken, is_forward) in enumerate(steps):
@@ -570,20 +572,34 @@ class Source:
             return False
         return any(after.stat().st_mtime > written for after in (review.record / 'after').glob('*'))
 
+    def release_landed_scope(self, steps):
+        """Retire a patch only when all its paths landed. The next edit may already
+        be on disk by the time the page polls, so remember the scoped text too."""
+        place = self.review.folder / 'scope.json'
+        scope = redpen.read_json(place, None)
+        if not scope or not scope.get('paths'):
+            return
+        remaining = set(scope.get('remaining', scope['paths']))
+        for _, taken, forward in steps:
+            if not forward:
+                continue
+            for key, text in taken:
+                path = self.review.file(key)['path']
+                if path in remaining and (scope.get('hashes', {}).get(key) == redpen.sha(text)
+                                          or redpen.read_bytes(pathlib.Path(path)) == text):
+                    remaining.remove(path)
+        if not remaining:
+            place.unlink(missing_ok=True)
+        elif len(remaining) < len(scope.get('remaining', scope['paths'])):
+            redpen.write_atomic(place, json.dumps({**scope, 'remaining': sorted(remaining)}, indent=1).encode())
+
     def set_scope(self, paths, docs):
-        """Scopes the session's review, its overview and its Commit, to the paths given, absolute: a patch of
-        its work. One the record has not, a change of the session's the recorder did not see (a script's in a
-        large tree, say), is taken in as the recorder takes a shell command's: its text when the session began
-        (at the commit HEAD was at then) the one before the session, what a commit since took of it accepted, as
-        the recorded files' is; naming it says it is the patch's, and its whole diff shows. No paths: the
-        whole review again; docs, refused.
-        Returns the paths kept and those not, each with why."""
+        """Scope this patch to named files. Use HEAD for a missed edit, leaving existing
+        review decisions and earlier rounds intact. No paths clears the scope."""
         review = self.review
         if docs:
             raise redpen.Refusal(400, "Only a git review is scoped to its docs: a session's is scoped to the files of a patch.")
-        kept, missed, starts = [], [], {}
-        # When the session began, as near as its record says: its first recorded edit's time.
-        began = int(min((entry.stat().st_mtime for entry in (review.record / 'files').glob('*.json')), default=time.time()))
+        kept, missed = [], []
         for path in dict.fromkeys(os.path.realpath(path) for path in paths):
             if (review.record / 'files' / f'{redpen.key(path)}.json').exists():
                 kept.append(path)
@@ -592,29 +608,21 @@ class Source:
             if not top:
                 missed.append((path, 'in no git work tree'))
                 continue
-            # Its text when the session began, and at HEAD: what a commit since took of it is accepted, as the
-            # recorded files' is.
-            if top not in starts:
-                starts[top] = (redpen.git(top, 'rev-list', '-1', f'--before={began}', 'HEAD') or b'').decode().strip() or 'HEAD'
-            name = os.path.relpath(path, top)
-            then, at_head = redpen.committed_text(top, starts[top], name), redpen.committed_text(top, 'HEAD', name)
+            at_head = redpen.committed_text(top, 'HEAD', os.path.relpath(path, top))
             disk = (redpen.link_mark + os.readlink(path).encode() if os.path.islink(path) else
-                    redpen.read_bytes(pathlib.Path(path)) if os.path.exists(path) else None)
-            if then is None and disk is None:
-                missed.append((path, 'no file the session could have changed there'))
+                    redpen.read_bytes(pathlib.Path(path)))
+            if at_head == disk:
+                missed.append((path, 'no change from HEAD' if disk is not None else 'no file the session could have changed there'))
                 continue
-            if then == disk:
-                missed.append((path, 'no change since the session began'))
-                continue
-            redpen.recorder().record(review.session, path, then, os.path.islink(path) or (then or b'').startswith(redpen.link_mark))
+            redpen.recorder().record(review.session, path, at_head, os.path.islink(path) or (at_head or b'').startswith(redpen.link_mark))
             k = redpen.key(path)
-            redpen.write_atomic(review.folder / 'orig' / (f'{k}.none' if then is None else k), then or b'')
-            if at_head != then:
-                review.write(k, review.file(k), 'base', at_head)
+            redpen.write_atomic(review.folder / 'orig' / (f'{k}.none' if at_head is None else k), at_head or b'')
             redpen.recorder().keep_after(review.session, path)
             kept.append(path)
         if kept:
-            redpen.write_atomic(review.folder / 'scope.json', json.dumps({'time': redpen.now(), 'paths': kept}, indent=1).encode())
+            hashes = {redpen.key(path): redpen.sha(redpen.read_bytes(pathlib.Path(path))) for path in kept}
+            scope = {'time': redpen.now(), 'paths': kept, 'hashes': hashes}
+            redpen.write_atomic(review.folder / 'scope.json', json.dumps(scope, indent=1).encode())
         else:
             (review.folder / 'scope.json').unlink(missing_ok=True)
         return kept, missed

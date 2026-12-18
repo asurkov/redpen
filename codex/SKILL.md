@@ -23,10 +23,46 @@ For `$redpen @NAME`, resolve the chat with
 Use the returned Codex thread ID with `--session` for the requested review. If lookup fails,
 report it and stop. Never fall back to the current thread for a named review.
 
+## Default invocation
+
+When invoked as `/redpen` or `$redpen` without another request, open a review of
+**the relevant change just made in this thread**, scoped to its files. Take the
+file list from the task and the edits made for it; include its additions,
+deletions and moved files. Expand a folder into the explicit files changed for
+this task: session scopes take file paths, not directory paths. Exclude other
+tasks' files and unrelated working-tree edits. Do not select another session or
+start a git review unless the user asked for one.
+
+Rebuild the explicit scope on every invocation, even if a review tab is open.
+Check the task paths against `git status --short --untracked-files=all` and
+`git diff HEAD --name-status` in the relevant work tree. Omit landed files.
+Check both paths of moves and include new files. Reopen the scoped URL so the
+page refreshes. The previous patch filter expires once the patch lands.
+
+Use the explicit current thread id even when `CLAUDE_CODE_SESSION_ID` is set:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --session "$CODEX_THREAD_ID" --scope <file> <file> ...
+```
+
+`--scope` also takes in explicitly named changed files the recorder missed,
+using HEAD as their baseline; a missing hook record is not a reason to open
+the index or review the whole working tree. Inspect any `Not in the review`
+messages and verify the review's file list contains only the intended change.
+A named file shows its whole diff, so disclose unrelated hunks in the same file
+rather than claiming the scope separates them.
+
+Open only the review-specific `/code/s/<current-thread>/` URL printed by the
+command. **Never open the review index (`http://127.0.0.1:7878/`) as a fallback.**
+If no relevant changed files can be identified or taken in, explain that and
+stop instead of opening the list or guessing another review. When the user
+explicitly asks for the whole thread's work, use `--session "$CODEX_THREAD_ID"
+--scope` with no paths to clear the scope.
+
 ## The review page
 
 ```bash
-python3 ~/.claude/skills/redpen/code/review.py
+python3 ~/.claude/skills/redpen/code/review.py --session "$CODEX_THREAD_ID" --scope <file> <file> ...
 ```
 
 The script starts redpen's server unless it runs, and prints the page's URL for this thread,

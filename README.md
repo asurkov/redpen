@@ -84,10 +84,10 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   files are never touched.
 - **A patch.** `review.py --scope <paths>` scopes a session's review to a patch of its work, the files
   Claude names for it (relative paths from the folder it runs in), its overview and Commit too; the header
-  then says "Patch · N files · show all", a click on it the whole again (`--scope` with none does as much).
-  A named file the record lacks, a change the recorder did not see, is taken in: its text when the session
-  began (at the commit HEAD was at then) is its old text, and what a commit since took of it is accepted, as
-  for the recorded files. A file with hunks of two patches shows whole.
+  then says "Patch · N files · show all". A click shows the whole review again.
+  For an edit the recorder missed, the review starts at HEAD when the file is named.
+  Files already recorded retain their review decisions. The filter expires when all
+  scoped changes land. A partial commit keeps the filter. A named file shows its whole diff.
 - **Commit**, in the header of a session's review or a git review, opens a drawer as Overview and
   History do, but as a popover under its button, its caret at it, over the review, taking none of the
   code's room (one drawer at a time; its button again, its ✕, Esc or a click outside it closes it, but

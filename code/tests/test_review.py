@@ -3430,7 +3430,7 @@ class Scope(unittest.TestCase):
         kept, missed = self.rv.set_scope([f'{self.top}/a.py', f'{self.top}/c.py', f'{self.top}/d.py', f'{self.top}/nope.py'])
         self.assertEqual([os.path.basename(path) for path in kept], ['a.py', 'c.py'])
         self.assertEqual([(os.path.basename(path), why) for path, why in missed],
-                         [('d.py', 'no change since the session began'), ('nope.py', 'no file the session could have changed there')])
+                         [('d.py', 'no change from HEAD'), ('nope.py', 'no file the session could have changed there')])
         files = listed(self.rv)
         self.assertEqual((set(files), counts(files['c.py']), self.rv.listing()['scope']), ({'a.py', 'c.py'}, (1, 1), 2))
         # Commit offers the patch alone, once accepted.
@@ -3443,15 +3443,35 @@ class Scope(unittest.TestCase):
         self.rv.set_scope([])
         self.assertEqual(set(listed(self.rv)), {'a.py', 'b.py', 'c.py'})
 
-    def test_a_missed_change_committed_since_the_session_began_shows_as_accepted(self):
-        # The patch went out in a commit, after the session's first edit, before it was scoped.
-        time.sleep(1.1)
-        write(self.top, {'c.py': 'C1\n'})
-        git(self.top, 'commit', '-qm', 'c', 'c.py')
-        kept, missed = self.rv.set_scope([f'{self.top}/a.py', f'{self.top}/c.py'])
-        self.assertEqual((len(kept), missed), (2, []))
+    def test_a_missed_file_starts_at_head_even_when_reviewed_changes_are_shown(self):
+        write(self.top, {'c.py': 'landed\n', 'd.py': 'also landed\n'})
+        git(self.top, 'commit', '-qm', 'previous patch', 'c.py', 'd.py')
+        write(self.top, {'c.py': 'landed\nnext\n'})
+        kept, missed = self.rv.set_scope([f'{self.top}/c.py', f'{self.top}/d.py'])
+        self.assertEqual((kept, missed), ([f'{self.top}/c.py'], [(f'{self.top}/d.py', 'no change from HEAD')]))
         file = listed(self.rv)['c.py']
-        self.assertEqual((file['pending'], counts(file, 'accepted')), (None, (1, 1)))
+        self.assertEqual((counts(file), counts(file, 'accepted')), ((1, 0), None))
+
+    def test_a_landed_scope_releases_even_if_the_next_edit_is_already_on_disk(self):
+        self.rv.checkpoint()
+        self.rv.set_scope([f'{self.top}/a.py', f'{self.top}/b.py'])
+        git(self.top, 'commit', '-qm', 'first', 'a.py')
+        self.rv.checkpoint()
+        self.assertIsNotNone(self.rv.scope()[0])
+        git(self.top, 'commit', '-qm', 'second', 'b.py')
+        write(self.top, {'b.py': 'next patch\n'})
+        self.rv.checkpoint()
+        self.assertIsNone(self.rv.scope()[0])
+        files = listed(self.rv)
+        self.assertIsNone(files['a.py']['all'])
+        self.assertEqual(counts(files['b.py'], 'all'), (1, 1))
+
+    def test_unrelated_commit_keeps_a_partial_scope(self):
+        self.rv.checkpoint()
+        self.rv.set_scope([f'{self.top}/a.py'])
+        git(self.top, 'commit', '-qm', 'other', 'b.py')
+        self.rv.checkpoint()
+        self.assertEqual(self.rv.scope()[0], {f'{self.top}/a.py'})
 
 
 class GitScope(unittest.TestCase):

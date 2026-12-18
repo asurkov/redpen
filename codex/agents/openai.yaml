@@ -1,0 +1,4 @@
+interface:
+  display_name: "redpen"
+  short_description: "Review the relevant Codex change"
+  default_prompt: "Use $redpen to open this thread's review scoped to the relevant change only."
