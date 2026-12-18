@@ -876,8 +876,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   which shows an **AI** chip after the name and after the thread's kind in the Comments drawer), with **Open on Gerrit ↗**, the thread's state
   (unresolved, resolved) and its patch set where that is not the latest. It stands on the lines of the
   review's text that read as its lines did in its patch set (`found()`: the copy with the same lines
-  around it, else the nearest); where none read so now, on the line it was at, **outdated**, with the
-  lines as they were. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
+  around it, else the nearest); where none read so now, **outdated**, with the lines as they were, where
+  they stood: between the lines that stood around them then (`outdated()`), under the line over them where
+  they were taken away, else on the line it was at. One on the base's text (Gerrit's PARENT side) is on the base's lines. One on the
   patch set as a whole (`/PATCHSET_LEVEL`), or on a file the review has not (one an older patch set
   changed), is on `COMMIT_MSG`, whole, its note saying what it is on. Of a work tree's review, one on a
   file of the CL's commit that the work tree renamed is on the renamed file (`Gerrit.renamed_to()`: a file

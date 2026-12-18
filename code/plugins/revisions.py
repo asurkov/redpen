@@ -163,6 +163,13 @@ def elsewhere(info):
     return f"The work tree is on {on}, not this CL's {branch[len('branch.'):] if branch else info['head'][:10]}"
 
 
+def checked_out_head(top):
+    """The commit the clone has checked out, and the branch, where one is: what a checkout or a rebase
+    moves."""
+    return tuple((redpen.git(top, *args) or b'').decode().strip()
+                 for args in (('rev-parse', '--verify', '--quiet', 'HEAD'), ('symbolic-ref', '-q', 'HEAD')))
+
+
 def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     """Makes the review of the repository's base..head (the commits both name), or brings the one there
     is up to them: of a PR or a CL, the one of that change, whatever its revisions; else the one of those
@@ -273,6 +280,9 @@ def reread(review, lock):
             elsewhere_said[tree_record.name] = why
             if why:
                 return
+            # What is checked out as the read starts: a checkout or rebase under way moves HEAD while git
+            # reads, and a read across it mixes the two branches' files, the other's taken for the CL's.
+            checked = checked_out_head(pathlib.Path(info['repo']))
             if moved:
                 info = {**old, **moved, 'updated': redpen.now()}
                 if moved['base'] != old['base']:
@@ -286,6 +296,11 @@ def reread(review, lock):
                 newest = lambda name: (described.encode() if name == Gerrit.message_file else
                                        texts[name] if name in texts else redpen.read_bytes(pathlib.Path(info['repo']) / name))
                 known = gathered(tree_record, info, names, newest)
+                if checked_out_head(pathlib.Path(info['repo'])) != checked or moved_commits(old) != moved:
+                    # HEAD or the CL's branch moved while it was read: nothing written, read again at a later poll.
+                    with fetching_lock:
+                        reread_at.pop(tree_record.name, None)
+                    return
                 with lock:
                     read_cl(tree_record, info, old, described, texts, known)
                     if moved:

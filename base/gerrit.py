@@ -174,8 +174,8 @@ def placed(text, start, end):
 def found(place, lines):
     """Where the lines a comment was made on (place, as placed() keeps them) stand in a text as it reads now
     (lines): (start, end, True) where they read there as they did, the copy of them between the same
-    lines as then, else the nearest to where they were; else (line, line, False), the line they were at,
-    or the last one. None for a place with no lines."""
+    lines as then, else the nearest to where they were; else (start, end, False), where they stood
+    (outdated()). None for a place with no lines."""
     quote = place.get('quote')
     if quote is None:
         return None
@@ -184,11 +184,35 @@ def found(place, lines):
     read = lambda numbers: next((lines[n - 1].strip() for n in numbers if lines[n - 1].strip()), '')
     copies = [at for at in range(1, len(lines) - count + 2) if lines[at - 1:at - 1 + count] == wanted] if quote.strip() else []
     if not copies:
-        line = max(1, min(was, len(lines)))
-        return line, line, False
+        return (*outdated(place, lines, was, count, read), False)
     around = lambda at: (read(range(at - 1, 0, -1)) == place.get('before')) + (read(range(at + count, len(lines) + 1)) == place.get('after'))
     at = min(copies, key=lambda at: (-around(at), abs(at - was)))
     return at, at + count - 1, True
+
+
+def outdated(place, lines, was, count, read):
+    """Where lines a comment was made on (place) stood in a text that no longer reads them (lines): between
+    the lines that stood over and under them then (before, after), the ones nearest to where they were;
+    what stands between those now where it was rewritten, from its first line not blank, as many lines as
+    the comment's at most, else the line over them,
+    under which they were taken away. Where those lines are not found, or what stands between them is far
+    longer than the comment's lines, the line they were at by number, or the last one: lines added or taken
+    away above would put the comment on another line than its own."""
+    before, after = place.get('before'), place.get('after')
+    nearest = lambda numbers, to: min(numbers, key=lambda n: abs(n - to), default=None)
+    reading = lambda wanted, numbers: [n for n in numbers if lines[n - 1].strip() == wanted]
+    over = (None if before is None else 0 if before == ''
+            else nearest(reading(before, range(1, len(lines) + 1)), was - 1))
+    under = (None if over is None or after is None else len(lines) + 1 if after == ''
+             else nearest(reading(after, range(over + 1, len(lines) + 1)), over + count + 1))
+    if under is not None:
+        between = [n for n in range(over + 1, under) if lines[n - 1].strip()]
+        if between and between[-1] - between[0] < 3 * count + 10:
+            return between[0], min(between[-1], between[0] + count - 1)
+        if not between:
+            return max(1, over), max(1, over)
+    line = max(1, min(was, len(lines)))
+    return line, line
 
 
 def change_url(host, project, n):

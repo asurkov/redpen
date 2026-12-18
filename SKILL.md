@@ -361,8 +361,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   resolved replies to it. A draft of a reply whose thread was said in and resolved on Gerrit after the
   draft was made (the user answered there in other words, say "Acknowledged" for a drafted "Done, …")
   leaves the drafts as a posted one does, and what was asked under it goes with the thread, hidden with it. A thread made on an older patch
-  set stands where its lines are now, its note saying which patch set; where they read otherwise now, on
-  the line it was at, marked **outdated**, with the lines as they were, and so in its line in the
+  set stands where its lines are now, its note saying which patch set; where they read otherwise now, where
+  they stood (between the lines around them then, else the line it was at), marked **outdated**, with the lines as they were, and so in its line in the
   Comments drawer: an open one there is likely what an edit answered, still to resolve on Gerrit. A thread on the patch set as a
   whole, or on a file the review has not, is on `COMMIT_MSG`, its note saying what it is on; with
   `--tree`, one on a file of the CL that the work tree renamed is on the file as named now, at its lines,

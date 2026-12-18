@@ -2644,9 +2644,10 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(rv.opened(files['a.cc']['key'])['texts']['disk']['text'], 'zero\none\nTWO\nnew\nTHREE\nfour\n')
         threads = {thread['id']: thread for thread in rv.listing()['threads']}
         on = lambda id: tuple(threads[id].get(name) for name in ('start', 'end', 'quote', 'isOutdated'))
-        # The patch set's line where it is now; one whose line reads otherwise now, outdated at the line it was.
+        # The patch set's line where it is now; one whose line reads otherwise now, outdated where it stood:
+        # under TWO, not at its old number, which the line put over moved.
         self.assertEqual(on('gr-c1'), (3, 3, 'TWO', None))
-        self.assertEqual(on('gr-c4'), (3, 3, 'three', True))
+        self.assertEqual(on('gr-c4'), (4, 4, 'three', True))
         # The page loading reads the work tree again; the CL's own review is untouched.
         write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
         with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
@@ -2975,6 +2976,36 @@ class GerritChange(unittest.TestCase):
             self.assertEqual({path: s for path, s in now.items() if path != 'a.cc'},
                              {path: s for path, s in was[rv.session].items() if path != 'a.cc'})
 
+    def test_a_read_of_the_work_tree_across_a_checkout_writes_nothing_and_is_made_again(self):
+        # A checkout or rebase under way while git reads mixes two branches' files: that read is dropped.
+        git(self.top, 'checkout', '-q', 'cl')
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        revisions = review.KINDS['revisions']
+        is_run_now = mock.patch.object(revisions.threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = revisions.revisions_review(str(self.top), None, None, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        tree = review.Review(name)
+        signed = lambda: {path: file['signature'] for path, file in listed(tree).items()}
+        was = signed()
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nadded\nfour\n'})
+        texts = revisions.tree_texts
+
+        def moving(info):
+            read = texts(info)
+            git(self.top, 'checkout', '-q', '-b', 'moving')
+            return read
+        revisions.reread_at.clear()
+        with is_run_now, mock.patch.object(revisions, 'tree_texts', side_effect=moving):
+            tree.source.on_poll(threading.Lock())
+        self.assertEqual(signed(), was)
+        self.assertNotIn(name, revisions.reread_at)
+        # Back on the CL's branch, the next poll reads it.
+        git(self.top, 'checkout', '-q', 'cl')
+        with is_run_now:
+            tree.source.on_poll(threading.Lock())
+        self.assertNotEqual(signed()['a.cc'], was['a.cc'])
+
     def test_a_patch_set_replayed_onto_another_base_keeps_lines_both_added_next_to_each_other(self):
         top = repo({'h': 'a\nb\nc\n'})
         parent = git(top, 'rev-parse', 'HEAD').strip()
@@ -3245,6 +3276,12 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(found(place, ['x', 'c', 'a', 'x', 'b']), (4, 4, True))
         self.assertEqual(found({**place, 'before': '?', 'after': '?'}, ['x', 'c', 'a', 'x', 'b']), (1, 1, True))
         self.assertEqual(found(place, ['a', 'y']), (2, 2, False))
+        # Lines taken away, with lines added above them: under the line that stood over them, not at their old number.
+        self.assertEqual(found({**place, 'line': 3}, ['p', 'q', 'r', 'a', 'b']), (4, 4, False))
+        # Lines rewritten: the lines between the same two now.
+        self.assertEqual(found({**place, 'line': 2}, ['p', 'q', 'a', 'z', 'b']), (4, 4, False))
+        # At the text's start, with nothing over them then.
+        self.assertEqual(found({**place, 'before': ''}, ['b', 'c']), (1, 1, False))
         self.assertIsNone(found({}, ['a']))
 
 
