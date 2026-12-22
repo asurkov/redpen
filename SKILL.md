@@ -109,7 +109,8 @@ edits" is on lines the file may no longer have. No view shows a file's text as a
 you made after the user accepted part of the file shows where it is, to review again, and a thread made on
 the accepted text stands on the file as it is now, at the lines it quotes. A reply names the thread it is in. A thread on a line
 within a change stands under the change's last line and its bar: a commented line you rewrite as several
-keeps them together, with **Accept** right under them. A comment on an
+keeps them together, with **Accept** right under them. In a new file, all one change, it stands under its
+own line. A comment on an
 item of the overview names the item and quotes it, its text and its blocks; one on a folder names
 the folder and lists its changed files. Answer them the same way.
 

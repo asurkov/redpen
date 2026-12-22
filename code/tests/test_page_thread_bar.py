@@ -1,7 +1,7 @@
 """The review page in a browser: a thread on a line within a change stands under the change's bar, not between
 the change's lines; so a change rewritten longer on disk under a thread at its first line keeps its lines together
 and Accept right under them, as the agent's rewrites of a commented line do. A thread on a line outside any change
-stays under its own line.
+stays under its own line, and so does one in a new file, which is all one change.
 
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own WebSocket);
 skipped where either is missing. The server is redpen's own, on a free port, over the scratch home.
@@ -62,7 +62,7 @@ await send('Page.navigate', { url: pageUrl });
 const shown = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('NEW'))`;
 await until(`Boolean(${shown})`, 'a.h shown');
 const api = `'../../api/' + location.pathname.split('/')[3]`;
-const key = await evaluate(`fetch(${api} + '/files').then(r => r.json()).then(listing => listing.files[0].key)`);
+const key = await evaluate(`fetch(${api} + '/files').then(r => r.json()).then(listing => listing.files.find(file => !file.isNew).key)`);
 // A thread on the changed line, and one on a line no change has.
 const ask = (line, quote, text) => evaluate(`fetch(${api} + '/comment', { method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ key: ${JSON.stringify(key)}, side: 'disk', start: ${line}, end: ${line}, quote: ${JSON.stringify(quote)}, text: ${JSON.stringify(text)}, ask: true }) }).then(r => r.json())`);
@@ -84,6 +84,19 @@ writeFileSync(file, rewritten);
 await until(`${shown}.getModel().getValue().includes('NEW 66')`, 'the rewrite drawn');
 await sleep(1000);
 steps.rewritten = await evaluate(layout);
+// A new file, all one change: a thread stands under its own line, the bar under the file's last.
+const fresh = await evaluate(`fetch(${api} + '/files').then(r => r.json()).then(listing => listing.files.find(file => file.isNew).key)`);
+await evaluate(`fetch(${api} + '/comment', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ key: ${JSON.stringify(fresh)}, side: 'disk', start: 5, end: 5, quote: 'FRESH 5', text: 'In a new file?', ask: true }) }).then(r => r.json())`);
+await evaluate(`[...document.querySelectorAll('span.name')].find(name => name.textContent.trim() === 'fresh.h').click()`);
+const freshShown = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('FRESH'))`;
+await until(`Boolean(${freshShown}) && document.querySelectorAll('#editor .view-zones .thread').length === 1 && document.querySelector('#editor .changeBar')`, 'fresh.h and its thread');
+await sleep(1000);
+steps.fresh = await evaluate(`(() => {
+  const editor = ${freshShown};
+  const gap = line => editor.getTopForLineNumber(line + 1) - editor.getTopForLineNumber(line) - editor.getOption(monaco.editor.EditorOption.lineHeight);
+  return Object.fromEntries([4, 5, 6, 19].map(line => [line, gap(line)]));
+})()`);
 steps.errors = errors;
 console.log(JSON.stringify({ steps }));
 process.exit(0);
@@ -96,6 +109,7 @@ class ThreadUnderTheBar(unittest.TestCase):
         self.lines = [f'LINE {n}' for n in range(1, 121)]
         self.top = repo({'a.h': self.text(63)})
         write(self.top, {'a.h': self.text(63, 'NEW 63')})
+        write(self.top, {'fresh.h': ''.join(f'FRESH {n}\n' for n in range(1, 21))})
         self.session = review.git_review(str(self.top), 'HEAD', '')
         port = free_port()
         self.base = f'http://127.0.0.1:{port}'
@@ -144,6 +158,9 @@ class ThreadUnderTheBar(unittest.TestCase):
         # LINE 90 is line 93 now.
         self.assertEqual(four['gaps']['92'], 0)
         self.assertGreater(four['gaps']['93'], 20)
+        fresh = steps['fresh']
+        self.assertGreater(fresh['5'], 20, fresh)
+        self.assertEqual([fresh[line] for line in ('4', '6', '19')], [0, 0, 0], fresh)
 
 
 if __name__ == '__main__':

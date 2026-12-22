@@ -700,10 +700,12 @@ export class DiffView {
     }
   }
 
-  // The changes with a bar under their lines, by the lines of the text shown they span: none with the diff
-  // hidden, whose changes are marked in the margin.
+  // The changes with a bar under their lines that a thread within stands under (zoneLineOf()), by the lines of
+  // the text shown they span: none with the diff hidden, whose changes are marked in the margin, and none of a
+  // new file, all one change: its threads would all stand at its end, far from their lines.
   barredChanges() {
-    return this.isDiffHidden ? [] : this.changes.filter(change => change.modifiedEndLineNumber > 0)
+    const isNewFile = !this.editor.getModel()?.original.getValueLength();
+    return this.isDiffHidden || isNewFile ? [] : this.changes.filter(change => change.modifiedEndLineNumber > 0)
       .map(change => [firstLineOf(change), lastLineOf(change)]);
   }
 
