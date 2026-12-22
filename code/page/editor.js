@@ -708,13 +708,15 @@ export class DiffView {
   }
 
   // What a thread's box is drawn of, beside what every box is (mark()): the thread, its draft of a reply,
-  // whether a reply is written in it and whether it is the one stepped to, with ‹ and › (whose place, "2
+  // which of the two a reply is written in (a draft's Ask Claude opens it in the draft, whose box stands in
+  // the thread's and is drawn with it), and whether it is the one stepped to, with ‹ and › (whose place, "2
   // of 5", is told anew in the kept box), and the line it stands after.
   zoneDrawing(thread, all, afterLineNumber) {
     const replyDraft = thread.replied && all.find(other => other.id === thread.replied);
     const isCurrent = thread.id === this.currentThread;
     const hasSteps = isCurrent && Boolean(this.handlers.threadSteps?.(thread).childNodes.length);
-    return JSON.stringify([thread, replyDraft, this.reply?.thread === thread.id, isCurrent, hasSteps, afterLineNumber]);
+    const writtenIn = this.reply && [thread.id, replyDraft?.id].includes(this.reply.thread) ? this.reply.thread : null;
+    return JSON.stringify([thread, replyDraft, writtenIn, isCurrent, hasSteps, afterLineNumber]);
   }
 
   // The keys of the files the page can open: set by the page.
@@ -1621,8 +1623,19 @@ export function threadBox(thread, writing, on) {
     // first click, or Enter, till the server has answered, the box's buttons that send are held and send
     // nothing more, in the box drawn anew meanwhile too (writing.isSending); they come back where the
     // server refused it (on.send() resolves to whether it took it), for the user to send it again.
+    // With nothing written there is nothing to send, but a reply asked of the agent: the note beside the
+    // buttons says so till something is typed, and the field takes the keys.
+    const goes = goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText,
+      draft || talked === on.askDelivery ? on.askSession : null);
+    const goesNote = Object.assign(document.createElement('span'), { className: 'goesNote', textContent: goes });
+    input.addEventListener('input', () => (goesNote.textContent = goes));
     const send = (asked = isAsking ? { ask: true } : {}) => {
-      if (writing.isSending || !(input.value.trim() || (isTheirs && asked.ask))) {
+      if (writing.isSending) {
+        return;
+      }
+      if (!(input.value.trim() || (isTheirs && asked.ask))) {
+        goesNote.textContent = 'Not sent: nothing is written yet';
+        input.focus();
         return;
       }
       on.unsent && armSending(on.unsent.id);
@@ -1640,11 +1653,7 @@ export function threadBox(thread, writing, on) {
     });
     // Where the comment goes, a note of its own (.goesNote): where the row has no room for it beside the
     // buttons, it takes a line of its own over them, not a narrow column between.
-    foot.append(Object.assign(document.createElement('span'), {
-      className: 'goesNote',
-      textContent: goesWords(on.agent, draft ? on.askDelivery : talked, isConversation || isAsking ? null : on.inText,
-        draft || talked === on.askDelivery ? on.askSession : null),
-    }), spring());
+    foot.append(goesNote, spring());
     if (typeof on.suggested === 'string') {
       button(foot, 'Suggest', () => {
         addSuggestion(input, on.suggested);

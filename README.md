@@ -737,7 +737,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   which is its draft from then on. What was asked and answered stays under the draft (the thread's
   `asked`), set in under "Discussion with Claude · stays here, not sent to GitHub", each message with
   its own **Reply**, which opens the one reply box at the discussion's end; it is never pushed, and is a
-  thread of its own once the draft is deleted. A review no session made has no **Ask Claude** and no
+  thread of its own once the draft is deleted. A draft of a reply has its box in its thread's
+  (`replyBox()`), where that box opens too. Pressed with nothing written, **Ask Claude** and the buttons
+  beside it send nothing, and the note beside them says **Not sent: nothing is written yet**; under a thread
+  of the forge's it asks for the reply all the same. A review no session made has no **Ask Claude** and no
   Reply. **Push N to GitHub** sends the drafts as your
   pending review, never
   submitted: each on its lines where they are in a hunk of the diff, the others (and a whole file's, an
