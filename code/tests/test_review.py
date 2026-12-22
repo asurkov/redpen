@@ -2700,6 +2700,24 @@ class GerritChange(unittest.TestCase):
         with self.assertRaises(review.Refusal):
             review.KINDS['revisions'].revisions_review(str(self.top), None, None, None, '', None, True)
 
+    def test_a_work_tree_review_leaves_out_untracked_files_outside_the_cl_s_folders(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        # A CL's files in a folder of their own, and what a sync for another branch left untracked elsewhere.
+        write(self.top, {'mod/m.cc': 'm1\n'})
+        git(self.top, 'add', 'mod/m.cc')
+        git(self.top, 'commit', '-qm', 'Add things too')
+        self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, {'mod/new.cc': 'n\n', 'mod/test/t.cc': 't\n', 'c.cc': 'c1\n',
+                         'third_party/lib/cipher.c': 'x\n', 'other/known.cc': 'k\n'})
+        git(self.top, 'add', '-N', 'other/known.cc')
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told()):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        rv = review.Review(name)
+        self.assertEqual(set(listed(rv)), {'a.cc', 'b.cc', 'c.cc', 'mod/m.cc', 'mod/new.cc', 'mod/test/t.cc', 'other/known.cc', 'COMMIT_MSG'})
+        # Each read of the work tree says so of the file, so a record that had it lets it go.
+        texts = review.KINDS['revisions'].tree_texts(rv.source.of)
+        self.assertEqual((texts['third_party/lib/cipher.c'], texts['mod/new.cc']), (None, b'n\n'))
+
     def test_a_work_tree_review_keeps_its_texts_while_another_branch_is_checked_out_and_says_why(self):
         # Several CLs share the clone, each checked out in turn: with another CL's branch checked out, its
         # work tree compared with this CL's base would show this CL's files taken away and the other's added.

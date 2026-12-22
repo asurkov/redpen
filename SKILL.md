@@ -329,7 +329,8 @@ no credential, as a public change is. The review is the CL's, whatever its revis
 amend, what was accepted stays.
 
 With `--tree`, the code is the work tree's as it is now, the CL's commit with the edits not amended yet
-(new files too, but none in a hidden folder such as `.claude/`, a tool's own),
+(new files too, where they lie in or under the folder of a file the CL changes and not in a hidden folder
+such as `.claude/`, a tool's own; a new file elsewhere once `git add -N` names it),
 and the CL's threads stand at their lines there, a thread whose lines were edited away **outdated**: one
 page for the code being reworked and what the CL's reviewers said of it. It is a review of its own beside
 the CL's, read anew from the work tree as its page loads; the drafts are the same on both pages, a reply
