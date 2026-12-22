@@ -336,7 +336,7 @@ def since_review(tree_record, info, described, texts, lock):
     file of the tree's review is in it, the unchanged ones too, so that a thread stands at its lines in
     both. The patch set's commit is fetched from Gerrit's git host where the clone has it not: git, then
     a fetch, outside the records' lock. Nothing where Gerrit has not told the latest patch set's commit."""
-    told = (redpen.read_json(tree_record / 'review' / 'gerrit.json', {}) or {})
+    told = latest_told(tree_record)
     change = (told.get('data') or {}).get('change') or {}
     commit, patch_set = change.get('revision'), change.get('patchSet')
     if not (isinstance(commit, str) and patch_set):
@@ -377,6 +377,14 @@ def since_review(tree_record, info, described, texts, lock):
         read(record, since, old, known=known, listed=set(names))
         write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
         join_accepts(redpen.Review(record.name), is_read=True)
+
+
+def latest_told(tree_record):
+    """What Gerrit last said of a work tree's CL, of what the CL's two views keep (review/gerrit.json): each
+    page asks Gerrit for its own as it loads, so the one read last may know a patch set the other does not."""
+    kept = [redpen.read_json(record / 'review' / 'gerrit.json', {}) or {}
+            for record in (tree_record, tree_record.with_name(tree_record.name + since_suffix))]
+    return max(kept, key=lambda told: told.get('fetched') or 0)
 
 
 def replayed(top, base, parent, commit, name, newer=None):
@@ -1788,7 +1796,13 @@ class Source:
 
         def run():
             try:
-                self.ask_forge()
+                was = self.forge.facts()
+                got = self.ask_forge()
+                if self.of.get('tree') and ((got.get('data') or {}).get('change') or {}).get('revision') != was.get('revision'):
+                    # A new patch set, told of after the reread above began: read again at the page's next
+                    # poll, not reread_gap seconds later, for the view since it.
+                    with fetching_lock:
+                        reread_at.pop(self.review.record.name.removesuffix(since_suffix), None)
             except (OSError, ValueError):
                 pass
             finally:

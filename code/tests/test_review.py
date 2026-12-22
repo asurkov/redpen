@@ -3117,6 +3117,28 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(self.accepted(since, 'a.cc'), 'one\nTWO\nnew\nTHREE\nfour\n')
         self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
 
+    def test_a_patch_set_the_since_view_s_page_alone_was_told_of_is_the_one_it_compares_with(self):
+        # Uploaded with a line the work tree then drops; the since view's page loads, the whole CL's does not.
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\ndropped\n'})
+        git(self.top, 'commit', '-qa', '--amend', '--no-edit')
+        told = self.told()
+        told['data']['change'].update(revision=git(self.top, 'rev-parse', 'HEAD').strip(), patchSet=4)
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
+        cache = json.loads((since.folder / 'gerrit.json').read_text())
+        write(since.folder, {'gerrit.json': json.dumps({**cache, 'checked': 0})})
+        revisions = review.KINDS['revisions']
+        is_run_now = mock.patch.object(revisions.threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+        revisions.reread_at.clear()
+        with is_run_now, mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            review.Review(since.session).source.on_page_load(threading.Lock())
+            # The page's next poll, with no wait for reread_gap: the new patch set is read at once.
+            review.Review(since.session).source.on_poll(threading.Lock())
+        since = review.Review(since.session)
+        self.assertEqual(since.source.of['since']['patchSet'], 4)
+        self.assertEqual(listed(since)['a.cc']['all'], {'added': 0, 'removed': 1})
+        self.assertEqual(json.loads((tree.folder / 'gerrit.json').read_text())['data']['change']['patchSet'], 3)
+
     def test_a_renamed_file_s_accepts_are_shared_and_its_rename_stays_to_review_where_only_its_edit_was(self):
         lines = [f'l{n}\n' for n in range(1, 9)]
         edited = ''.join(lines).replace('l3\n', 'L3\n')

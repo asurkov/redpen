@@ -167,6 +167,28 @@ ws.close();
 process.exit(0);
 """
 
+# The steps for a file whose accepted change was undone since: Reviewed turned on, then the undoing accepted.
+undone_driver = driver[:driver.index("// Each change's bar")] + r"""
+const rows = `[...document.querySelectorAll('#list .file')].map(row => [row.querySelector('.name').textContent, row.classList.contains('reviewed'), row.querySelector('.minus')?.textContent || ''])`;
+const shown = `[document.getElementById('filePath').title.split('/').pop(), document.getElementById('fileCounts').textContent, [...document.querySelectorAll('#editor .changeBar')].map(bar => bar.querySelector('button').textContent)]`;
+await until(`document.querySelectorAll('#editor .changeBar').length === 1`, 'Pending drawn');
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.getElementById('reviewedButton').getAttribute('aria-pressed') === 'true' && ${rows}.length > 1`, 'Reviewed on');
+await sleep(500);
+steps['rows'] = await evaluate(rows);
+await evaluate(`(location.hash = 'undone.txt', true)`);
+await until(`${shown}[0] === 'undone.txt' && ${shown}[2].length === 1`, 'the undone file open');
+steps['shown'] = await evaluate(shown);
+steps['removed lines'] = await evaluate(`document.querySelector('#editor').textContent.includes('taken')`);
+await evaluate(`([...document.querySelectorAll('#editor .changeBar button')].find(button => button.textContent === 'Accept').click(), true)`);
+await until(`document.getElementById('toast').textContent.startsWith('Accepted')`, 'the undoing accepted');
+await until(`!${rows}.some(([name]) => name === 'undone.txt')`, 'the undone file out of the list');
+steps['errors'] = errors;
+console.log(JSON.stringify({ steps }));
+ws.close();
+process.exit(0);
+"""
+
 
 def free_port():
     with socket.socket() as taken:
@@ -287,6 +309,32 @@ class BigFileInTheBrowser(InTheBrowser):
         self.assertEqual(steps['note'], '')
         self.assertIn(['Since', True], steps['file bar'])
         self.assertIn(['Unaccept file', False], steps['file bar, the whole change'])
+
+
+class UndoneInTheBrowser(InTheBrowser):
+    def made(self):
+        """undone.txt, a line added to it and accepted, then taken away again: the file as before the review.
+        And other.txt, changed and accepted."""
+        self.top = repo({'undone.txt': 'one\ntwo\n', 'other.txt': 'o\n'})
+        write(self.top, {'undone.txt': 'one\ntaken\ntwo\n', 'other.txt': 'O\n'})
+        self.session = review.git_review(str(self.top), 'HEAD', '')
+        rv = review.Review(self.session)
+        for file in rv.listing()['files']:
+            rv.apply(file['key'], 'accept', None, scratch.expected(rv, file['key'], 'accept'))
+        write(self.top, {'undone.txt': 'one\ntwo\n'})
+
+    def test_a_file_whose_accepted_change_was_undone_is_listed_with_reviewed_on(self):
+        """Reviewed on, All has nothing of the file: it is listed all the same, its undoing shown, to accept."""
+        script = pathlib.Path(self.profile) / 'drive.mjs'
+        script.write_text(undone_driver)
+        ran = subprocess.run([node, str(script), self.ws, f'{self.base}/code/s/{self.session}/'],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
+        steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
+        self.assertEqual(steps['rows'], [['other.txt', True, '−1'], ['undone.txt', False, '−1']])
+        self.assertEqual(steps['shown'], ['undone.txt', '+0 −1', ['Accept']])
+        self.assertTrue(steps['removed lines'])
+        self.assertEqual(steps['errors'], [])
 
 
 if __name__ == '__main__':

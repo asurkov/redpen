@@ -380,7 +380,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   **Accept** for one to review, "Accepted" with **Unaccept**, "To review again" with **Accept** and
   **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
   shows what changed since alone, as Pending does, Reviewed left on, with **Since** in the file bar while it
-  lasts, which goes back to the whole change; another file ends it. `a` and Space act on the current change
+  lasts, which goes back to the whole change; another file ends it. A file whose accepted change was undone
+  since, the file as before the review again, has nothing in All: with Reviewed on it is listed all the same
+  and shows the undoing, to accept, as Pending does (`viewIn()`). `a` and Space act on the current change
   as its bar does, and Space goes on to the next, the change staying in All. Selected lines take, at
   the selection, **Accept** for what of them is pending and **Unaccept** for what is accepted, lines edited
   after an accept both (`reviewSteps()`'s `selected`, which finds the accepted text's lines under them past
@@ -908,7 +910,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
   one's number, the nearest lines over and under them) in `review/gerrit.json`. A page load asks again
-  once that is older than five minutes, behind the page. Nothing is written to Gerrit: a push of your drafts is parked (below).
+  once that is older than five minutes, behind the page. A CL work tree's two views each keep their own; the view
+  since the latest patch set goes by the one asked last (`latest_told()`), and a new patch set told of is read at
+  the page's next poll. Nothing is written to Gerrit: a push of your drafts is parked (below).
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
 - Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,

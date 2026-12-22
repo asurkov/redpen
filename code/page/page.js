@@ -250,16 +250,20 @@ async function answerOf(path, body, signal) {
   return answer;
 }
 
+// The view a file has its change in: the one chosen, but for a file whose accepted change was undone since, the
+// file as before the review again: All has nothing of it, and what is still to review, the undoing, is Pending's.
+const viewIn = file => (state.view === 'all' && !file.all && file.pending ? 'pending' : state.view);
+const changeIn = file => file[viewIn(file)];
 // The view's files, the generated ones too, and the open one where it has no change here (isUnchanged: a file
 // of the CL's in its view since a patch set, opened by a thread on it); and those the keys step through and
 // the list opens one after another, without the generated ones.
-const inView = () => state.files.filter(file => file[state.view] || file.key === state.key && file.isUnchanged);
+const inView = () => state.files.filter(file => changeIn(file) || file.key === state.key && file.isUnchanged);
 const listed = () => inView().filter(file => !file.isGenerated);
 // A file reviewed in full: changed, and nothing of it pending.
 const isReviewed = file => !file.pending && Boolean(file.all);
 // What the list shows: the view's files, with Reviewed on the reviewed ones too, faded; and the open one
 // though it has nothing in the view (opened by a thread or a link with Reviewed off), faded too.
-const shownInList = () => state.files.filter(file => file[state.view] || file.key === state.key && (file.all || file.isUnchanged));
+const shownInList = () => state.files.filter(file => changeIn(file) || file.key === state.key && (file.all || file.isUnchanged));
 const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
 // A file moved within its folder: renamed, said as its old name, then its new one.
 const isRenamedInFolder = file => Boolean(file.movedFrom) && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
@@ -1093,10 +1097,11 @@ async function drawFile(file, key, place, signal) {
   if (state.isDocPage) {
     state.view = 'all';
   }
-  // Pending where it is the view, or the file is shown since what was accepted of it; else All, a file with
+  // Pending where it is the view, or has the file's only change (viewIn()), or the file is shown since what was
+  // accepted of it; else All, a file with
   // nothing pending too: its accepted changes, each to unaccept. The file shown in Pending and accepted whole
   // stays there, drawn in place, the text it shows the same.
-  const isPendingShown = state.isDocPage || state.view === 'pending' || key === state.sinceKey;
+  const isPendingShown = state.isDocPage || (file ? viewIn(file) : state.view) === 'pending' || key === state.sinceKey;
   const isKeptInPending = !state.isDocPage && key === state.key && state.sourceView === 'pending' && isPendingShown;
   let viewName = isPendingShown && (file?.pending || isKeptInPending) ? 'pending' : 'all';
   // Past so many changed lines the editor stalls the page comparing the texts, or gives up and calls
@@ -2210,7 +2215,7 @@ function drawList() {
   const marked = markedPath();
   const drawing = JSON.stringify([state.view, state.key, state.plain, marked, state.isFlat,
     state.areUnchangedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
-    shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted, file.isUnchanged]),
+    shownInList().map(file => [file.key, file.movedFrom, changeIn(file), file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted, file.isUnchanged]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
       ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path,
     // A folder's draft opened to reword, or closed (draftEdit).
@@ -2261,7 +2266,7 @@ function drawList() {
     if (file.isLink) {
       made.appendChild(span('state', 'link')).title = 'A symbolic link: its change is where it points, accepted whole';
     }
-    made.append(...modeChange(file, isFaded ? 'all' : state.view), ...editedElsewhere(file, state.view));
+    made.append(...modeChange(file, isFaded ? 'all' : viewIn(file)), ...editedElsewhere(file, state.view));
     // Committed says more than made or deleted, which the name's style still shows, and leaves the name room.
     const tagged = committed(file);
     if (!tagged.length && (file.isGone || file.isNew)) {
@@ -2274,7 +2279,7 @@ function drawList() {
     if (file.isUncarried) {
       made.appendChild(span('state again', 'rebased')).title = 'The branch was rebased, and what was accepted in this file did not fit the new base: nothing of it is accepted now, look at it again';
     }
-    made.append(...counts(isFaded ? file.all : file[state.view]));
+    made.append(...counts(isFaded ? file.all : changeIn(file)));
     actOnClick(made, () => choose(file.path, () => show(file.key)));
     return made;
   };
@@ -2378,7 +2383,7 @@ function drawList() {
       if (isGone) {
         head.appendChild(span('state', 'gone')).title = 'The folder is gone, with the files deleted from it';
       }
-      const texts = under.map(file => file[state.view]).filter(count => count && !count.isBinary);
+      const texts = under.map(changeIn).filter(count => count && !count.isBinary);
       const total = side => texts.reduce((sum, count) => sum + count[side], 0);
       head.append(...counts(texts.length ? { added: total('added'), removed: total('removed') } : null));
     }
