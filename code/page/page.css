@@ -611,33 +611,44 @@ body.listHidden #splitter {
   min-height: 0;
 }
 
-/* The gray box of the part on screen, drawn at its true place and height (placeScreenBox() in editor.js)
-   over the editor's own, which is taller than that in a long file and stays, unseen, as what is dragged. */
-#editor .diffViewport,
-#editor .editor.modified .editor-scrollable > .scrollbar.vertical > .slider {
-  background: none;
+/* The strip beside the code (strip.js) stands where the editor's own are, its scrollbar and the changes' marks, and
+   over them: those are not to scale with it, so they are not seen. */
+#editor .diffOverview,
+#editor .editor.modified .decorationsOverviewRuler,
+#editor .editor.modified .editor-scrollable > .scrollbar.vertical {
+  visibility: hidden;
 }
 
-#editor .diffOverview::after,
-#editor .editor.modified .editor-scrollable > .scrollbar.vertical::after {
-  content: '';
+.codeStrip {
   position: absolute;
-  top: var(--screenTop, 0);
+  top: 0;
+  right: 0;
+  z-index: 11;
+  touch-action: none;
+  user-select: none;
+  border-left: 1px solid var(--vscode-editorOverviewRuler-border);
+  box-sizing: border-box;
+}
+
+.codeStrip > canvas {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.screenBox {
+  position: absolute;
   left: 0;
   right: 0;
-  height: var(--screenHeight, 0);
   background: var(--vscode-scrollbarSlider-background);
-  pointer-events: none;
-  z-index: 10;
 }
 
-#editor .diffOverview:has(> .diffViewport:hover)::after,
-#editor .editor.modified .editor-scrollable > .scrollbar.vertical:has(> .slider:hover)::after {
+.screenBox:hover {
   background: var(--vscode-scrollbarSlider-hoverBackground);
 }
 
-#editor .diffOverview:has(> .diffViewport:active)::after,
-#editor .editor.modified .editor-scrollable > .scrollbar.vertical:has(> .slider.active)::after {
+.isDragged > .screenBox {
   background: var(--vscode-scrollbarSlider-activeBackground);
 }
 

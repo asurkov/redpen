@@ -3,6 +3,7 @@
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed } from './places.js';
 import { RemovedSearch } from './search.js';
+import { CodeStrip } from './strip.js';
 import { actOnClick, heldButton, outside } from './ui.js';
 import { armSending, dropUnsent, keepUnsent, newUnsentId, raiseUnsent, unsentList, unsentOf } from './unsent.js';
 
@@ -206,11 +207,12 @@ export class DiffView {
     // The texts shown before, let go once the editor has compared those shown now: it may still be
     // comparing them, and fails ("no diff result available") on texts let go meanwhile.
     this.retired = [];
-    // What moves or resizes the part on screen: a scroll, a zone added, the pane resized, another text.
-    this.shown.onDidScrollChange(() => this.placeScreenBox());
-    this.shown.onDidContentSizeChange(() => this.placeScreenBox());
-    this.shown.onDidLayoutChange(() => this.placeScreenBox());
-    this.shown.onDidChangeModel(() => this.placeScreenBox());
+    // The strip beside the code, the changes' marks and the part on screen (strip.js), in place of the editor's.
+    const root = element.querySelector('.monaco-diff-editor');
+    this.strip = new CodeStrip(this.shown, root, id => getComputedStyle(root).getPropertyValue(id.startsWith('redpen.')
+      ? rulerTokens[id.slice('redpen.'.length)] : `--vscode-${id.replaceAll('.', '-')}`).trim());
+    // Once the editor has taken the other theme.
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(() => this.strip.recolor()));
     this.editor.onDidUpdateDiff(() => this.drawBars(this.editor));
     this.comparer.onDidUpdateDiff(() => this.drawBars(this.comparer));
     // The change the cursor is put into becomes the current one.
@@ -437,23 +439,6 @@ export class DiffView {
   viewTop() {
     const line = this.shown.getVisibleRanges()[0]?.startLineNumber || 1;
     return { line, offset: this.shown.getTopForLineNumber(line) - this.shown.getScrollTop() };
-  }
-
-  // Places the gray box that stands for the part on screen, in the strip of the changes' marks and on the
-  // scrollbar beside it, on the marks' own scale, so a mark is in the box when its change is on screen. The
-  // editor's own box is never under 20px, which in a long file is several screens: it stays, unseen, as what
-  // is dragged (page.css draws the box from --screenTop and --screenHeight). Looked up each time: the editor
-  // makes its scrollbar anew with each text.
-  placeScreenBox() {
-    const { height } = this.shown.getLayoutInfo();
-    const scale = height / Math.max(height, this.shown.getScrollHeight(), 1);
-    const boxHeight = Math.max(2, height * scale);
-    const top = Math.max(0, Math.min(this.shown.getScrollTop() * scale, height - boxHeight));
-    const strips = '.diffOverview, .editor.modified .editor-scrollable > .scrollbar.vertical';
-    for (const strip of this.editor.getContainerDomNode().querySelectorAll(strips)) {
-      strip.style.setProperty('--screenTop', `${top}px`);
-      strip.style.setProperty('--screenHeight', `${boxHeight}px`);
-    }
   }
 
   scrollTo({ line, offset }) {
@@ -897,6 +882,8 @@ export class DiffView {
         suppressMouseDown: true,
       }));
     });
+    // With the diff hidden the changes' marks are the margin's (marginMark()), told to the strip for their room alone.
+    this.strip.show(this.changes.map(change => stripPart(change, this.isDiffHidden)), this.isDiffHidden);
     if (!changes) {
       // The editor has not compared the texts yet: it says so again once it has.
       return;
@@ -2231,6 +2218,20 @@ function zoneLineOf(line, spans) {
 
 function holds(change, line) {
   return firstLineOf(change) <= line && line <= lastLineOf(change);
+}
+
+// A change as the strip takes it (CodeStrip's show()): its lines shown and, but with the diff hidden, those removed,
+// which the editor shows after the line before them; hidden, lines removed alone stand at that line.
+function stripPart(change, isDiffHidden) {
+  const isAnyLeft = change.modifiedEndLineNumber > 0;
+  const isAnyRemoved = change.originalEndLineNumber > 0 && !isDiffHidden;
+  const hasLines = isAnyLeft || isDiffHidden;
+  return {
+    start: hasLines ? firstLineOf(change) : 0,
+    end: hasLines ? lastLineOf(change) : 0,
+    removedAfter: isAnyLeft ? change.modifiedStartLineNumber - 1 : change.modifiedStartLineNumber,
+    removedCount: isAnyRemoved ? change.originalEndLineNumber - change.originalStartLineNumber + 1 : 0,
+  };
 }
 
 // A change's mark in the margin, with the diff hidden: a bar beside its lines, green for added ones
