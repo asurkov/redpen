@@ -213,14 +213,33 @@ let chain = Promise.resolve();
 const queued = work => (chain = chain.then(work, work));
 // The poll's reading of the folders while it runs.
 let folderReading = null;
+// How many times an action of the page's began or ended: a listing asked for before the last of them may lack
+// what it did (lookNow()).
+let actionTurns = 0;
+// What a POST only asks of the server, changing nothing of the review.
+const readingPosts = ['/folders', '/renders'];
 
-async function asked(path, body) {
-  const response = await fetch(api + path, body && {
+// signal: stops a request whose answer is no more wanted, a file's when another was chosen meanwhile.
+async function asked(path, body, signal) {
+  if (body && !readingPosts.includes(path)) {
+    actionTurns++;
+    try {
+      return await answerOf(path, body);
+    } finally {
+      actionTurns++;
+    }
+  }
+  return answerOf(path, body, signal);
+}
+
+async function answerOf(path, body, signal) {
+  const response = await fetch(api + path, { signal, ...(body && {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }) });
   const answer = await response.json().catch(() => ({}));
+  signal?.throwIfAborted();
   if (!response.ok) {
     throw new Error(answer.error || `The server answered ${response.status}.`);
   }
@@ -476,16 +495,19 @@ const lookGap = 2000;
 
 // Says that the view may be behind the review, or no more: the page dims, under "Updating…", or under
 // why the server gave no answer and how old the view is. A moment late, so an answer that comes at once
-// shows nothing of it; a read that failed says so at once.
+// shows nothing of it; a read that failed says so at once. The review's first read is said where the file is
+// to show (drawLoading()).
 let behindTimer = null;
 function drawBehind() {
-  byId('behind').textContent = !reading.failure ? (reading.at ? 'Updating…' : 'Loading…')
+  drawLoading();
+  byId('behind').textContent = !reading.failure ? 'Updating…'
     : reading.at ? `${reading.failure} The review is shown as it was ${aged(Date.now() - reading.at)} ago.` : reading.failure;
-  if (reading.isBehind && !reading.failure && byId('behind').hidden) {
+  const isShown = reading.isBehind && Boolean(reading.at || reading.failure);
+  if (isShown && !reading.failure && byId('behind').hidden) {
     behindTimer ||= setTimeout(showBehind, 250, true);
     return;
   }
-  showBehind(reading.isBehind);
+  showBehind(isShown);
 }
 
 function showBehind(isShown) {
@@ -493,6 +515,112 @@ function showBehind(isShown) {
   behindTimer = null;
   document.body.classList.toggle('behind', isShown);
   byId('behind').hidden = !isShown;
+}
+
+// The file on its way to being shown, {path, isOpen}: the one clicked last, or the one a step or the poll
+// opens; null once it is drawn. isOpen: it is the open one, shown again, with nothing to say of loading. It is the list's chosen row from the click on, and what was to be shown before it is
+// passed over (drawChosen()).
+let choice = null;
+// The request for the file being shown, stopped once another is chosen.
+let fileRead = null;
+
+// Chooses a file to show, draw() showing it at its turn: said at once, ahead of what the page has under way.
+// The last one chosen is shown, those before it that were not drawn yet are not. The same one clicked again
+// while it loads is not asked for again.
+function choose(path, draw, isPlaced = false) {
+  if (choice?.path === path && choice.done && !isPlaced) {
+    return choice.done;
+  }
+  const made = { path, isOpen: path === openPath() };
+  choice = made;
+  fileRead?.abort();
+  unfold(path);
+  drawChoice();
+  made.done = queued(async () => {
+    try {
+      if (choice === made) {
+        await draw();
+      }
+    } finally {
+      dropChoice(made);
+    }
+  });
+  return made.done;
+}
+
+// Lets a choice go, drawn or failed, unless another was made since.
+function dropChoice(made) {
+  if (choice === made) {
+    choice = null;
+    drawChoice();
+  }
+}
+
+function drawChoice() {
+  drawList();
+  drawLoading();
+}
+
+const openPath = () => state.plain || state.files.find(file => file.key === state.key)?.path;
+// The file the list marks: the one chosen, though it is still loading, else the open one.
+const markedPath = () => choice?.path || openPath();
+
+// Shows a file by draw(signal), unless another was chosen meanwhile. A file other than the open one is the
+// choice while it loads, whoever opens it; where it cannot be read, the open one stays, and the page says why.
+async function drawChosen(path, draw) {
+  if (choice && choice.path !== path) {
+    return;
+  }
+  const isOpen = !path || path === openPath();
+  const made = isOpen || choice ? null : { path, isOpen };
+  if (made) {
+    choice = made;
+    drawChoice();
+  }
+  const { signal } = fileRead = new AbortController();
+  try {
+    await draw(signal);
+  } catch (error) {
+    if (!signal.aborted) {
+      if (isOpen) {
+        throw error;
+      }
+      toast(`${nameOf(path)} was not loaded: ${error instanceof TypeError ? 'the redpen server does not answer.' : error.message}`);
+    }
+  } finally {
+    // Stopped halfway, it is drawn anew at the next look, should it stay the open one.
+    if (signal.aborted) {
+      state.signature = null;
+    }
+    dropChoice(made);
+  }
+}
+
+// Says in the open file's place what is loading: the file chosen, or the review itself as the page opens. A
+// moment late, so that a file that comes at once shows nothing of it; one chosen after another that is still
+// said takes its place at once.
+let loadingTimer = null;
+function drawLoading() {
+  const isFile = Boolean(choice) && !choice.isOpen;
+  const isReview = !state.isListed && !reading.failure;
+  if (!isFile && !isReview) {
+    showLoading(false);
+    return;
+  }
+  const name = isFile ? nameOf(choice.path) : 'the review';
+  const path = isFile ? shortened(choice, workRoot()) : '';
+  byId('loadingName').textContent = name;
+  byId('loadingPath').textContent = path === name ? '' : path;
+  if (byId('loading').hidden) {
+    loadingTimer ||= setTimeout(showLoading, 200, true);
+  }
+}
+
+function showLoading(isShown) {
+  clearTimeout(loadingTimer);
+  loadingTimer = null;
+  byId('loading').hidden = !isShown;
+  byId('work').classList.toggle('loading', isShown);
 }
 
 // A time gone by, in words: 40 s, 12 min, 3 h.
@@ -509,27 +637,58 @@ function catchUp(away = Infinity) {
   reading.isAway ||= away > 2.5 * lookGap;
   reading.isBehind ||= reading.isAway;
   drawBehind();
-  queued(() => refresh().catch(() => {}));
+  look();
 }
 
 // When the page was last hidden.
 let hiddenAt = 0;
 
-// Reads the file list again and redraws what changed; opens another file when the open one left
-// the view, the next one in the list.
+// The page's looks at the review, one after another. A look waits for the server's answer beside the queue, and
+// takes its turn there only to draw it: a server slow to answer holds up no click.
+let looks = Promise.resolve();
+const look = () => (looks = looks.then(lookNow));
+
+async function lookNow() {
+  const turns = actionTurns;
+  try {
+    const listing = await readListing();
+    // An action since then: this listing may be of before it. The action's own reading has what it did, or
+    // the next look.
+    await queued(() => (turns === actionTurns ? takeListing(listing) : undefined));
+  } catch {
+    // Said by drawBehind(), and read again at the next look.
+  }
+}
+
+// Reads the file list again and redraws what changed.
 async function refresh() {
-  const order = listed().map(file => file.key);
+  await takeListing(await readListing());
+}
+
+async function readListing() {
   // A page that was away says so: the server looks at once for what changed meanwhile (a git review's
   // files), as it does when the page loads. A read that was only slow does not: that look costs a large
   // repository seconds, and asked at each slow read it would keep the server slow.
-  reading.asked = Date.now();
-  const listing = await asked(reading.isAway && reading.at ? '/files?away=1' : '/files').catch(error => {
+  const askedAt = Date.now();
+  const isAway = reading.isAway;
+  reading.asked = askedAt;
+  const listing = await asked(isAway && reading.at ? '/files?away=1' : '/files').catch(error => {
     Object.assign(reading, { asked: 0, isBehind: true, failure: error instanceof TypeError ? 'The redpen server does not answer.' : error.message });
     drawBehind();
     throw error;
   });
-  Object.assign(reading, { at: Date.now(), took: Date.now() - reading.asked, asked: 0, isBehind: false, isAway: false, failure: '' });
+  // A page away since this was asked stays behind till the look that says so is answered.
+  const isStillAway = reading.isAway && !isAway;
+  Object.assign(reading, { at: Date.now(), took: Date.now() - askedAt, asked: 0, isBehind: isStillAway, isAway: isStillAway, failure: '' });
   drawBehind();
+  return listing;
+}
+
+// Draws what a listing says changed; opens another file when the open one left the view, the next one in the
+// list.
+async function takeListing(listing) {
+  const order = listed().map(file => file.key);
+  state.isListed = true;
   state.files = listing.files.sort(treeOrder);
   const wasPrReview = state.isPrReview;
   state.isPrReview = Boolean(listing.pr);
@@ -728,17 +887,17 @@ async function readFolders(named) {
 }
 
 // Widens a folder of the full tree, to show all it holds, opened; or narrows it to its changed files.
-function widen(path, isWide) {
+async function widen(path, isWide) {
   const wasFocused = byId('list').contains(document.activeElement);
-  return queued(async () => {
+  if (isWide && !state.folders.has(path)) {
+    await readFolders([path]);
+  }
+  return queued(() => {
     state.widenedFolders.delete(path);
     state.narrowedFolders.delete(path);
     (isWide ? state.widenedFolders : state.narrowedFolders).add(path);
     if (isWide) {
       state.closedFolders.delete(path);
-      if (!state.folders.has(path)) {
-        await readFolders([path]);
-      }
     }
     drawList();
     // The keys stay on the folder: its name, drawn anew.
@@ -766,7 +925,7 @@ function showUnchanged(isOn) {
 // Shows a file the review has no change in, as it is on disk: nothing to accept or comment on there.
 // A file of the review's with no change in the view open opens in one where it has some.
 function showPlain(path) {
-  return queued(() => openPlain(path));
+  return choose(path, () => openPlain(path));
 }
 
 // Shows what changed in a file since the text accepted of it, Pending's diff, at a line of the file (null:
@@ -837,10 +996,17 @@ async function openPlain(path, place) {
   if (recorded) {
     return show(recorded.key);
   }
+  return drawChosen(path, signal => drawPlain(path, place, signal));
+}
+
+async function drawPlain(path, place, signal) {
   let opened;
   try {
-    opened = await asked(`/plain?path=${encodeURIComponent(path)}`);
+    opened = await asked(`/plain?path=${encodeURIComponent(path)}`, undefined, signal);
   } catch (error) {
+    if (signal.aborted) {
+      return;
+    }
     return place === 'kept' ? show(listed()[0]?.key || null) : toast(error.message);
   }
   if (place === 'kept' && opened.sha === state.plainSha) {
@@ -913,16 +1079,18 @@ function tellRebase(rebased) {
     : `The branch was rebased: the review now compares with ${rebased.to.slice(0, 10)}`);
 }
 
-async function show(key, place) {
+// Shows a file of the review's at a place in it, or with none says that nothing is left to show.
+function show(key, place) {
   const file = state.files.find(candidate => candidate.key === key);
-  state.keptKey = null;
+  return drawChosen(file?.path, signal => drawFile(file, key, place, signal));
+}
+
+// Till the file's texts are here, the page is the open file's: what is done or written meanwhile is to that one.
+async function drawFile(file, key, place, signal) {
   // The doc page lists every changed doc, and has no tab to say which of a file's texts its source
   // compares: what is pending of it, where it can be accepted, else all of it.
   if (state.isDocPage) {
     state.view = 'all';
-  }
-  if (key !== state.sinceKey) {
-    state.sinceKey = null;
   }
   // Pending where it is the view, or the file is shown since what was accepted of it; else All, a file with
   // nothing pending too: its accepted changes, each to unaccept. The file shown in Pending and accepted whole
@@ -937,22 +1105,23 @@ async function show(key, place) {
   // does: its review is there, and the Since its file bar has for it says so.
   const changedIn = name => (file?.[name] && !file[name].isBinary ? file[name].added + file[name].removed : 0);
   const isTooChangedIn = name => changedIn(name) > comparedLines || state.givenUpFiles.has(`${key} ${name} ${file?.signature}`);
-  state.isSinceForSize = viewName === 'all' && Boolean(file?.pending) && !state.forcedDiffs.has(key) && isTooChangedIn('all') && !isTooChangedIn('pending');
-  if (state.isSinceForSize) {
+  const isSinceForSize = viewName === 'all' && Boolean(file?.pending) && !state.forcedDiffs.has(key) && isTooChangedIn('all') && !isTooChangedIn('pending');
+  if (isSinceForSize) {
     viewName = 'pending';
   }
-  state.sourceView = viewName;
   const view = views[viewName];
+  const changedLines = changedIn(viewName);
+  const hasGivenUp = state.givenUpFiles.has(`${key} ${viewName} ${file?.signature}`);
+  const isTooChanged = Boolean(file) && !state.forcedDiffs.has(key) && (changedLines > comparedLines || hasGivenUp);
+  const opened = file ? await asked(`/file/${key}${isTooChanged ? '?texts=none' : ''}`, undefined, signal) : null;
   // A file stepped to opens the folders it is in.
   if (file && key !== state.key) {
     unfold(file.path);
   }
-  state.plain = null;
-  state.key = file ? key : null;
-  const changedLines = changedIn(viewName);
-  const hasGivenUp = state.givenUpFiles.has(`${key} ${viewName} ${file?.signature}`);
-  const isTooChanged = Boolean(file) && !state.forcedDiffs.has(key) && (changedLines > comparedLines || hasGivenUp);
-  state.opened = file ? await asked(`/file/${key}${isTooChanged ? '?texts=none' : ''}`) : null;
+  if (key !== state.sinceKey) {
+    state.sinceKey = null;
+  }
+  Object.assign(state, { keptKey: null, isSinceForSize, sourceView: viewName, plain: null, key: file ? key : null, opened });
   state.signature = file?.signature;
   drawList();
   byId('fileBar').hidden = !file;
@@ -1153,7 +1322,7 @@ function docSwitch() {
     label: shortened(file, root),
     note: !file.pending ? 'reviewed' : file.pending.isBinary ? 'to review' : `+${file.pending.added} −${file.pending.removed} to review`,
     isChosen: file.key === state.key,
-    act: () => queued(() => show(file.key)),
+    act: () => choose(file.path, () => show(file.key)),
   }));
 }
 
@@ -1296,10 +1465,7 @@ function openOutlined(outlined) {
   if (!file || !chosenOver(file)) {
     return open({ key: outlined.key, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
   }
-  return queued(async () => {
-    unfold(file.path);
-    await show(file.key, { outlined, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined });
-  });
+  return choose(file.path, () => show(file.key, { outlined, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined }), true);
 }
 
 // A thread's lines in its text as that text reads now, as the views find them (placed() in places.js):
@@ -1393,6 +1559,10 @@ function act(action, change, isGoingOn = false, home = null) {
   }
   const [left, right] = actionSides[action];
   const { key, opened } = home || state;
+  // The open file is on its way out, under the word of the one loading.
+  if (!home && choice && !choice.isOpen) {
+    return;
+  }
   return queued(async () => {
     // Shown anew since it was asked for, after an earlier action say: the change's lines were read
     // from texts the file no longer has.
@@ -1557,6 +1727,11 @@ async function stepNow(direction) {
 
 // Opens the change Claude made in answer to a comment: its file at its line.
 function open({ key, line }) {
+  const listedFile = state.files.find(candidate => candidate.key === key);
+  if (listedFile) {
+    return choose(listedFile.path, () => show(key, line || undefined), true);
+  }
+  // One the page has not listed yet may be by its turn.
   return queued(async () => {
     const file = state.files.find(candidate => candidate.key === key);
     if (!file) {
@@ -2031,7 +2206,8 @@ function toAcceptTally(count) {
 const drawn = { list: '', waiting: '', chosen: null };
 
 function drawList() {
-  const drawing = JSON.stringify([state.view, state.key, state.plain, state.isFlat,
+  const marked = markedPath();
+  const drawing = JSON.stringify([state.view, state.key, state.plain, marked, state.isFlat,
     state.areUnchangedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
     shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
@@ -2047,7 +2223,7 @@ function drawList() {
   const plainRow = (file, depth) => {
     const made = document.createElement('button');
     const recorded = state.files.find(candidate => candidate.path === file.path);
-    made.className = `file plain${file.path === state.plain ? ' chosen' : ''}`;
+    made.className = `file plain${file.path === marked ? ' chosen' : ''}`;
     made.style.setProperty('--depth', depth);
     made.title = file.path;
     made.append(span(`mark${recorded && !recorded.pending ? ' done' : ''}`, !recorded ? '' : !recorded.pending ? '✓' : recorded.accepted ? '◐' : ''));
@@ -2062,7 +2238,7 @@ function drawList() {
     const made = document.createElement('button');
     // Reviewed, in Pending: faded, with the lines it changed, and opened where what was done shows.
     const isFaded = !file.pending;
-    made.className = `file${isFaded ? ' reviewed' : ''}${file.key === state.key ? ' chosen' : ''}`;
+    made.className = `file${isFaded ? ' reviewed' : ''}${file.path === marked ? ' chosen' : ''}`;
     made.style.setProperty('--depth', depth);
     made.title = isFaded ? `${file.path}\nReviewed: nothing pending.` : file.path;
     // ✓ with nothing of the file pending, ◐ with a part of it accepted.
@@ -2098,7 +2274,7 @@ function drawList() {
       made.appendChild(span('state again', 'rebased')).title = 'The branch was rebased, and what was accepted in this file did not fit the new base: nothing of it is accepted now, look at it again';
     }
     made.append(...counts(isFaded ? file.all : file[state.view]));
-    actOnClick(made, () => queued(() => show(file.key)));
+    actOnClick(made, () => choose(file.path, () => show(file.key)));
     return made;
   };
   // A folder's row folds what is in it. It says how far the changed files in it are, ✓ and ◐ as a
@@ -2128,10 +2304,8 @@ function drawList() {
       state.closedFolders.delete(folder.path);
       state.openedFolders.add(folder.path);
       if (canWiden && !state.folders.has(folder.path)) {
-        queued(async () => {
-          await readFolders([folder.path]);
-          drawList();
-        });
+        // Read beside the queue, as a large repository's takes a while; the read under way may have it.
+        Promise.resolve(folderReading).then(() => state.folders.has(folder.path) || readFolders([folder.path])).then(() => queued(drawList));
       }
     });
     const head = fold.appendChild(document.createElement('summary'));
@@ -2270,7 +2444,7 @@ function drawList() {
   if (generated.length) {
     const fold = list.appendChild(document.createElement('details'));
     fold.className = 'others generated';
-    fold.open = state.areGeneratedOpen || generated.some(file => file.key === state.key);
+    fold.open = state.areGeneratedOpen || generated.some(file => file.path === marked);
     fold.addEventListener('toggle', () => (state.areGeneratedOpen = fold.open));
     const head = fold.appendChild(document.createElement('summary'));
     head.append(span('name', `${generated.length} generated`));
@@ -2289,7 +2463,7 @@ function drawList() {
   if (others.length) {
     const fold = list.appendChild(document.createElement('details'));
     fold.className = 'others';
-    fold.open = state.areOthersOpen || others.some(file => file.key === state.key);
+    fold.open = state.areOthersOpen || others.some(file => file.path === marked);
     fold.addEventListener('toggle', () => (state.areOthersOpen = fold.open));
     fold.appendChild(document.createElement('summary')).textContent = `${others.length} other: ${state.agent}'s own and temporary`;
     // Their folders from the top, as they are far from the work's.
@@ -2297,8 +2471,8 @@ function drawList() {
     fold.append(...rowsOf({ ...fromTop, folders: fromTop.folders.map(folder => ({ ...folder, name: `/${folder.name}` })) }, 0));
   }
   // A file stepped to comes into sight; a redraw for anything else leaves the list where it was scrolled.
-  if ((state.key || state.plain) !== drawn.chosen) {
-    drawn.chosen = state.key || state.plain;
+  if (marked !== drawn.chosen) {
+    drawn.chosen = marked;
     list.querySelector('.file.chosen')?.scrollIntoView({ block: 'nearest' });
   }
 }
@@ -2508,7 +2682,7 @@ function renderCommit() {
           row.title = `${row.title}\nOpen it in the review`;
           actOnClick(row, () => {
             const file = state.files.find(candidate => candidate.path === left.path);
-            return file && queued(() => show(file.key));
+            return file && choose(file.path, () => show(file.key));
           });
         }
       }
@@ -4153,12 +4327,15 @@ function sizeListBySplitter() {
 
 async function main() {
   drawBehind();
+  // Read while the editor loads, not after it.
+  const firstListing = readListing();
+  firstListing.catch(() => {});
   await loaded();
   diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, shortened, workRoot,
+    state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy, unsentWhere,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
@@ -4281,7 +4458,7 @@ async function main() {
   // A click into the Rendered view's frame leaves the keys with the page: the frame hands them on.
   window.addEventListener('blur', () => document.body.classList.toggle('unfocused', document.activeElement !== renderedView.frame));
   document.body.classList.toggle('unfocused', !document.hasFocus());
-  await queued(refresh);
+  await queued(async () => takeListing(await firstListing));
   // A page loaded again goes back where it was, its link taken already; else a link into it opens
   // what it names.
   if (await queued(resume)) {
@@ -4315,7 +4492,7 @@ async function main() {
     // look asks for none, so reads of a slow server do not pile up to run one after another.
     if (!isLookWaiting) {
       isLookWaiting = true;
-      queued(() => refresh().catch(() => {})).finally(() => (isLookWaiting = false));
+      look().finally(() => (isLookWaiting = false));
     }
   }, lookGap);
 }

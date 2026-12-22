@@ -1,12 +1,26 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import base64, contextlib, datetime, hashlib, io, json, os, re, shutil, threading, time, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, shutil, subprocess, threading, time, unittest
 from unittest import mock
 
 import scratch
 from scratch import git, listed, repo, reviewed, write
 
 review = scratch.review
+
+
+@contextlib.contextmanager
+def git_asked():
+    """The git processes run meanwhile, each its arguments: those a listing runs, it runs under the records' lock."""
+    asked, run = [], subprocess.run
+
+    def noted(args, *more, **options):
+        if args[0] == 'git':
+            asked.append(args[1:])
+        return run(args, *more, **options)
+
+    with mock.patch.object(subprocess, 'run', noted):
+        yield asked
 
 
 def counts(file, view='pending'):
@@ -2853,6 +2867,16 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(on('gr-c10'), (files['t.https.html']['key'], 2, 't2', True, 'unresolved · made on t.html'))
         # A file no file of the review is like stays on the description's.
         self.assertEqual(threads['gr-c8']['key'], files['COMMIT_MSG']['key'])
+        # Git, slow in a large repository, is asked before the records' lock, and the listing under it asks none.
+        review.texts_checked_out.clear()
+        rv.ask_git()
+        with git_asked() as asked:
+            rv.listing()
+        self.assertEqual(asked, [])
+        # The renamed file rewritten, like the old one no more: found anew.
+        (rv.record / 'head' / files['t.https.html']['key']).write_text('nothing\nof\nit\n')
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        self.assertEqual(threads['gr-c9']['key'], files['COMMIT_MSG']['key'])
 
     def test_a_work_tree_review_has_a_view_since_the_latest_patch_set_rebased_onto_its_base(self):
         # The patch set is the CL's commit on the old base; the clone rebased it onto a newer one, which adds
@@ -4028,6 +4052,15 @@ class RenderedSpec(unittest.TestCase):
         self.assertFalse((clone / 'spec/index.html').exists())
         rv = review.Review(review.KINDS['revisions'].revisions_review(str(clone), base, head, 'me/spec#1', ''))
         self.assertEqual({path: file['isSpec'] for path, file in listed(rv).items()}, {'spec/section/a.html': True, 'site/page.html': False})
+        # Which spec a file is of, git tells of all the folders above it at once, before the records' lock.
+        review.spec_indexes.clear()
+        review.indexes_above.cache_clear()
+        with git_asked() as asked:
+            rv.ask_git()
+        self.assertLessEqual(sum('ls-tree' in args for args in asked), 4)
+        with git_asked() as asked:
+            rv.listing()
+        self.assertEqual(asked, [])
         rv.set_scope([], docs=True)
         self.assertEqual(set(listed(rv)), {'spec/section/a.html'})
         # Each side renders from its commit's texts, the spec's index.html and include among them.

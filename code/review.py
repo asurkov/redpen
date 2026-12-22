@@ -148,6 +148,8 @@ ignore_seconds = 60
 held_times = 10
 # The commit each work tree's HEAD is at, by its top, with what HEAD and its ref were on disk then (head_commit()).
 heads_known = {}
+# What kept_checked_out() read of commits, by (top, commit, name).
+texts_checked_out = {}
 # Files a project generates, which the page folds away: those its .gitattributes marks
 # linguist-generated, as GitHub reads it; where it says nothing, these lockfiles, and a file whose
 # first lines carry a generator's banner: Meta's @generated (Cargo.lock's too); "generated" with "do
@@ -792,6 +794,23 @@ class Review:
         """A moved file's three texts: its old text, at its old place; what was accepted of it, at its
         new place once the move was, else at its old place; and the file at its new place."""
         return {'orig': old['orig'], 'base': new['base'] if new['base'].exists() else old['base'], 'disk': new['disk']}
+
+    def ask_git(self):
+        """Asks git, before the records' lock is taken, what listing() will want of it, so that it finds the
+        answers kept: which files are generated, which are a spec's, what HEAD has of them, and what the
+        review's kind asks (its ask_git()). A git process in a large repository takes a second and more
+        while something else reads its work tree (a build, a reread of the review), a listing asks dozens
+        as its page first loads, and every review's page waits for the lock. The records are read without
+        it, each file written whole: one changed meanwhile has git asked of it under the lock, as before."""
+        files = [file for _, file in self.entries()]
+        attribute_verdicts([file['path'] for file in files if not self.source.is_other(file['path'])])
+        top, commits, heads = self.top(), self.spec_commits(), {}
+        for file in files:
+            spec_index(file['path'], top, commits)
+            if self.source.can_commit and repository_top(existing_folder(file['path'])):
+                self.head_hash(file, heads)
+        if hasattr(self.source, 'ask_git'):
+            self.source.ask_git()
 
     def listing(self):
         files, heads, tops = [], {}, {}
@@ -3345,6 +3364,7 @@ def spec_index(path, top, commits=None):
     if not path.lower().endswith('.html'):
         return None
     folder = os.path.dirname(path)
+    own = os.path.relpath(folder, top) if commits else None
     while True:
         index = os.path.join(folder, 'index.html')
         mark = commits or signature(pathlib.Path(index))
@@ -3352,7 +3372,8 @@ def spec_index(path, top, commits=None):
             if len(spec_indexes) > 1000:
                 spec_indexes.clear()
             if commits:
-                found = (checked_out(pathlib.Path(top), commit, os.path.relpath(index, top)) for commit in commits)
+                name = os.path.relpath(index, top)
+                found = (checked_out(pathlib.Path(top), commit, name) for commit in commits if name in indexes_above(top, commit, own))
                 data = next((each for each in found if each is not None), None)
             else:
                 data = read_bytes(pathlib.Path(index)) if mark != '-' else None
@@ -3362,6 +3383,15 @@ def spec_index(path, top, commits=None):
         if not top or f'{folder}/' == top or not f'{folder}/'.startswith(top) or folder == os.path.dirname(folder):
             return None
         folder = os.path.dirname(folder)
+
+
+@functools.lru_cache(maxsize=1000)
+def indexes_above(top, commit, folder):
+    """The index.html files the commit has in the folder and in those above it, by their paths from top, all
+    asked of git at once: a page of a deep folder would else cost several git processes a folder."""
+    folders = [pathlib.PurePath(folder), *pathlib.PurePath(folder).parents]
+    listed = git(top, 'ls-tree', '-z', '--name-only', commit, '--', *(str(each / 'index.html') for each in folders)) or b''
+    return {os.fsdecode(name) for name in listed.split(b'\0') if name}
 
 
 def included_files(data, folder):
@@ -3878,6 +3908,20 @@ def checked_out(top, commit, name, is_link=False):
     return data if data is not None else git(top, 'cat-file', 'blob', spec)
 
 
+def kept_checked_out(top, commit, name):
+    """checked_out(), its answer kept: for what each listing reads of a commit named by its whole hash, which
+    stays as it is. No file there is asked again, as git may have failed."""
+    slot = (str(top), commit, name)
+    data = texts_checked_out.get(slot)
+    if data is None:
+        data = checked_out(top, commit, name)
+        if data is not None:
+            if len(texts_checked_out) >= 64:
+                texts_checked_out.clear()
+            texts_checked_out[slot] = data
+    return data
+
+
 def committed_text(top, commit, name):
     """A file's text at the commit, a link's as a link's text; None where there is none."""
     listed = git(top, 'ls-tree', '-z', commit, '--', name)
@@ -4150,6 +4194,15 @@ def get(h, path):
         # The page was away (came forward, or went without an answer for a while): its kind does what it
         # does as its page loads, before the list is read, without the lock as there.
         Review(found.group(1)).source.on_page_load(kept_lock(h))
+    if found.group(2) == 'files':
+        Review(found.group(1)).ask_git()
+    # Sent once the lock is let go: a page slow to take its answer holds up no other.
+    return send_json(h, answered(h, found))
+
+
+def answered(h, found):
+    """What a page's read of its review's records gets (found, the match of its path in get()), read under
+    the records' lock."""
     with kept_lock(h):
         # Read under the lock: a git review may have been carried over to another base meanwhile.
         review = Review(found.group(1))
@@ -4159,25 +4212,25 @@ def get(h, path):
             review.source.checkpoint()
             review.source.on_poll(kept_lock(h))
             review.source.take_others_changes()
-            return send_json(h, {**review.listing(), 'committed': review.last_commit()})
+            return {**review.listing(), 'committed': review.last_commit()}
         if found.group(2) == 'journal':
             # A session's History is of its current round, a closed round's of what went with it.
             if review.source.kind == 'session':
-                return send_json(h, KINDS['round'].history(review))
+                return KINDS['round'].history(review)
             if review.source.kind == 'round':
-                return send_json(h, KINDS['round'].history(Review(review.source.of['session']), review.source.of['group']))
-            return send_json(h, review.journal_shown())
+                return KINDS['round'].history(Review(review.source.of['session']), review.source.of['group'])
+            return review.journal_shown()
         if found.group(2) == 'outline':
-            return send_json(h, review.outline_shown())
+            return review.outline_shown()
         if found.group(2) == 'commit':
-            return send_json(h, review.commit_plan())
+            return review.commit_plan()
         if found.group(2) == 'drafts':
             # A PR's or a CL's review's drafts for its forge, as text to post there by hand (Copy drafts).
             if not getattr(review.source, 'forge', None):
                 raise Refusal(400, 'Not a review of a PR or a CL: it has no drafts to copy.')
-            return send_json(h, review.source.drafts_text())
+            return review.source.drafts_text()
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
-        return send_json(h, review.opened(found.group(3), query.get('texts') == ['none']))
+        return review.opened(found.group(3), query.get('texts') == ['none'])
 
 
 def top_of(h, session):

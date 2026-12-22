@@ -475,6 +475,7 @@ body.listHidden #splitter {
 }
 
 #work {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -617,6 +618,34 @@ body.listHidden #splitter {
 
 #note:empty {
   display: none;
+}
+
+/* What is loading (drawLoading() in page.js), over the file shown before, which is not the one chosen. */
+#loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 24px;
+  background: var(--ground);
+  z-index: 40;
+}
+
+#loading[hidden] {
+  display: none;
+}
+
+#loadingPath {
+  grid-column: 2;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+#work.loading #filePath {
+  opacity: 0.5;
 }
 
 #work.bare #editor,
@@ -1067,7 +1096,8 @@ body.unfocused .changeBar.current::after {
   color: var(--ink);
 }
 
-.draftStatus.busy::before {
+.draftStatus.busy::before,
+#loading .turning {
   content: '';
   flex: none;
   width: 10px;
@@ -1102,7 +1132,8 @@ body.unfocused .changeBar.current::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .draftStatus.busy::before {
+  .draftStatus.busy::before,
+  #loading .turning {
     animation: none;
   }
 }
@@ -1997,7 +2028,14 @@ body:not(.docPage) #reviewButtons {
   display: none;
 }
 
+/* The doc page's one bar stays in reach over what is loading: its other docs are chosen there. */
+body.docPage #loading {
+  padding-top: 96px;
+}
+
 body.docPage #fileBar {
+  position: relative;
+  z-index: 41;
   background: var(--panel);
 }
 

@@ -56,7 +56,9 @@ left out); a file of the tree with no change opens as it is. To show the user a 
 `navigate` the Browser pane's tab to such a link: the page opens it without loading again, and takes
 the link off its address, so the same link opens it again later. Where the page shows Markdown or a
 ReSpec spec rendered (**Rendered**, the file bar's icon of a page with an eye, or `v`), a link to a line
-of such a file opens at the rendered change or block that holds the line; `v` there shows the source.
+of such a file opens at the rendered change or block that holds the line; `v` there shows the source. While
+the page shows "Loading <name>…" the file is not drawn yet: wait for it to go before you read the page or take
+a screenshot.
 
 **A review of docs.** A review of docs alone (`--docs`, or any whose work files are all Markdown or a
 spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. **Before**, **Diff** and

@@ -567,7 +567,16 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - The page follows the files: an edit by Claude or the user shows up within two seconds. An action
   on a text that changed since the page showed it is refused, and the page shows it anew. It reads
   the review one read at a time: while one waits for the server's answer, the next looks ask for
-  none, so a slow server gets no pile of them.
+  none, so a slow server gets no pile of them. A look waits for that answer beside the page's queue of
+  actions and clicks, and takes its turn there only to draw it (`look()`), so a slow one holds up no
+  click; one asked for before an action began or ended is dropped, as it may lack what the action did.
+- A file clicked is marked in the list at once, and the one clicked last is shown: a file still loading
+  when another is chosen is dropped, its request stopped (`choose()`). One not drawn within a fifth of a
+  second is named over the file shown before, under a spinner ("Loading a.cc…", with its path); one that
+  comes sooner shows none of it. Till it is drawn the page is the old file's, so nothing done meanwhile
+  lands in the wrong one, and one that cannot be read leaves the old one shown, a toast saying why. The page
+  as it opens says "Loading the review…" there, and lists the files as soon as the server names them, before
+  the first one's text is here.
 - Nothing is drawn anew under a comment being written (`isWriting()`: a comment box or a reply over the
   code whose field has the keys, the offer of one on a selection, a field of the page or of its frame that
   has the keys or holds text no record keeps (a box left alone loses nothing: its text is kept as typed,
@@ -587,7 +596,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   another tab) draws nothing but the threads it changed (`mark()`: a thread's zone is made again only where
   its own drawing changed): no bar, no dim, the file not drawn again, and a reply being written in another
   thread keeps its text, its selection and the keys. The Comments drawer and the counts follow.
-- A view that may be behind the review says so: as the page loads, comes forward (its tab chosen
+- A view that may be behind the review says so: as the page comes forward (its tab chosen
   again) after missing a look, or goes on without an answer (the browser held its looks back, the read is long in
   coming: over five seconds, or twice as long as the last answer took, so a server that is slow alike at
   every read does not dim the page at each), it dims under "Updating…" until the server answers, and reads at once, not at its next
@@ -848,7 +857,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   it yet, so the threads stand at their lines in the code being reworked, and one whose lines were edited
   away is outdated. A page load, and the open page's poll, read the work tree again (`reread()`), at most
   every 30 s, git outside the records' lock (`gathered()` before `read()`): in Chromium's work tree that
-  takes seconds. A reread writes only the record's files whose bytes changed (`write_changed()`): a
+  takes seconds. While it runs, or a build does, any other git process takes a second or so too, so what a
+  listing asks of git (generated files, a spec's index, `HEAD`'s texts, the threads' renamed files) is
+  asked before the lock and kept (`Review.ask_git()`), and the listing under it finds it there. A reread writes only the record's files whose bytes changed (`write_changed()`): a
   file's signature moves with every write, and its open page draws a file whose signature moved anew.
   It first takes the commits the review is of now (`moved_commits()`): the CL's branch, its parent the
   base, as the command takes them (`cl_head()`), so a rebase of the branch moves the base with it, else

@@ -210,7 +210,7 @@ class Source:
         # The rounds to close, oldest first: [commit, [(key, the committed text)], whether HEAD moved on to it].
         heads, steps = {}, []
         for top, files in trees.items():
-            head = (redpen.git(top, 'rev-parse', 'HEAD') or b'').decode().strip()
+            head = redpen.head_commit(top)
             if not head:
                 continue
             heads[top] = head

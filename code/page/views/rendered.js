@@ -283,12 +283,13 @@ const renderingWords = 'Rendering the spec with ReSpec…';
 // drawn once it ends, where the file still shows so. Where the server cannot render (no pandoc, say), or
 // ReSpec does not, the files show their source, and the page says why.
 async function drawRendered(key, place) {
+  const signal = shell.fileSignal();
   let diff;
   try {
     modeFor(place, key);
     const [left, right] = modeSides[mode];
     const asking = `/rendered/${key}?left=${left}&right=${right}`;
-    diff = await asked(asking);
+    diff = await asked(asking, undefined, signal);
     if (diff.pending) {
       const rendering = renderedSpec(diff.pending);
       // This only times the wait: a render that fails after it is the handler's below.
@@ -313,12 +314,16 @@ async function drawRendered(key, place) {
         }));
         return;
       }
-      diff = await asked(asking);
+      diff = await asked(asking, undefined, signal);
       if (diff.pending) {
         throw new Error('its renders were not kept');
       }
     }
   } catch (error) {
+    // Another file was chosen meanwhile.
+    if (signal.aborted) {
+      return;
+    }
     shell.keepChoice(renderedFileView, false);
     toast(`Not shown rendered: ${error.message}`);
     return show(key, place);

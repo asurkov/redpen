@@ -105,6 +105,8 @@
       <div id="renderedThreads" hidden></div>
     </div>
     <div id="note"></div>
+    <!-- Over the open file while another loads, and in its place while the review itself does (drawLoading()). -->
+    <div id="loading" role="status" hidden><span class="turning"></span><span>Loading <b id="loadingName">the review</b>…</span><span id="loadingPath"></span></div>
   </section>
   <!-- The drawers: one at a time, each opened by its header button (drawers.js); Commit's a popover. -->
   <aside id="commit" class="drawer popover" aria-labelledby="commitTitle" hidden>

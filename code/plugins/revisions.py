@@ -1458,6 +1458,12 @@ class Source:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def ask_git(self):
+        """Has what git says of the forge's threads (the file one was renamed to, the base's text one is on)
+        kept, for the listing to find under the records' lock (Review.ask_git())."""
+        if self.forge:
+            self.forge.threads()
+
     def on_poll(self, lock):
         """A work tree's CL review reads the work tree again behind its open page too, at most once in
         reread_gap seconds: else an edit made while the page is open, one a comment asked for, shows only
@@ -1898,7 +1904,7 @@ class Gerrit:
             text = orig if root['side'] == 'PARENT' and place else head
             # The view since a patch set has that patch set's text as its older one: a thread on the base's
             # lines is found in the base's, as git has it.
-            based = (redpen.checked_out(pathlib.Path(self.of['repo']), self.of['base'], os.path.relpath(path, self.of['repo']))
+            based = (redpen.kept_checked_out(pathlib.Path(self.of['repo']), self.of['base'], os.path.relpath(path, self.of['repo']))
                      if text is orig and place and self.of.get('since') and path != message else None)
             if based is not None:
                 text = based.decode('utf-8', 'replace').split('\n')
@@ -1936,8 +1942,7 @@ class Gerrit:
         if not self.of.get('tree'):
             return None
         top, head = pathlib.Path(self.of['repo']), self.of['head']
-        was = redpen.git(top, 'show', f'{head}:{old}')
-        if was is None or (top / old).exists():
+        if (top / old).exists():
             return None
         record = self.source.review.record
         named = {}
@@ -1947,6 +1952,21 @@ class Gerrit:
             if not relative.startswith('..') and relative != self.message_file and pathlib.PurePath(relative).suffix == pathlib.PurePath(old).suffix:
                 named[relative] = listed.stem
         if not named:
+            return None
+        # Every listing asks, under the records' lock: found again only once one of the texts it is found by
+        # changed (a commit's never do).
+        slot = (str(record), head, old)
+        mark = {relative: redpen.signature(record / 'head' / k) for relative, k in named.items()}
+        kept = renames_found.get(slot)
+        if not kept or kept[0] != mark:
+            kept = renames_found[slot] = (mark, self.likest(old, named))
+        return kept[1]
+
+    def likest(self, old, named):
+        """The file renamed_to() finds for old, a file of the CL's commit, among named, {path: key}."""
+        top, head, record = pathlib.Path(self.of['repo']), self.of['head'], self.source.review.record
+        was = redpen.git(top, 'show', f'{head}:{old}')
+        if was is None:
             return None
         committed = redpen.git(top, 'ls-tree', '-z', '--name-only', head, '--', *named) or b''
         committed = {os.fsdecode(name) for name in committed.split(b'\0') if name}
@@ -2056,6 +2076,8 @@ elsewhere_said = {}
 # What each work tree's CL review was last refused, as its reread() logged it.
 refused = {}
 reread_gap = 30
+# The file each file a CL's work tree has no more was renamed to, by (record, head, name), with the texts it was found by (Gerrit.renamed_to()).
+renames_found = {}
 # The reviews whose PR's comments are being asked of GitHub now, and the lock that set is read and written under.
 fetching = set()
 fetching_lock = threading.Lock()
