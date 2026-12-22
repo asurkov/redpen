@@ -2929,7 +2929,7 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(set(files), {'a.cc', 'b.cc', 'COMMIT_MSG'})
         self.assertEqual(since.opened(files['a.cc']['key'])['texts']['orig']['text'], 'one\nTWO\nnew\nthree\nfour\nfive\n')
         self.assertEqual(since.opened(files['b.cc']['key'])['texts']['orig']['text'], 'B1\n')
-        self.assertEqual((files['b.cc']['pending'], files['b.cc']['all']), (None, {'added': 0, 'removed': 0}))
+        self.assertEqual((files['b.cc']['pending'], files['b.cc']['all']), (None, None))
         self.assertEqual(set(listed(tree)), {'a.cc', 'b.cc', 'COMMIT_MSG'})
         # The threads at their lines in both views; one on the base's line the patch set replaced, outdated.
         for rv in (tree, since):
@@ -2971,6 +2971,201 @@ class GerritChange(unittest.TestCase):
         with is_run_now:
             since.source.on_poll(threading.Lock())
         self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
+
+    def two_views(self, work, uploaded=None):
+        """The CL's work tree review and its view since the latest patch set, the work tree's texts work
+        ({name: text}) and, where uploaded is given, the patch set's those."""
+        git(self.top, 'checkout', '-q', 'cl')
+        if uploaded:
+            write(self.top, uploaded)
+            git(self.top, 'add', *uploaded)
+            git(self.top, 'commit', '-q', '--amend', '--no-edit')
+            self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, work)
+        told = self.told()
+        told['data']['change']['revision'] = self.head
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            name = review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, '', 'https://gerrit.example.com/c/proj/src/+/77', True)
+        self.read_again(name)
+        return review.Review(name), review.Review(f'{name}-since')
+
+    def read_again(self, name):
+        review.KINDS['revisions'].reread_at.clear()
+        with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
+            review.Review(name).source.on_poll(threading.Lock())
+
+    def act(self, rv, name, action='accept', line=None):
+        """An action of a view's page on a file, or on its change whose newer text has the line."""
+        key = listed(rv)[name]['key']
+        change = None
+        if line is not None:
+            left, right = (rv.opened(key)['texts'][side]['text'].split('\n') for side in review.actions[action][:2])
+            _, a, b, c, d = next(op for op in review.changes_between(left, right) if line in right[op[3]:op[4]] or line in left[op[1]:op[2]])
+            change = {'leftStart': a, 'leftEnd': b, 'rightStart': c, 'rightEnd': d}
+        return rv.apply(key, action, change, scratch.expected(rv, key, action))
+
+    def accepted(self, rv, name):
+        return rv.opened(listed(rv)[name]['key'])['texts']['base']['text']
+
+    def test_the_view_since_the_patch_set_counts_none_of_the_files_with_no_change_since(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        files = listed(since)
+        # Neither reviewed nor listed (all), but there for the threads on them.
+        self.assertEqual({name: (file['isUnchanged'], bool(file['all'])) for name, file in files.items()},
+                         {'a.cc': (False, True), 'b.cc': (True, False), 'COMMIT_MSG': (True, False)})
+        self.act(tree, 'b.cc')
+        self.assertIsNone(listed(since)['b.cc']['accepted'])
+        self.act(since, 'a.cc')
+        self.assertEqual((listed(since)['a.cc']['isUnchanged'], listed(since)['a.cc']['pending']), (False, None))
+
+    def test_a_file_the_patch_set_made_executable_is_no_change_since_it(self):
+        git(self.top, 'checkout', '-q', 'cl')
+        write(self.top, {'run.sh': 'run\n'})
+        (self.top / 'run.sh').chmod(0o755)
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'}, {'run.sh': 'run\n'})
+        self.assertTrue(listed(since)['run.sh']['isUnchanged'])
+        self.assertTrue(listed(tree)['run.sh']['pending'])
+
+    def test_a_change_accepted_in_one_view_is_accepted_in_the_other_and_so_is_its_unaccept_and_undo(self):
+        text = 'one\nTWO\nnew\nTHREE\nfour\n'
+        tree, since = self.two_views({'a.cc': text})
+        unreviewed = {tree.session: 'one\ntwo\nthree\nfour\n', since.session: 'one\nTWO\nnew\nthree\nfour\n'}
+        for here, there in ((tree, since), (since, tree)):
+            with self.subTest(view=here.session):
+                entry = self.act(here, 'a.cc', line='THREE')
+                self.assertIsNone(listed(since)['a.cc']['pending'])
+                self.assertIn('THREE', self.accepted(tree, 'a.cc'))
+                # In both Histories, and undone from either.
+                self.assertEqual([(e['id'], e['canFlip']) for rv in (here, there) for e in rv.journal_shown()[:1]], [(entry['id'], True)] * 2)
+                there.flip(entry['id'])
+                self.assertEqual({rv.session: self.accepted(rv, 'a.cc') for rv in (tree, since)}, unreviewed)
+                self.assertTrue(all(rv.journal_shown()[0]['isUndone'] for rv in (here, there)))
+                here.flip(entry['id'])
+                self.assertIsNone(listed(since)['a.cc']['pending'])
+                self.act(there, 'a.cc', 'unaccept', 'THREE')
+                # Of the whole change, the patch set's own lines stay accepted.
+                left = {**unreviewed, tree.session: 'one\nTWO\nnew\nthree\nfour\n'}
+                self.assertEqual({rv.session: self.accepted(rv, 'a.cc') for rv in (tree, since)}, left if here is tree else unreviewed)
+                self.act(tree, 'a.cc', 'unaccept') if here is tree else None
+
+    def test_accepting_what_changed_since_the_patch_set_leaves_the_rest_of_the_whole_change_to_review(self):
+        # One change of the whole CL, three lines the patch set added, one of them reworded since.
+        tree, since = self.two_views({'n.cc': 'p1\nP2\np3\n'}, {'n.cc': 'p1\np2\np3\n'})
+        self.act(since, 'n.cc')
+        self.assertEqual(self.accepted(tree, 'n.cc'), 'P2\n')
+        self.assertEqual(listed(tree)['n.cc']['pending'], {'added': 2, 'removed': 0})
+        self.act(tree, 'n.cc')
+        self.act(since, 'n.cc', 'unaccept')
+        self.assertEqual(self.accepted(tree, 'n.cc'), 'p1\np3\n')
+        # The whole change accepted: what the patch set had in its place is no more to review since it.
+        self.act(tree, 'n.cc')
+        self.assertIsNone(listed(since)['n.cc']['pending'])
+        self.act(tree, 'n.cc', 'unaccept')
+        self.assertEqual(self.accepted(since, 'n.cc'), 'p1\np2\np3\n')
+
+    def test_accepting_all_in_one_view_is_one_entry_of_both_histories(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n', 'n.cc': 'p1\nP2\n'}, {'n.cc': 'p1\np2\n'})
+        entry = since.accept_all()
+        self.assertEqual([(e['id'], e['files'], e['all']) for e in tree.journal_shown()], [(entry['id'], 2, True)])
+        self.assertEqual({name for name, file in listed(tree).items() if file['pending']}, {'a.cc', 'b.cc', 'n.cc', 'COMMIT_MSG'})
+        tree.flip(tree.journal_shown()[0]['id'])
+        self.assertEqual({name for name, file in listed(since).items() if file['pending']}, {'a.cc', 'n.cc'})
+        tree.accept_all()
+        self.assertEqual([file for rv in (tree, since) for file in listed(rv).values() if file['pending']], [])
+
+    def test_an_edit_made_after_an_accept_is_to_review_again_in_both_views(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        self.act(tree, 'a.cc')
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE!\nfour\n'})
+        self.read_again(tree.session)
+        for rv in (tree, since):
+            self.assertEqual(listed(rv)['a.cc']['pending'], {'added': 1, 'removed': 1})
+        self.act(since, 'a.cc')
+        self.assertEqual([listed(rv)['a.cc']['pending'] for rv in (tree, since)], [None, None])
+
+    def test_accepts_made_in_each_view_before_they_were_shared_are_joined_once(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n', 'n.cc': 'p1\nP2\n'}, {'n.cc': 'p1\np2\n'})
+        with mock.patch.object(type(tree.source), 'twin', return_value=None):
+            self.act(tree, 'a.cc')
+            self.act(since, 'n.cc')
+        mark = since.folder / 'accepts-joined'
+        mark.unlink()
+        self.assertTrue(listed(since)['a.cc']['pending'])
+        self.read_again(since.session)
+        self.assertEqual([listed(rv)['a.cc']['pending'] for rv in (tree, since)], [None, None])
+        self.assertEqual((self.accepted(tree, 'n.cc'), listed(since)['n.cc']['pending']), ('P2\n', None))
+        # Once: what is unaccepted after stays so.
+        self.assertTrue(mark.exists())
+        self.act(since, 'a.cc', 'unaccept')
+        self.read_again(since.session)
+        self.assertTrue(all(listed(rv)['a.cc']['pending'] for rv in (tree, since)))
+
+    def test_a_new_patch_set_leaves_what_was_accepted_accepted_in_both_views(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\nfive\n'})
+        self.act(tree, 'a.cc', line='THREE')
+        # Uploaded with three reworded another way, then reworded back in the work tree.
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nthird\nfour\n'})
+        git(self.top, 'commit', '-qa', '--amend', '--no-edit')
+        head = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, {'a.cc': 'one\nTWO\nnew\nTHREE\nfour\nfive\n'})
+        cache = json.loads((tree.folder / 'gerrit.json').read_text())
+        cache['data']['change'].update(revision=head, patchSet=4)
+        write(tree.folder, {'gerrit.json': json.dumps(cache)})
+        self.read_again(tree.session)
+        since = review.Review(since.session)
+        self.assertEqual(since.source.of['since']['patchSet'], 4)
+        self.assertEqual(self.accepted(since, 'a.cc'), 'one\nTWO\nnew\nTHREE\nfour\n')
+        self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
+
+    def test_a_renamed_file_s_accepts_are_shared_and_its_rename_stays_to_review_where_only_its_edit_was(self):
+        lines = [f'l{n}\n' for n in range(1, 9)]
+        edited = ''.join(lines).replace('l3\n', 'L3\n')
+        # Renamed since the patch set: a new file of the whole CL's.
+        tree, since = self.two_views({'n.cc': None, 'm.cc': edited}, {'n.cc': ''.join(lines)})
+        self.assertEqual((listed(since)['m.cc']['movedFrom'], listed(tree)['m.cc']['movedFrom']), (f'{self.top}/n.cc', None))
+        self.act(tree, 'm.cc')
+        self.assertIsNone(listed(since)['m.cc']['pending'])
+        self.act(tree, 'm.cc', 'unaccept')
+        self.assertEqual(listed(since)['m.cc']['pending'], {'added': 1, 'removed': 1})
+        self.act(since, 'm.cc')
+        self.assertEqual(self.accepted(tree, 'm.cc'), 'L3\n')
+
+    def test_a_rename_the_patch_set_made_stays_to_review_when_what_changed_since_is_accepted(self):
+        lines = [f'l{n}\n' for n in range(1, 9)]
+        git(self.top, 'checkout', '-q', self.base)
+        write(self.top, {'old.cc': ''.join(lines)})
+        git(self.top, 'add', 'old.cc')
+        git(self.top, 'commit', '-qm', 'Upstream')
+        self.base = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', 'cl')
+        git(self.top, 'rebase', '-q', self.base)
+        git(self.top, 'mv', 'old.cc', 'new.cc')
+        git(self.top, 'commit', '-q', '--amend', '--no-edit')
+        self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+        tree, since = self.two_views({'new.cc': ''.join(lines).replace('l3\n', 'L3\n')})
+        self.assertEqual((listed(since)['new.cc']['movedFrom'], listed(tree)['new.cc']['movedFrom']), (None, f'{self.top}/old.cc'))
+        entry = self.act(since, 'new.cc')
+        # The line's accepted in both, the rename to review in the whole CL.
+        self.assertEqual(listed(tree)['new.cc']['pending'], {'added': 0, 'removed': 0})
+        tree.flip(entry['id'])
+        self.assertEqual([listed(rv)['new.cc']['pending'] for rv in (tree, since)], [{'added': 1, 'removed': 1}] * 2)
+        self.act(tree, 'new.cc')
+        self.assertEqual([listed(rv)['new.cc']['pending'] for rv in (tree, since)], [None, None])
+
+    def test_an_overview_item_accepted_in_one_view_is_accepted_in_the_other(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        file = listed(tree)['a.cc']
+        item = {'title': 'Shout', 'blocks': [{'key': file['key'], 'side': 'disk', 'start': 2, 'end': 4, 'quote': 'TWO\nnew\nTHREE'}]}
+        write(tree.folder, {'outline.json': json.dumps({'time': 't', 'items': [item]})})
+        tree.apply_item(0, 't', {file['key']: file['signature']})
+        self.assertIsNone(listed(since)['a.cc']['pending'])
+        self.assertEqual([(e['item'], e['files']) for e in since.journal_shown()], [('Shout', 1)])
+
+    def test_a_copy_of_one_view_shares_no_accepts(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        shutil.copytree(since.record, review.store / f'{tree.session}-copy-since')
+        self.act(review.Review(f'{tree.session}-copy-since'), 'a.cc')
+        self.assertEqual([bool(listed(rv)['a.cc']['accepted']) for rv in (tree, since)], [False, False])
 
     def test_a_work_tree_review_follows_its_branch_rebased_onto_a_newer_base(self):
         # The review is made on the CL's branch, which depot_tools ties to the CL; the branch is then

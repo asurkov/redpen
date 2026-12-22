@@ -250,15 +250,16 @@ async function answerOf(path, body, signal) {
   return answer;
 }
 
-// The view's files, the generated ones too; and those the keys step through and the list opens one
-// after another, without them.
-const inView = () => state.files.filter(file => file[state.view]);
+// The view's files, the generated ones too, and the open one where it has no change here (isUnchanged: a file
+// of the CL's in its view since a patch set, opened by a thread on it); and those the keys step through and
+// the list opens one after another, without the generated ones.
+const inView = () => state.files.filter(file => file[state.view] || file.key === state.key && file.isUnchanged);
 const listed = () => inView().filter(file => !file.isGenerated);
 // A file reviewed in full: changed, and nothing of it pending.
 const isReviewed = file => !file.pending && Boolean(file.all);
 // What the list shows: the view's files, with Reviewed on the reviewed ones too, faded; and the open one
 // though it has nothing in the view (opened by a thread or a link with Reviewed off), faded too.
-const shownInList = () => state.files.filter(file => file[state.view] || file.key === state.key && file.all);
+const shownInList = () => state.files.filter(file => file[state.view] || file.key === state.key && (file.all || file.isUnchanged));
 const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
 // A file moved within its folder: renamed, said as its old name, then its new one.
 const isRenamedInFolder = file => Boolean(file.movedFrom) && file.movedFrom.slice(0, file.movedFrom.lastIndexOf('/')) === file.path.slice(0, file.path.lastIndexOf('/'));
@@ -2209,7 +2210,7 @@ function drawList() {
   const marked = markedPath();
   const drawing = JSON.stringify([state.view, state.key, state.plain, marked, state.isFlat,
     state.areUnchangedShown, state.top, state.foldersRead, ...state.widenedFolders, '', ...state.narrowedFolders, '', ...state.closedFolders, '', ...state.goneFolders,
-    shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted]),
+    shownInList().map(file => [file.key, file.movedFrom, file[state.view], file.all, file.isNew, file.isGone, file.isUncarried, file.isGenerated, file.isCommitted, !file.pending, !file.accepted, file.isUnchanged]),
     state.threads.filter(thread => thread.folder != null).map(thread => [thread.id, thread.folder, thread.id === state.thread,
       ...thread.entries.map(entry => [entry.by, entry.state, entry.text])]), state.folderReply?.path,
     // A folder's draft opened to reword, or closed (draftEdit).
@@ -2222,7 +2223,7 @@ function drawList() {
   // A file of the full tree with no change in the view: greyed, with its mark if the review has it.
   const plainRow = (file, depth) => {
     const made = document.createElement('button');
-    const recorded = state.files.find(candidate => candidate.path === file.path);
+    const recorded = state.files.find(candidate => candidate.path === file.path && !candidate.isUnchanged);
     made.className = `file plain${file.path === marked ? ' chosen' : ''}`;
     made.style.setProperty('--depth', depth);
     made.title = file.path;
@@ -2232,7 +2233,7 @@ function drawList() {
     return made;
   };
   const fileRow = (file, depth) => {
-    if (file.isPlain) {
+    if (file.isPlain || file.isUnchanged) {
       return plainRow(file, depth);
     }
     const made = document.createElement('button');
@@ -2341,11 +2342,11 @@ function drawList() {
         }
       });
     }
-    if (isChanged) {
+    if (under.some(file => !file.isUnchanged)) {
       const isDone = under.every(file => !file.pending);
       // With the reviewed files listed, a folder with nothing pending is faded as its files are.
       fold.classList.toggle('reviewed', isDone && state.view === 'all');
-      const isBegun = under.some(file => file.accepted || !file.pending);
+      const isBegun = under.some(file => file.accepted || !file.pending && !file.isUnchanged);
       head.appendChild(span(`mark${isDone ? ' done' : ''}`, isDone ? '✓' : isBegun ? '◐' : '')).title =
         isDone ? 'Nothing pending in it' : isBegun ? 'Accepted in part' : '';
       head.append(span('spring', ''));

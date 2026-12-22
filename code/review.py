@@ -570,6 +570,21 @@ def located(lines, block):
     return None if nearest is None else (nearest, nearest + len(quote) - 1)
 
 
+def shares_accepts(act):
+    """An action of the page that moves what is accepted: where the review's kind has another view of the
+    same changes (a CL work tree's since its latest patch set), what it did is done there too
+    (share_accepts() in plugins/revisions.py)."""
+    @functools.wraps(act)
+    def shared_act(self, *args, **named):
+        if not hasattr(self.source, 'share_accepts'):
+            return act(self, *args, **named)
+        before = self.source.accepts()
+        entry = act(self, *args, **named)
+        self.source.share_accepts(before, entry, is_flip=act.__name__ == 'flip')
+        return entry
+    return shared_act
+
+
 class Review:
     """One session's record, and what the page keeps beside it."""
 
@@ -854,9 +869,10 @@ class Review:
                 if None not in (mode[a], mode[b]) and mode[a] != mode[b]:
                     files[-1][view] = files[-1][view] or {'added': 0, 'removed': 0}
             if getattr(self.source, 'lists_unchanged', False):
-                # A view that lists another review's files, those with no change in it too (a CL work tree's
-                # since its latest patch set): in All, so that their threads open there.
-                files[-1]['all'] = files[-1]['all'] or {'added': 0, 'removed': 0}
+                # A view that has another review's files, those with no change in it too (a CL work tree's
+                # since its latest patch set), so that their threads open there: marked, neither listed nor
+                # counted as reviewed.
+                files[-1]['isUnchanged'] = files[-1]['all'] is None and files[-1]['pending'] is None
             if file.get('link'):
                 # A link, or a file a link took the place of or gave its place to: whole.
                 texts = {name: self.read(file, name, place) for name, place in places.items()}
@@ -1045,6 +1061,7 @@ class Review:
         top = repository_top(common)
         return (top if top and f'{common}/'.startswith(f'{top}/') else common).rstrip('/') + '/'
 
+    @shares_accepts
     def apply(self, key, action, change, expected):
         """Carries out accept, reject or unaccept, for one change, for the selected parts of some (a
         list) or, with no change named, the whole file, if the two texts are still the ones the page
@@ -1122,6 +1139,7 @@ class Review:
         return self.apply_files(list(pending), 'accept', {key: file['signature'] for key, file in pending.items()},
                                 None, is_all=True)
 
+    @shares_accepts
     def apply_files(self, keys, action, signatures, folder, is_generated=False, is_all=False):
         """Carries out a whole-file action on each of the files, a folder's or the generated ones,
         that has something in the action's view, as one entry of the journal, if each is still as the
@@ -1191,7 +1209,11 @@ class Review:
         write_atomic(self.folder / 'journal.json', json.dumps(self.journal() + [entry], indent=1).encode())
         return entry
 
+    @shares_accepts
     def flip(self, entry_id):
+        return self.flipped(entry_id)
+
+    def flipped(self, entry_id):
         """Undoes a journal entry, or redoes an undone one, if the text it wrote is still in place; an
         entry of a moved file's action with the rest of its group, the last first when undone."""
         journal = self.journal()
@@ -2324,6 +2346,7 @@ class Review:
         shown['time'] = outline.get('time')
         return shown
 
+    @shares_accepts
     def apply_item(self, index, stamp, signatures):
         """Accepts what is pending of one overview item, as one entry of the journal: in each file the
         changes its blocks touch, or the whole file for a block on all of it or on a deleted file. If the

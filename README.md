@@ -882,8 +882,24 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   the patch set's, both in either order, or both with the lines after the conflict between them), so a
   rebase onto a newer main adds nothing to it, where diffing the patch set itself would show all main
   changed in those files, and a conflict shows what its resolution changed, not main's lines taken away.
-  It lists every file of the tree's review, those with no change since too (`lists_unchanged`, in All),
-  so a thread stands at its lines in both; one on the base's lines is found in the base's text from git.
+  It has every file of the tree's review, those with no change since too (`lists_unchanged`), so a thread
+  stands at its lines in both; those are marked (`isUnchanged`), with nothing in All, so the page neither
+  lists one, but while a thread or a click has it open, nor counts it as reviewed. A thread on the base's
+  lines is found in the base's text from git. A mode the patch set gave a file is its older one there.
+- What is accepted in one of the two views is accepted in the other (`share_accepts()`, round each action
+  of the page that moves accepts: `shares_accepts` in `review.py`). Each keeps an accepted text of its own,
+  as each measures the same newer text from another older one; what goes over is each line the action
+  accepted, or no longer (`carried_accept()`): a line added where both views show it added, one taken away
+  where both older texts have it. So accepting what changed since the patch set leaves the patch set's own
+  lines to review in the whole CL, and a rename it made too. A line of the patch set gone since, which the
+  whole CL cannot show, goes with the whole CL's change it is in or beside, once all of that is accepted;
+  where it is in none, it is that view's own until the whole file is accepted. An accepted text stays as
+  the work tree is edited, so an edit made after an accept is to review again in both. The other view's
+  journal gets the entry with the same `id` (or `group`), and `flip()` flips both; where the other's text
+  moved meanwhile, only what the flip did here goes over. Accepts made before the views shared them are
+  joined at the next poll, each view given the other's and none taken back (`join_accepts()`), once
+  (`review/accepts-joined` in the since view's record), and again when a rebase or a new patch set moves an
+  older text, which may drop an accept in one view alone. A copy of one view without the other shares with none.
   Its page is not a review a session made (`made_reviews()`, `tree_review()` leave it out); the header's
   view menu (`views()`) is in the place of the round's button. Its comments, and a copy's, reach the
   session the work tree review's reach (`tied_views()`, `viewed()`): its `reached-by` is the work tree

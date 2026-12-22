@@ -350,8 +350,12 @@ Its header's **Whole CL ▾** switches it to **Since patch set N** and back: wha
 since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto
 the review's base for that (its own change merged into the base's texts, each conflict resolved as the
 work tree resolves it), so a CL rebased onto a newer main shows nothing main brought in, and where the
-rebase conflicted, what its resolution changed and none of main's lines taken away. The CL's files with
-no change since are listed in **All**, so every thread opens at its lines in either view. The patch set's
+rebase conflicted, what its resolution changed and none of main's lines taken away. It lists and counts
+only what changed since, with **Reviewed** on too; the CL's other files are there unchanged, so every
+thread opens at its lines in either view. Accepting is one act on a change, whichever view it is made in:
+accepted in one, a change is accepted in the other, and so with **Unaccept** and **Undo**, which either
+view's History offers. Where a change of the whole CL holds lines of the patch set and lines edited since,
+accepting the edit in **Since patch set N** leaves the patch set's lines to review in **Whole CL**. The patch set's
 commit is fetched from Gerrit's git host when the checkout has it not, the first time either page loads;
 until then the menu is not there.
 

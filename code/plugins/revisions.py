@@ -356,13 +356,19 @@ def since_review(tree_record, info, described, texts, lock):
         return
     since = {**info, 'since': {'patchSet': patch_set, 'commit': commit, 'parent': parent},
              'title': f"{project or host}#{number} since patch set {patch_set}"}
-    uploaded = redpen.git(top, 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', parent, commit, '--') or b''
-    names = sorted(set(texts) | kept_names(tree_record, top) | {os.fsdecode(n) for n in uploaded.split(b'\0') if n})
+    # Each file of the patch set, with git's word of it: its mode before and in the patch set first.
+    said = (redpen.git(top, 'diff', '--raw', '-z', '--no-renames', '--no-ext-diff', parent, commit, '--') or b'').split(b'\0')
+    uploaded = {os.fsdecode(name): of.lstrip(b':').split() for of, name in zip(said[::2], said[1::2])}
+    names = sorted(set(texts) | kept_names(tree_record, top) | set(uploaded))
     names = [name for name in names if name != Gerrit.message_file] + [Gerrit.message_file]
     newest = lambda name: texts[name] if name in texts else redpen.read_bytes(top / name)
     older = lambda name: replayed(top, info['base'], parent, commit, name, newest(name))
     known = gathered(record, since, names, lambda name: described.encode() if name == Gerrit.message_file else newest(name),
                      lambda name: described.encode() if name == Gerrit.message_file else older(name))
+    # A file the patch set made executable, or no longer, or made at all: its mode there, not the base's.
+    for name, (was_mode, mode, *_) in uploaded.items():
+        if was_mode != mode and name in known:
+            known[name][2]['base'] = mode == redpen.executable_mode
     with lock:
         (record / 'files').mkdir(parents=True, exist_ok=True)
         (record / 'review').mkdir(parents=True, exist_ok=True)
@@ -370,6 +376,7 @@ def since_review(tree_record, info, described, texts, lock):
             redpen.write_atomic(record / 'review' / 'gerrit.json', json.dumps(told, ensure_ascii=False).encode())
         read(record, since, old, known=known, listed=set(names))
         write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
+        join_accepts(redpen.Review(record.name), is_read=True)
 
 
 def replayed(top, base, parent, commit, name, newer=None):
@@ -447,6 +454,270 @@ def resolved(merged, newer):
     return text()
 
 
+def matched(a, b):
+    """For each line of b, the index of a's line it is, or None for one added. An added or removed run that
+    reads the same a line lower (a function with the blank line before or after it) is taken at its lowest
+    place, as git takes it, so that each pair of a file's texts places the same run alike."""
+    head = 0
+    while head < min(len(a), len(b)) and a[head] == b[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(a), len(b)) - head and a[-1 - tail] == b[-1 - tail]:
+        tail += 1
+    ops = [(op, i1 + head, i2 + head, j1 + head, j2 + head) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, a[head:len(a) - tail], b[head:len(b) - tail], autojunk=False).get_opcodes() if op != 'equal'] + [('end', len(a), len(a), len(b), len(b))]
+    found, i, j = [None] * len(b), 0, 0
+    for (op, i1, i2, j1, j2), following in zip(ops, ops[1:] + [None]):
+        # What a run before it slid over is taken already: i and j say how far.
+        while i < i1 and j < j1:
+            found[j] = i
+            i, j = i + 1, j + 1
+        if op == 'end':
+            break
+        run, i, j = (b, j1, j2) if op == 'insert' else (a, i1, i2), i2, j2
+        lines, start, end = run
+        while op in ('insert', 'delete') and i < following[1] and j < following[3] and lines[start] == lines[end]:
+            # The run's first line is the text's own, and the one after the run is the run's.
+            found[start if op == 'insert' else j] = i if op == 'insert' else start
+            start, end, i, j = start + 1, end + 1, i + 1, j + 1
+    return found
+
+
+def inverse(found):
+    return {i: j for j, i in enumerate(found) if i is not None}
+
+
+def carried_accept(older, was, now, newer, other_older, other, is_to_since):
+    """What is accepted of a file in one of a CL work tree's two views (other), once the same was done
+    there as took the accepted text of the other view from was to now. Each view measures the same newer
+    text from an older one of its own (older, other_older: the base's, the patch set's), so they cut the
+    same lines into other changes: what is shared is each line. A line of the newer text accepted, or no
+    longer, is so in both, where both show it as added; a line taken away too, where both older texts have
+    it. The rest stays as it was: accepting what changed since the patch set leaves the lines the patch set
+    itself brought to review in the whole CL.
+
+    The view since the patch set also shows what the whole CL cannot, being gone from both its texts: lines
+    of the patch set taken away since, or put back as the base has them. They go with the whole CL's change
+    they are in or beside (is_to_since), once all of that is accepted, as all of them do once the whole
+    file is. The other way round they stay that view's own. Texts as bytes, or None for no file."""
+    if older == other_older and other == was:
+        return now
+    if is_to_since and now == newer != older:
+        return newer
+    if any(text and b'\0' in text[:8000] for text in (older, was, now, newer, other_older, other)):
+        # No lines to tell apart: the whole file, where the whole CL's accepted text is the one this began from.
+        if is_to_since:
+            return other_older if now == older and other == newer else other
+        return now if other == was or was == newer == other else other
+    x, a, b, h, y, o = ((text or b'').splitlines(keepends=True) for text in (older, was, now, newer, other_older, other))
+    before, after = matched(a, h), matched(b, h)
+    done = matched(a, b)
+    undone = inverse(done)
+    # The newer text's lines accepted by the action, and those no longer.
+    on = {n for n, at in enumerate(after) if at is not None and done[at] is None}
+    off = {n for n, at in enumerate(before) if at is not None and at not in undone}
+    in_x, in_y = matched(x, h), matched(y, h)
+    of_y = inverse(in_y)
+    x_to_y = inverse(matched(x, y))
+    y_known = set(x_to_y.values())
+    # The other view's accepted text, a line at a time: [line, its place in the newer text, its place in the older one].
+    in_h = inverse(matched(o, h))
+    y_at = matched(y, o)
+    kept = [[line, in_h.get(at), y_at[at]] for at, line in enumerate(o)]
+    # Of one the newer text has, only its place there counts.
+    for each in kept:
+        if each[1] is not None:
+            each[2] = in_y[each[1]]
+    a_to_o = inverse(matched(a, o))
+    before_h = inverse(before)
+    dropped = {id(kept[a_to_o[at]]) for at in range(len(a)) if at not in undone and at not in before_h and at in a_to_o}
+    x_of_a = matched(x, a)
+    # The older text's lines whose removal the action accepted, and those it no longer does.
+    x_h = inverse(in_x)
+    x_on = {x_of_a[at] for at in range(len(a)) if at not in undone and x_of_a[at] is not None and x_of_a[at] not in x_h}
+    x_of_b = matched(x, b)
+    x_off = {x_of_b[at] for at in range(len(b)) if done[at] is None and x_of_b[at] is not None and x_of_b[at] not in x_h}
+    kept = [each for each in kept if each[1] is not None or id(each) not in dropped]
+    kept = [each for each in kept if each[1] is None or each[1] not in off or in_y[each[1]] is not None]
+
+    def put(n):
+        """The newer text's line n, accepted: after the lines before it, and what it takes the place of."""
+        if any(each[1] == n for each in kept):
+            return
+        ahead = min((in_y[m] for m in range(n + 1, len(h)) if in_y[m] is not None), default=len(y))
+        at = max((i + 1 for i, each in enumerate(kept) if each[1] is not None and each[1] < n), default=0)
+        while at < len(kept) and kept[at][1] is None and (kept[at][2] is None or kept[at][2] < ahead):
+            at += 1
+        kept.insert(at, [h[n], n, None])
+
+    def put_back(m, above=None):
+        """The older text's line m, its removal to review again: under the newer text's line above it in the
+        view of the action (above), as far as the older text's own order lets it."""
+        if any(each[2] == m for each in kept):
+            return
+        first = max((i + 1 for i, each in enumerate(kept) if each[2] is not None and each[2] < m), default=0)
+        last = min((i for i, each in enumerate(kept) if each[2] is not None and each[2] > m), default=len(kept))
+        at = next((i + 1 for i, each in enumerate(kept) if above is not None and each[1] == above), first)
+        kept.insert(max(first, min(at, last)), [y[m], None, m])
+
+    for n in sorted(on):
+        if in_y[n] is None:
+            put(n)
+    after_h, above = inverse(after), None
+    for at, m in enumerate(x_of_b):
+        if m in x_off and m in x_to_y and x_to_y[m] not in of_y:
+            put_back(x_to_y[m], above)
+        above = after_h.get(at, above)
+    if is_to_since:
+        # Where in the newer text each line of the base taken away was.
+        gap = lambda at, places: next((places[m] for m in range(at, -1, -1) if m in places), -1) + 1
+        gaps_on, gaps_off = ({gap(m, x_h) for m in side} for side in (x_on, x_off))
+        accepted = {n for n, at in enumerate(after) if at is not None}
+        x_left = {gap(m, x_h) for m in x_of_b if m is not None and m not in x_h}
+        for y1, y2, h1, h2 in blocks_of(in_y, len(y)):
+            hidden = [m for m in range(y1, y2) if m not in y_known]
+            unseen = [n for n in range(h1, h2) if in_x[n] is not None]
+            if not hidden and not unseen:
+                continue
+            seen = [n for n in range(h1, h2) if in_x[n] is None] if h1 < h2 else \
+                [n for n in (h1 - 1, h1) if 0 <= n < len(h) and in_x[n] is None]
+            gaps = set(range(h1, h2 + 1))
+            if any(n in off for n in seen) or gaps & gaps_off:
+                for m in hidden:
+                    put_back(m)
+            elif (any(n in on for n in seen) or gaps & gaps_on) and all(n in accepted for n in seen) and not gaps & x_left:
+                kept = [each for each in kept if each[1] is not None or each[2] not in hidden]
+                for n in unseen:
+                    put(n)
+    # Lines accepted once and edited since go with the last of the lines that took their place.
+    places = [-1] + [each[1] for each in kept if each[1] is not None] + [len(h)]
+    whole = {n for n, following in zip(places, places[1:]) if following == n + 1 and (n in on or following in on)}
+    result, last = [], -1
+    for each in kept:
+        last = each[1] if each[1] is not None else last
+        if each[1] is not None or each[2] is not None or last not in whole:
+            result.append(each[0])
+    if result == h:
+        return newer
+    if result == y:
+        return other_older
+    if result == o:
+        return other
+    # A line that ended its text, with no newline, may have others after it now.
+    text = b''.join(line if line.endswith((b'\n', b'\r')) or at == len(result) - 1 else line + b'\n' for at, line in enumerate(result))
+    return text if text or None not in (other_older, newer) else None
+
+
+def blocks_of(found, count):
+    """The changes matched() found, each as the lines it takes away and adds: (a1, a2, b1, b2). count: how many lines a has."""
+    blocks, a_at, b_at = [], 0, 0
+    for j, i in [*((j, i) for j, i in enumerate(found) if i is not None), (len(found), count)]:
+        if i > a_at or j > b_at:
+            blocks.append((a_at, i, b_at, j))
+        a_at, b_at = i + 1, j + 1
+    return blocks
+
+
+def placed_files(review):
+    """The review's files by their keys, as its page lists them, a moved one at its new place alone: (its
+    own places, those its texts are at, which of a moved file are at its old one too (moved_places()), the
+    old place's key). Moves are found once for all: they are of the texts no accept touches."""
+    rows = {k: (file, places) for k, file, places, _ in review.rows()}
+    moves = review.moves(review.rows())
+    gone = set(moves.values())
+    return {k: (places, review.moved_places(places, rows[moves[k]][1]) if k in moves else places, moves.get(k))
+            for k, (_, places) in rows.items() if k not in gone}
+
+
+def accepts_of(review):
+    """What is accepted of each file: its accepted text, whether its move is (None: not moved), and its
+    executable bit as accepted. Of a moved file the text at its new place once the move is accepted, else
+    at its old one."""
+    return {k: (redpen.read_bytes(places['base']), own['base'].exists() if old else None, (review.file(k).get('executable') or {}).get('base'))
+            for k, (own, places, old) in placed_files(review).items()}
+
+
+def share(review, twin, before, after, action):
+    """Carries what changed in one view's accepts (accepts_of() before and after) over to the other
+    (carried_accept()). Returns the other's journal entries, none for a file with nothing changed there."""
+    changed = [k for k, was in before.items() if after.get(k, was) != was]
+    if not changed:
+        return []
+    files, others, held = placed_files(review), placed_files(twin), accepts_of(twin)
+    is_to_since = bool(twin.source.of.get('since'))
+    made = []
+    for k in changed:
+        if k not in others:
+            continue
+        (was, was_moved, was_on), (now, now_moved, now_on) = before[k], after[k]
+        (_, places, moved), (own, other_places, other_moved) = files[k], others[k]
+        older, newer, other_older = (redpen.read_bytes(place) for place in (places['orig'], places['disk'], other_places['orig']))
+        other, is_move_kept, is_on = held[k]
+        result = carried_accept(older, was, now, newer, other_older, other, is_to_since)
+        target, there, is_changed = k, other, result != other
+        if other_moved:
+            # The move is accepted where it is in this view, or where the whole CL has the file as new and all of it is.
+            is_kept = now_moved if moved and was_moved != now_moved else is_move_kept if moved or not is_to_since else \
+                now == newer or is_move_kept and now != older
+            if is_kept != is_move_kept:
+                there, result, is_changed = redpen.read_bytes(own['base']), result if is_kept else None, True
+            elif not is_kept:
+                # It stays to accept: what is accepted of its text is kept at its old place.
+                target = other_moved
+        mode, file = None, twin.file(k)
+        if was_on != now_on and None not in (now_on, is_on):
+            wanted = twin.modes(file, file, own['disk'])['disk' if action == 'accept' else 'orig']
+            mode = [is_on, wanted] if wanted is not None and wanted != is_on else None
+        if not is_changed and not mode:
+            continue
+        entry = {'id': f'{time.time_ns():x}', 'time': redpen.now(), 'action': action, 'key': target, 'path': file['path'],
+                 'change': None if result in (newer, other_older) else span_changed(there, result), 'target': 'base',
+                 'before': twin.kept(there), 'after': twin.kept(result), 'isUndone': False}
+        if is_changed:
+            twin.write(target, twin.file(target), 'base', result)
+        if mode:
+            twin.set_mode(target, 'base', mode[1])
+            entry['executable'] = mode
+        made.append(entry)
+    return made
+
+
+def span_changed(before, after):
+    """The lines a text changed in, as a journal's entry names a change's, or several (a list)."""
+    spans = [dict(zip(('leftStart', 'leftEnd', 'rightStart', 'rightEnd'), op[1:])) for op in
+             redpen.changes_between((before or b'').splitlines(), (after or b'').splitlines())]
+    return spans[0] if len(spans) == 1 else spans or None
+
+
+def joined_mark(record):
+    """The file that says what was accepted in either of a CL work tree's two views is accepted in both, kept
+    beside the view since the latest patch set."""
+    return record.with_name(record.name.removesuffix(since_suffix) + since_suffix) / 'review' / 'accepts-joined'
+
+
+def join_accepts(review, is_read=False):
+    """Accepts in each of a CL work tree's two views what is accepted in the other: once for reviews made
+    before the views shared their accepts, and again where a rebase or a new patch set moved a text what was
+    accepted is measured from, which may have dropped it in one view alone. Nothing is taken back. From then
+    on each action is done in both (share_accepts()). Under the records' lock; not while the work tree is
+    read anew, one view written and the other not yet, but as that read ends (is_read)."""
+    mark = joined_mark(review.record)
+    if mark.exists() or not mark.parent.is_dir() or not is_read and review.record.name.removesuffix(since_suffix) in rereading:
+        return
+    twin = review.source.twin()
+    if not twin:
+        return
+    held = {rv: accepts_of(rv) for rv in (review, twin)}
+    for rv, other in ((review, twin), (twin, review)):
+        # From nothing accepted to what is.
+        none = {k: (redpen.read_bytes(places['orig']), False if old else None, (rv.file(k).get('executable') or {}).get('orig'))
+                for k, (_, places, old) in placed_files(rv).items()}
+        made = share(rv, other, none, held[rv], 'accept')
+        if made:
+            redpen.write_atomic(other.folder / 'journal.json', json.dumps(other.journal() + made, indent=1).encode())
+    redpen.write_atomic(mark, b'')
+
+
 def unlikeness(lines, wanted):
     """How many lines a diff from lines to wanted takes away and adds."""
     return sum(i2 - i1 + j2 - j1 for op, i1, i2, j1, j2 in
@@ -473,6 +744,7 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
     if known is None:
         known = gathered(record, info, names, newer)
     kept = kept_names(record, top)
+    is_moved = False
     for name, (orig, head, modes) in sorted(known.items()):
         place = top / name
         k = redpen.key(str(place))
@@ -482,6 +754,7 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
             was_orig = redpen.read_bytes(places['orig'])
             accepted = redpen.read_bytes(places['base'])
             if was_orig != orig:
+                is_moved = True
                 # The base moved: what was accepted, into the new base's text where it fits.
                 accepted, is_carried = redpen.KINDS['git'].rebased_text(was_orig, accepted, orig)
                 if not is_carried:
@@ -493,6 +766,7 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
         else:
             if head == orig and (name not in listed or head is None):
                 continue
+            is_moved = True
             accepted = orig
         # Only what changed is written: a file's signature moves with every write, and its open page draws
         # the file anew, a comment box being written over it gone with it, as the work tree is read again
@@ -506,8 +780,14 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
             mode = 0o755 if modes['head'] else 0o644
             if places['head'].stat().st_mode & 0o777 != mode:
                 os.chmod(places['head'], mode)
+        # Executable as the base has it, and as accepted where that was another bit.
+        was = ((redpen.read_json(record / 'files' / f'{k}.json') or {}).get('executable') or {}) if name in kept else {}
+        is_on = was['base'] if was.get('base') is not None and was['base'] != was.get('orig') else modes['base']
         write_changed(record / 'files' / f'{k}.json', json.dumps(
-            {'path': str(place), 'new': orig is None, 'executable': {'orig': modes['base'], 'base': modes['base']}}).encode())
+            {'path': str(place), 'new': orig is None, 'executable': {'orig': modes['base'], 'base': is_on}}).encode())
+    if is_moved and info.get('tree'):
+        # An accept that did not fit the new text may still stand in the other view: joined again.
+        joined_mark(record).unlink(missing_ok=True)
 
 
 def write_changed(target, data):
@@ -581,6 +861,55 @@ class Source:
 
     def reached_session(self):
         return self.of.get('owner') or ''
+
+    def twin(self):
+        """The other view of a work tree's CL review, the whole CL's or the one since the latest patch set,
+        whose accepts are this one's too (share_accepts()); None for another review, or a copy of one view
+        alone, which has none."""
+        name = self.review.record.name
+        other = name.removesuffix(since_suffix) if self.of.get('since') else name + since_suffix
+        info = info_of(self.review.record.with_name(other)) if self.of.get('tree') else None
+        is_other = bool(info) and bool(info.get('since')) != bool(self.of.get('since'))
+        return redpen.Review(other) if is_other and all(info.get(n) == self.of.get(n) for n in ('repo', 'cl', 'tree')) else None
+
+    def accepts(self):
+        """What is accepted of each file, before an action of the page (share_accepts()); None where no
+        other view shares it."""
+        return accepts_of(self.review) if self.twin() else None
+
+    def share_accepts(self, before, entry, is_flip=False):
+        """Does in the other view what an action of the page, its journal's entry, did here: accepting is
+        one act on a change, in whichever view it is made. The other view's History has the same entry, by
+        its id or its group, of the files the action changed there, so an Undo in either is one of both.
+        before: accepts() before the action. Under the records' lock, as the action."""
+        twin = self.twin() if before is not None else None
+        if not twin:
+            return
+        members = [e for e in twin.journal() if (e.get('group') == entry['group'] if entry.get('group') else e['id'] == entry['id'])]
+        if is_flip and members and all(e['isUndone'] != entry['isUndone'] for e in members):
+            try:
+                twin.flipped(members[0]['id'])
+                return
+            except redpen.Refusal:
+                # Its text moved since by an accept this view does not show: only what was undone here is there.
+                pass
+        action = entry['action'] if not entry['isUndone'] else {'accept': 'unaccept', 'unaccept': 'accept'}[entry['action']]
+        marks = {name: entry[name] for name in ('group', 'folder', 'generated', 'all', 'item') if entry.get(name)}
+        made = share(self.review, twin, before, accepts_of(self.review), action)
+        journal = twin.journal()
+        if is_flip and members:
+            ids = {e['id'] for e in members}
+            journal = [{**e, 'isUndone': entry['isUndone']} if e['id'] in ids else e for e in journal]
+        elif is_flip:
+            journal += made
+        else:
+            if marks.get('folder') or marks.get('generated') or marks.get('all') or marks.get('item'):
+                marks['files'] = len(made)
+            for index, e in enumerate(made):
+                e.update({'id': entry['id']} if not index else {}, **marks)
+            journal += made
+        if made or members:
+            redpen.write_atomic(twin.folder / 'journal.json', json.dumps(journal, indent=1).encode())
 
     def top(self):
         return self.of['repo'].rstrip('/') + '/'
@@ -1477,8 +1806,10 @@ class Source:
     def on_poll(self, lock):
         """A work tree's CL review reads the work tree again behind its open page too, at most once in
         reread_gap seconds: else an edit made while the page is open, one a comment asked for, shows only
-        once the page loads again."""
+        once the page loads again. What was accepted in one of its two views alone, before they shared
+        their accepts, is first joined (join_accepts()): the poll has the records' lock."""
         if self.forge and self.of.get('tree'):
+            join_accepts(self.review)
             reread(self.review, lock)
 
     def fresh_forge(self):
