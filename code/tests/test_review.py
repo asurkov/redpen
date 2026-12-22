@@ -2688,6 +2688,8 @@ class GerritChange(unittest.TestCase):
         # under TWO, not at its old number, which the line put over moved.
         self.assertEqual(on('gr-c1'), (3, 3, 'TWO', None))
         self.assertEqual(on('gr-c4'), (4, 4, 'three', True))
+        # The page leaves the outdated one there, and finds the other by its quote.
+        self.assertEqual([threads[id].get('isPlaced') for id in ('gr-c1', 'gr-c4')], [None, True])
         # The page loading reads the work tree again; the CL's own review is untouched.
         write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
         with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
@@ -3363,7 +3365,11 @@ class GerritChange(unittest.TestCase):
         found = self.gerrit.found
         place = {'quote': 'x', 'line': 2, 'before': 'a', 'after': 'b'}
         self.assertEqual(found(place, ['x', 'c', 'a', 'x', 'b']), (4, 4, True))
-        self.assertEqual(found({**place, 'before': '?', 'after': '?'}, ['x', 'c', 'a', 'x', 'b']), (1, 1, True))
+        # One line around as then is enough, the nearest of such copies; with none, a copy among several is
+        # another's line ("} else {"), and the comment's own is outdated where it was; an only copy is it.
+        self.assertEqual(found({**place, 'before': '?'}, ['x', 'c', 'a', 'x', 'b']), (4, 4, True))
+        self.assertEqual(found({**place, 'before': '?', 'after': '?'}, ['x', 'c', 'a', 'x', 'b']), (2, 2, False))
+        self.assertEqual(found({**place, 'before': '?', 'after': '?'}, ['c', 'a', 'd', 'x', 'b']), (4, 4, True))
         self.assertEqual(found(place, ['a', 'y']), (2, 2, False))
         # Lines taken away, with lines added above them: under the line that stood over them, not at their old number.
         self.assertEqual(found({**place, 'line': 3}, ['p', 'q', 'r', 'a', 'b']), (4, 4, False))

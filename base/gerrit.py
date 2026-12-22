@@ -173,9 +173,9 @@ def placed(text, start, end):
 
 def found(place, lines):
     """Where the lines a comment was made on (place, as placed() keeps them) stand in a text as it reads now
-    (lines): (start, end, True) where they read there as they did, the copy of them between the same
-    lines as then, else the nearest to where they were; else (start, end, False), where they stood
-    (outdated()). None for a place with no lines."""
+    (lines): (start, end, True) where they read there as they did: their only copy, or of several the one
+    with the most of the lines around it as then, the nearest to where they were among equals; else
+    (start, end, False), where they stood (outdated()). None for a place with no lines."""
     quote = place.get('quote')
     if quote is None:
         return None
@@ -187,6 +187,9 @@ def found(place, lines):
         return (*outdated(place, lines, was, count, read), False)
     around = lambda at: (read(range(at - 1, 0, -1)) == place.get('before')) + (read(range(at + count, len(lines) + 1)) == place.get('after'))
     at = min(copies, key=lambda at: (-around(at), abs(at - was)))
+    if len(copies) > 1 and not around(at):
+        # A line a file has many of ("} else {"), none of them where the comment's was: its own was rewritten.
+        return (*outdated(place, lines, was, count, read), False)
     return at, at + count - 1, True
 
 

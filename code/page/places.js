@@ -78,8 +78,12 @@ function nearestRead(line, step, lineAt, count) {
 // A thread's lines in its text as it reads now, of count lines ({start, end}): at the copy of its quote it
 // was made on. Of the copies, those whose lines around still read as they did then (before, after: see
 // copyOf()) are the likeliest, the more of them the likelier; among those, the one it was made on (nth),
-// its own lines, else the nearest, the one above where two are as near. With no copy, its own lines.
+// its own lines, else the nearest, the one above where two are as near. With no copy, its own lines. So
+// too for one the server placed (isPlaced), whose lines are gone: what reads as its quote is another line.
 export function placed(thread, lineAt, count) {
+  if (thread.isPlaced) {
+    return { start: thread.start, end: thread.end };
+  }
   const quoted = firstQuoted(thread.quote);
   const reads = [];
   for (let line = 1; quoted && line <= count; line++) {

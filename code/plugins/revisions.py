@@ -1178,6 +1178,8 @@ class Source:
             # moved since, and the draft may be of the CL's other review, whose lines are others.
             where = {name: (answered or c).get(name) for name in placed_by}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
+            if answered and answered.get('isPlaced'):
+                where['isPlaced'] = True
             out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
                         **({'replyTo': c['replyTo'], 'replyToAuthor': answered['entries'][-1].get('author') if answered else None}
                            if c.get('replyTo') else {}),
@@ -1860,7 +1862,8 @@ class Gerrit:
         a drafted reply (canSettle, Source.settled_draft()): on the lines of the review's text
         that read as the lines it was made on did in its patch set (base/gerrit.py's found()), the patch
         set's text in the head's, its base's in the base's; where no lines read so now, on the line it
-        was at, said to be outdated, with the lines as they were. One on a patch set as a whole, and one
+        was at, said to be outdated, with the lines as they were, and to be placed (isPlaced): the page leaves
+        it there, not at another line that reads as its quote. One on a patch set as a whole, and one
         on a file the review has not, is on the description's file, whole, its note saying what it is on.
         Each comment its author's, the oldest first, with its address there."""
         gerrit, record = self.api, self.source.review.record
@@ -1922,7 +1925,7 @@ class Gerrit:
                     where = {'side': 'disk', 'start': 1, 'end': max(1, len(head or [])), 'quote': place['quote'], 'isFile': True}
                     is_there = False
                 shown = head if where['side'] == 'disk' else orig
-                where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else {'isOutdated': True})
+                where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else {'isOutdated': True, 'isPlaced': True})
             last = thread['comments'][-1]
             out.append({'key': k, 'path': path, **where, 'id': f"gr-{root['id']}", 'origin': self.name,
                         'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': True, 'canReply': True,
