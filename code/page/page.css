@@ -611,6 +611,36 @@ body.listHidden #splitter {
   min-height: 0;
 }
 
+/* The gray box of the part on screen, drawn at its true place and height (placeScreenBox() in editor.js)
+   over the editor's own, which is taller than that in a long file and stays, unseen, as what is dragged. */
+#editor .diffViewport,
+#editor .editor.modified .editor-scrollable > .scrollbar.vertical > .slider {
+  background: none;
+}
+
+#editor .diffOverview::after,
+#editor .editor.modified .editor-scrollable > .scrollbar.vertical::after {
+  content: '';
+  position: absolute;
+  top: var(--screenTop, 0);
+  left: 0;
+  right: 0;
+  height: var(--screenHeight, 0);
+  background: var(--vscode-scrollbarSlider-background);
+  pointer-events: none;
+  z-index: 10;
+}
+
+#editor .diffOverview:has(> .diffViewport:hover)::after,
+#editor .editor.modified .editor-scrollable > .scrollbar.vertical:has(> .slider:hover)::after {
+  background: var(--vscode-scrollbarSlider-hoverBackground);
+}
+
+#editor .diffOverview:has(> .diffViewport:active)::after,
+#editor .editor.modified .editor-scrollable > .scrollbar.vertical:has(> .slider.active)::after {
+  background: var(--vscode-scrollbarSlider-activeBackground);
+}
+
 #note {
   padding: 24px;
   color: var(--dim);

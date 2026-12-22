@@ -206,6 +206,11 @@ export class DiffView {
     // The texts shown before, let go once the editor has compared those shown now: it may still be
     // comparing them, and fails ("no diff result available") on texts let go meanwhile.
     this.retired = [];
+    // What moves or resizes the part on screen: a scroll, a zone added, the pane resized, another text.
+    this.shown.onDidScrollChange(() => this.placeScreenBox());
+    this.shown.onDidContentSizeChange(() => this.placeScreenBox());
+    this.shown.onDidLayoutChange(() => this.placeScreenBox());
+    this.shown.onDidChangeModel(() => this.placeScreenBox());
     this.editor.onDidUpdateDiff(() => this.drawBars(this.editor));
     this.comparer.onDidUpdateDiff(() => this.drawBars(this.comparer));
     // The change the cursor is put into becomes the current one.
@@ -432,6 +437,23 @@ export class DiffView {
   viewTop() {
     const line = this.shown.getVisibleRanges()[0]?.startLineNumber || 1;
     return { line, offset: this.shown.getTopForLineNumber(line) - this.shown.getScrollTop() };
+  }
+
+  // Places the gray box that stands for the part on screen, in the strip of the changes' marks and on the
+  // scrollbar beside it, on the marks' own scale, so a mark is in the box when its change is on screen. The
+  // editor's own box is never under 20px, which in a long file is several screens: it stays, unseen, as what
+  // is dragged (page.css draws the box from --screenTop and --screenHeight). Looked up each time: the editor
+  // makes its scrollbar anew with each text.
+  placeScreenBox() {
+    const { height } = this.shown.getLayoutInfo();
+    const scale = height / Math.max(height, this.shown.getScrollHeight(), 1);
+    const boxHeight = Math.max(2, height * scale);
+    const top = Math.max(0, Math.min(this.shown.getScrollTop() * scale, height - boxHeight));
+    const strips = '.diffOverview, .editor.modified .editor-scrollable > .scrollbar.vertical';
+    for (const strip of this.editor.getContainerDomNode().querySelectorAll(strips)) {
+      strip.style.setProperty('--screenTop', `${top}px`);
+      strip.style.setProperty('--screenHeight', `${boxHeight}px`);
+    }
   }
 
   scrollTo({ line, offset }) {

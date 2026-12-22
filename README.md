@@ -389,7 +389,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the accepted one and from that to the file (`opened()`'s `steps`), and the page takes those that meet a
   change's lines (`reviewSteps()` in `page/views/code.js`). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
   in the margin (green added, blue changed, a red notch where lines were removed) and on the scrollbar,
-  the current change's lines tinted; again, back to the colours. A doc's rendered view keeps its own
+  the current change's lines tinted; again, back to the colours. The gray box in the strip beside the
+  code is the part on screen, on the scale of the changes' marks: a mark is in it when its change is in sight
+  (`placeScreenBox()` in `page/editor.js`). A doc's rendered view keeps its own
   marks. The file bar's ↑ and ↓, at its right end in every view, step through the changes as `p` and
   `n` do.
 - **History** lists every accept, reject and unaccept with Undo/Redo. An entry whose text changed
