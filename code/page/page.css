@@ -909,6 +909,11 @@ body.unfocused .changeBar.current::after {
   display: none;
 }
 
+#threadTally .toAccept {
+  color: var(--drafted);
+  font-weight: 600;
+}
+
 #threadTally .unresolved {
   color: var(--open);
   font-weight: 600;
@@ -1518,6 +1523,11 @@ button.commitFile.out:hover:not(:disabled) {
 /* One still to resolve there: on the warm ground its box has (thread.css). */
 #commentList li.open {
   background: var(--open-wash);
+}
+
+/* One with a reply of the agent's to accept: on the ground its box has. */
+#commentList li.toAccept {
+  background: color-mix(in srgb, var(--drafted) 10%, var(--panel));
 }
 
 /* A row: its place, a link to its lines, then its kind, where it stands and its last word, as one text of two

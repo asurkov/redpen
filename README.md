@@ -815,12 +815,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDone` in `threadBox()`). What stays
   open is what waits on you: Claude's draft to accept, a thread to answer, a word to read. Stepped to, it
   stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
-  it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted leaves with the others all the
-  same, and where they leave says how many such there are: **Copy N drafts** over the drawer's
+  it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
+  leave: a push, a submit and a copy take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those),
+  nor has it a Copy of its own. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
   comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
   the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
-  **Submit…**'s second question says how many of the comments are the
-  agent's drafts you have not accepted (`unacceptedDrafts()` in `page.js`). A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
+  **Submit…**'s second question says how many stay, and how many are in your pending review already, pushed
+  before you accepted them (`unacceptedDrafts()` in `page.js`). A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
   stands, the agent's draft from then on, to accept anew. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.
@@ -889,14 +890,20 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   of the reply that resolves it (POST `/github-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
   `settles`), one for a thread, which the user posts on Gerrit. A thread with a draft of a reply
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
+- A thread whose last draft of a reply is the agent's (`draftedBy`, which Accept and Edit take off, and a rewording by
+  `--draft` puts back) has `hasUnacceptedReply` (`Source.threads()`), a PR's as a CL's: the draft resolves nothing yet,
+  whatever its `settles`. The thread is neither `isResolvedHere` nor folded or dim, even where the forge has it resolved
+  (`isSettledThread()`); it stays `open` where it is, on a ground of its own (`.toAccept`), and its row in the drawer says **reply to
+  accept**. Its draft's foot has **Accept & resolve**, or **Accept**, and **Leave open** (`set_resolves()`,
+  which accepts nothing when it unticks, and accepts when it ticks: **Resolve**).
 - A draft of a reply resolves its thread or not (`resolves` in `drafted_threads()`: its `settles`, else the
-  thread's state now); one that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
+  thread's state now); one of the user's that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
   which folds as a resolved one, and its card (`draftCard()`) reads **Resolved**, **Not posted yet**, with **Reopen** alone,
   an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
 - A thread on its forge still to resolve there (`isOpenThread()` in `editor.js`: it can be resolved, is not,
-  and no draft of a reply resolves it) is `open`: on Gerrit's warm ground (`--open-wash`, `--open` in
+  and no draft of the user's resolves it) is `open`: on Gerrit's warm ground (`--open-wash`, `--open` in
   `base/tokens.css`), in its box and its row in the Comments drawer, and counted in the header's tally
   (`#threadTally`), **N unresolved**.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
@@ -925,7 +932,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
   (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft still one here
-  (`Source.waiting_drafts()`: not posted nor overtaken on the forge, a PR's as a CL's) goes as a draft of yours
+  (`Source.waiting_drafts()`: not posted nor overtaken on the forge, a PR's as a CL's) that is the user's (`accepted_drafts()`) goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
   `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and
   POST `/github-submit` is refused. A reply is put under its thread's last comment, on the thread's
@@ -952,9 +959,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   a `posted` a draft was marked with by hand, as the page once did, still counts), and a reply its thread
   was answered in and resolved since (`is_overtaken()`): it is off the page,
   `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state
-  (`draftCard()`, `isReadyDraft()`): **Draft**, the agent's, with **Accept**; **Not posted yet** (a PR's
-  **Not pushed yet**; `forges.js`'s `ready`), once it is the user's, accepted, reworded or their own, or
-  resolves its thread, which needs no Accept; **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
+  (`draftCard()`, `isReadyDraft()`): **To accept**, the agent's, with **Accept**; **Not posted yet** (a PR's
+  **Not pushed yet**; `forges.js`'s `ready`), once it is the user's, accepted, reworded or their own; **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
   GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
   says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and

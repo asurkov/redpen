@@ -1752,6 +1752,21 @@ class Revisions(unittest.TestCase):
         cache({**data, 'review': data['review'] + [later]}, False)
         self.assertEqual(drafted(), [draft['id']])
 
+    def test_a_thread_on_github_the_agent_answered_waits_for_the_user_and_only_an_accepted_reply_is_pushed(self):
+        write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
+                                                          'threads': [{'id': 'T11', 'root': 11, 'resolved': False}]})})
+        [(reply, _), (note, _)] = self.rv.source.add_drafts({'comments': [{'thread': 'gh-11', 'text': 'Lowered.'}, {'path': 'a.md', 'start': 1, 'text': 'A note.'}]})
+        thread = lambda: next(each for each in self.rv.listing()['threads'] if each['id'] == 'gh-11')
+        self.assertEqual((thread()['hasUnacceptedReply'], 'isResolvedHere' in thread()), (True, False))
+        github, sent = review.shared('github'), []
+        pushed = lambda *args, **more: sent.append([c['id'] for c in args[3]]) or {'plan': [], 'pushed': {}, 'review': None, 'url': '', 'error': None}
+        with mock.patch.object(github, 'push', pushed):
+            self.rv.source.push(threading.Lock())
+            self.rv.accept_draft(reply['id'])
+            self.rv.source.push(threading.Lock())
+        self.assertEqual(sent, [[], [reply['id']]])
+        self.assertEqual('hasUnacceptedReply' in thread(), False)
+
     def test_the_prs_comments_on_github_are_threads_of_their_own_each_answered_by_a_draft(self):
         write(self.rv.folder, {'github.json': json.dumps({'data': self.github_data(), 'checked': time.time(),
                                                           'threads': [{'id': 'T15', 'root': 15, 'resolved': True, 'by': 'ana'}]})})
@@ -2163,7 +2178,11 @@ class Revisions(unittest.TestCase):
         # Whether GitHub takes each on its lines: in a hunk of the diff, and not a whole file.
         self.assertEqual([is_placed for _, is_placed in kept], [True, True, False, True, False])
         threads = {thread['entries'][0]['text']: thread for thread in rv.listing()['threads']}
-        self.assertEqual(rv.listing()['toPush'], 5)
+        # None leaves for GitHub, pushed nor copied, before the user accepted it.
+        self.assertEqual((rv.listing()['toPush'], rv.source.drafts_text()['count'], rv.source.drafts_text()['unaccepted']), (0, 0, 5))
+        rv.accept_draft(kept[1][0]['id'])
+        self.assertEqual((rv.listing()['toPush'], rv.source.drafts_text()['count'], rv.source.drafts_text()['unaccepted']), (1, 1, 4))
+        self.assertIn('Which shared?', rv.source.drafts_text()['text'])
         case = threads['Lower case, please.']
         self.assertEqual((case['goesTo'], case['side'], case['start'], case['quote'], case['nth'], case['before'], case['after']),
                          ('GitHub', 'disk', 1, 'A1', 0, '', 'shared'))
@@ -2254,7 +2273,7 @@ class Revisions(unittest.TestCase):
         listing = rv.listing()
         threads = {thread['id']: thread for thread in listing['threads']}
         self.assertEqual((listing['delivery'], listing['askDelivery'], listing['toPush'], [c['id'] for c in listing['comments']], set(threads)),
-                         ('github', 'message', 2, [ask['id']], {mine['id'], draft['id']}))
+                         ('github', 'message', 1, [ask['id']], {mine['id'], draft['id']}))
         said = lambda: [(entry['by'], entry.get('state'), entry['text']) for entry in {t['id']: t for t in rv.listing()['threads']}[draft['id']].get('asked', [])]
         self.assertEqual(([entry['text'] for entry in threads[draft['id']]['entries']], threads[draft['id']]['canAsk'], said()),
                          (['Lower case, please.'], True, [('user', 'draft', 'Say why.')]))
@@ -2276,7 +2295,8 @@ class Revisions(unittest.TestCase):
                                                   {'id': mine['id'], 'text': 'Shared with which file?'}]})
         self.assertEqual([(c['id'], c['text'], c['draftedBy'], c['start']) for c, _ in kept],
                          [(draft['id'], 'Lower case, as the other headings are.', 'Claude', 1), (mine['id'], 'Shared with which file?', 'Claude', 2)])
-        self.assertEqual((rv.listing()['toPush'], said()[-1][2]), (2, 'The others are lower case.'))
+        # Both the agent's now, the user's own reworded too: none to push till accepted.
+        self.assertEqual((rv.listing()['toPush'], said()[-1][2]), (0, 'The others are lower case.'))
         with self.assertRaises(review.Refusal) as refused:
             rv.source.add_drafts({'comments': [{'id': 'gone', 'text': 'Nothing.'}]})
         self.assertIn('the page has no draft gone', str(refused.exception))
@@ -2336,7 +2356,9 @@ class Revisions(unittest.TestCase):
         listing = rv.listing()
         [thread] = listing['threads']
         self.assertEqual((thread['goesTo'], listing['toPush'], [e['text'] for e in thread['entries']], len(thread['asked'])),
-                         ('GitHub', 1, ['Headings are lower case in the spec: "a1".'], 4))
+                         ('GitHub', 0, ['Headings are lower case in the spec: "a1".'], 4))
+        rv.accept_draft(ask['id'])
+        self.assertEqual(rv.listing()['toPush'], 1)
         self.assertIn('Headings are lower case in the spec', rv.source.drafts_text()['text'])
         with self.assertRaises(review.Refusal) as refused:
             rv.draft_thread(ask['id'])
@@ -2577,6 +2599,8 @@ class GerritChange(unittest.TestCase):
         kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done.'}, {'thread': 'gr-c1', 'text': 'Done.'},
                                                {'path': 'b.cc', 'start': 1, 'text': 'Why  upper\ncase?'}]})
         ids = [comment['id'] for comment, _ in kept]
+        for each in ids:
+            source.accept_draft(each)
         drafted = lambda: [comment['id'] for comment, _ in source.drafted()]
         self.assertEqual((self.rv.listing()['toPush'], source.drafts_text()['count']), (3, 3))
         self.assertFalse(hasattr(source, 'mark_posted'))
@@ -2604,6 +2628,8 @@ class GerritChange(unittest.TestCase):
         kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done, three kept.', 'resolved': True},
                                                {'thread': 'gr-c1', 'text': 'Done.'}, {'thread': 'gr-c3', 'text': 'Dropped now.'}]})
         ids = [comment['id'] for comment, _ in kept]
+        for each in ids:
+            source.accept_draft(each)
         thread = next(each for each in rv.listing()['threads'] if each['id'] == 'gr-c4')
         ask = rv.comment({'key': thread['key'], 'side': 'disk', 'start': 4, 'end': 4, 'quote': 'three', 'text': 'Why kept?', 'thread': ids[0]})
         self.assertEqual(rv.listing()['toPush'], 3)
@@ -2759,6 +2785,9 @@ class GerritChange(unittest.TestCase):
         tree.comment({'key': thread['key'], 'side': 'disk', 'start': 3, 'end': 3, 'text': 'Louder.', 'thread': 'gr-c1'})
         at = lambda rv: [(each['start'], each['entries'][0]['text']) for each in rv.listing()['threads'] if each.get('replyTo') == 'gr-c1']
         self.assertEqual((at(self.rv), at(tree)), ([(2, 'Louder.')], [(3, 'Louder.')]))
+        # The agent's reply is not to push till accepted, on either page for both.
+        self.assertEqual((self.rv.listing()['toPush'], tree.listing()['toPush']), (1, 1))
+        tree.accept_draft(next(each['id'] for each in tree.listing()['threads'] if each.get('replyTo') == 'gr-c4'))
         self.assertEqual((self.rv.listing()['toPush'], tree.listing()['toPush']), (2, 2))
         self.assertFalse((tree.folder / 'gerrit-drafts.json').exists())
         # Those a work tree's review kept in its own record before are taken over.
@@ -3131,7 +3160,10 @@ class GerritChange(unittest.TestCase):
     def test_a_draft_posted_or_overtaken_on_gerrit_is_not_pushed_there_again(self):
         source = self.rv.source
         kept = source.add_drafts({'comments': [{'thread': 'gr-c4', 'text': 'Done, three kept.'}, {'thread': 'gr-c1', 'text': 'Lowered.'},
-                                               {'thread': 'gr-c6', 'text': 'Said why.'}]})
+                                               {'thread': 'gr-c6', 'text': 'Said why.'}, {'path': 'a.cc', 'start': 3, 'text': 'Not read yet.'}]})
+        # The last stays the agent's: a push leaves it here, and says nothing of it.
+        for comment, _ in kept[:3]:
+            source.accept_draft(comment['id'])
         cache = source.forge_cache()
         comments = cache['data']['comments']
         # gr-c4 answered in other words and resolved after its draft; gr-c1's draft posted as written.
@@ -3146,7 +3178,7 @@ class GerritChange(unittest.TestCase):
         with mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'}), mock.patch.object(self.gerrit, 'asked', asked):
             got = source.push(threading.Lock())
         self.assertEqual(([data['message'] for method, _, data in calls if method == 'PUT'], got['pushed'], got['left']), (['Said why.'], 1, []))
-        self.assertEqual([c['id'] for c, _ in source.drafted()], [kept[2][0]['id']])
+        self.assertEqual([c['id'] for c, _ in source.drafted()], [kept[2][0]['id'], kept[3][0]['id']])
 
     def test_a_draft_made_on_the_work_trees_lines_is_not_pushed_a_reply_made_there_is(self):
         git(self.top, 'checkout', '-q', 'cl')
@@ -3211,6 +3243,39 @@ class GerritChange(unittest.TestCase):
         asked = source.draft_asked({'id': 'q1', 'thread': 'gr-c1', 'text': 'Say why.'})
         self.assertIn(f'reword its draft {source.drafts()["comments"][1]["id"]}', asked)
         self.assertIn('"resolved": true|false', asked)
+
+    def test_a_thread_the_agent_answered_is_resolved_here_only_once_the_user_accepted_the_reply(self):
+        source = self.rv.source
+        shown = lambda id: next(t for t in self.rv.listing()['threads'] if t['id'] == id)
+        state = lambda id: (shown(id).get('isResolvedHere', False), shown(id).get('hasUnacceptedReply', False))
+        (kept, _), (open_, _), (settled, _) = source.add_drafts({'comments': [
+            {'thread': 'gr-c4', 'text': 'Done, three kept.', 'resolved': True}, {'thread': 'gr-c1', 'text': 'Why?', 'resolved': False},
+            {'thread': 'gr-c3', 'text': 'Thanks.'}]})
+        # What the draft says of the thread is kept, and settles nothing yet; one resolved on Gerrit waits too.
+        self.assertEqual((shown(kept['id'])['resolves'], shown(kept['id'])['settles']), (True, True))
+        self.assertEqual([state(id) for id in ('gr-c4', 'gr-c1', 'gr-c3')], [(False, True)] * 3)
+        self.assertEqual(self.rv.listing()['toPush'], 0)
+        self.rv.accept_draft(kept['id'])
+        self.assertEqual((state('gr-c4'), self.rv.listing()['toPush']), ((True, False), 1))
+        # Reworded by the agent since, though it says nothing of the thread: to accept anew.
+        source.add_drafts({'comments': [{'id': kept['id'], 'text': 'Done.'}]})
+        self.assertEqual((state('gr-c4'), self.rv.listing()['toPush']), ((False, True), 0))
+        # Reworded by the user, it is theirs.
+        self.rv.edit_comment(kept['id'], 'Done, as you say.')
+        self.assertEqual(state('gr-c4'), (True, False))
+        # Resolve on the agent's draft is the user's word too; leaving the thread open accepts nothing.
+        source.set_resolves(open_['id'], True)
+        self.assertEqual((state('gr-c1'), bool(shown(open_['id'])['entries'][0].get('accepted'))), ((True, False), True))
+        source.add_drafts({'comments': [{'id': open_['id'], 'text': 'Done.', 'resolved': True}]})
+        source.set_resolves(open_['id'], False)
+        self.assertEqual((state('gr-c1'), shown(open_['id'])['resolves']), ((False, True), False))
+        # The user's own quick reply needs no accepting; one of the agent's from before, as recorded then, does.
+        source.settle('gr-c6', True, threading.Lock(), 'Ack')
+        self.assertEqual(state('gr-c6'), (True, False))
+        drafts = source.drafts()
+        next(c for c in drafts['comments'] if c.get('replyTo') == 'gr-c6').update(draftedBy='Claude')
+        source.keep_drafts(drafts)
+        self.assertEqual(state('gr-c6'), (False, True))
 
     def test_the_page_loading_asks_gerrit_again_once_what_it_has_is_old(self):
         told = self.told()

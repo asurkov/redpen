@@ -1354,11 +1354,13 @@ export function threadBox(thread, writing, on) {
   // resolved there, that it is (a CL's on Gerrit, which shows those too).
   const forge = forgeOf(on.delivery);
   // One resolved here by a draft of a reply not posted yet (isResolvedHere) shows as resolved too; one still to
-  // resolve there, open, says so by its ground, as Gerrit's do.
+  // resolve there, open, says so by its ground, as Gerrit's do; and one whose reply the agent drafted and the
+  // user has not accepted (hasUnacceptedReply) waits on them, on a ground of its own, and never as resolved.
   if (thread && forge) {
     box.dataset.kind = threadKind(thread);
-    box.classList.toggle('settled', Boolean(thread.isResolved || thread.isResolvedHere));
+    box.classList.toggle('settled', isSettledThread(thread));
     box.classList.toggle('open', isOpenThread(thread));
+    box.classList.toggle('toAccept', Boolean(thread.hasUnacceptedReply));
   }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
@@ -1371,7 +1373,7 @@ export function threadBox(thread, writing, on) {
   // it, and its draft of a reply (on.replyBox()). A reply written in it opens it, and it stays open once the
   // reply is sent, for the answer to come.
   let body = box;
-  const isSettled = Boolean(thread?.isResolved || thread?.isResolvedHere);
+  const isSettled = Boolean(thread && isSettledThread(thread));
   if (isSettled && writing) {
     shownSettled.add(thread.id);
   }
@@ -1724,6 +1726,10 @@ export const threadKind = thread => (thread.origin ? 'theirs' : !thread.goesTo ?
 // (isResolvedHere). Its box, its row in the Comments drawer and the header's tally say it (thread.css, page.css).
 export const isOpenThread = thread => Boolean(thread.origin && thread.canSettle && !thread.isResolved && !thread.isResolvedHere);
 
+// Whether a thread is done with, there or here by a draft of the user's, and so quiet and folded: not one with
+// a reply of the agent's to accept, which the user has yet to read, even where the forge has it resolved.
+export const isSettledThread = thread => Boolean((thread.isResolved || thread.isResolvedHere) && !thread.hasUnacceptedReply);
+
 // A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
 // it; tag, div or a fold's summary.
 function discussionCaption(tag, agent, rest) {
@@ -1757,13 +1763,13 @@ export function openSettled(id) {
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
-// foot, its one state and what is done to it. The state: Draft, while it is the agent's, to accept or reword;
-// the forge's ready (Not posted yet), once it is the user's, accepted or their own, or resolves its thread;
+// foot, its one state and what is done to it. The state: To accept, while it is the agent's, to accept or reword;
+// the forge's ready (Not posted yet), once it is the user's, accepted or their own;
 // Pending, pushed to the forge and waiting there. Posted, which the forge's own comments tell, it is no draft:
-// the thread has it as its own. What is done: Accept, on a Draft, which makes it the user's as it reads
-// (on.acceptDraft(id)); Edit, which rewords it; Ask, which opens a reply under it that asks the
+// the thread has it as its own. What is done: Accept, on the agent's, which makes it the user's as it reads
+// (on.acceptDraft(id)), and only then resolves its thread here, where it says it does; Edit, which rewords it; Ask, which opens a reply under it that asks the
 // agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
-// paste there (on.copy(thread)), while it is not there; and the way to it there, or to its lines there. on:
+// paste there (on.copy(thread)), while it is the user's and not there; and the way to it there, or to its lines there. on:
 // threadBox()'s.
 function draftCard(thread, draft, on) {
   const card = document.createElement('div');
@@ -1777,10 +1783,12 @@ function draftCard(thread, draft, on) {
   // Gerrit) says that first: the thread's state is the news, the reply the comment that goes with it.
   const time = new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const to = thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : '';
-  const isResolving = thread.resolves === true;
+  // One of the agent's not accepted yet resolves nothing: it is a draft that would.
+  const isUnaccepted = Boolean(draft.draftedBy);
+  const isResolving = thread.resolves === true && !isUnaccepted;
   if (isResolving) {
     said.appendChild(document.createElement('b')).textContent = 'Resolved';
-    said.append(` with ${draft.draftedBy ? `${draft.draftedBy}'s` : 'your'} reply${to}, for ${thread.goesTo} · ${time}`);
+    said.append(` with your reply${to}, for ${thread.goesTo} · ${time}`);
   } else {
     said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
     said.append(`${thread.replyTo ? ` of a reply${to}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${time}`);
@@ -1795,29 +1803,35 @@ function draftCard(thread, draft, on) {
   const foot = card.appendChild(document.createElement('div'));
   foot.className = 'foot';
   // Its one state in a word or two, a hint: what becomes of it, the longer words, shows on hover. The
-  // agent's is a Draft until the user makes it theirs: accepted as it reads, reworded, or the thread
+  // agent's is To accept until the user makes it theirs: accepted as it reads, reworded, or the thread
   // resolved with it, which takes it as it reads too; then it waits to be sent (the forge's ready).
   const forge = forgeOf(on.delivery);
   const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
   const isReady = isReadyDraft(thread, forge);
   foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: isReady ? forge.ready : { draft: 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words,
-    title: isReady ? forge.readyTitle : words,
+    className: 'status', textContent: isReady ? forge.ready : { draft: isUnaccepted ? 'To accept' : 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words,
+    title: isReady ? forge.readyTitle : isUnaccepted && draft.state === 'draft'
+      ? `${draft.draftedBy}'s until you accept it: ${thread.replyTo ? 'it settles no thread here, and ' : ''}it is neither copied nor sent to ${thread.goesTo}` : words,
   }));
-  if (draft.draftedBy && !isResolving && on.acceptDraft) {
-    button(foot, 'Accept', () => on.acceptDraft(draft.id), 'main').title = `Make it yours, as it reads: ${forge?.ready?.toLowerCase() || 'your draft'}`;
+  if (isUnaccepted && on.acceptDraft) {
+    button(foot, thread.settles === true ? 'Accept & resolve' : 'Accept', () => on.acceptDraft(draft.id), 'main').title
+      = `Make it yours, as it reads${thread.settles === true ? ', and the thread resolved here with it' : ''}: ${forge?.ready?.toLowerCase() || 'your draft'}`;
   }
   // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
   // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,
   // which takes a quick reply (Ack, Done) away and leaves a written one open (on.setResolves(id, resolved)).
+  // The agent's to accept that would resolve it can be left to answer alone, still to accept.
   if (isResolving) {
     const isQuick = placeOf(thread)?.quickReplies?.includes(draft.text?.trim());
     button(foot, 'Reopen', () => (isQuick ? on.uncomment(draft.id) : on.setResolves?.(draft.id, false)), 'quiet').title = isQuick
       ? `Take "${draft.text.trim()}" away: the thread is open again` : 'Leave the thread open: the reply stays, a draft to edit';
   } else {
-    if (typeof thread.resolves === 'boolean') {
+    if (thread.resolves === true) {
+      button(foot, thread.settles === true ? 'Leave open' : 'Reopen', () => on.setResolves?.(draft.id, false), 'quiet')
+        .title = 'Have the reply leave the thread open: it stays a draft to accept';
+    } else if (thread.resolves === false) {
       button(foot, 'Resolve', () => on.setResolves?.(draft.id, true), 'quiet')
-        .title = `Resolve the thread with this reply: post it on ${thread.goesTo} with Resolved ticked`;
+        .title = `${isUnaccepted ? 'Accept the reply as it reads, and resolve' : 'Resolve'} the thread with it: post it on ${thread.goesTo} with Resolved ticked`;
     }
     button(foot, 'Edit', () => startEdit(draft, on.redraw), 'quiet').title = 'Reword the comment';
   }
@@ -1825,13 +1839,15 @@ function draftCard(thread, draft, on) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
   // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge. redpen
-  // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again.
-  if (on.copy && draft.state === 'draft') {
+  // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again. The
+  // agent's has it once accepted.
+  const canCopy = Boolean(on.copy && draft.state === 'draft' && !isUnaccepted);
+  if (canCopy) {
     const copying = button(foot, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', () => on.copy(thread), 'quiet');
     copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
   }
   // The way there, but where Copy & open goes there already.
-  if (thread.url || (thread.lineUrl && !(on.copy && draft.state === 'draft'))) {
+  if (thread.url || (thread.lineUrl && !canCopy)) {
     const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
     if (!thread.url) {
       way.querySelector('a').title = thread.replyTo ? `The thread it answers on ${thread.goesTo}`
@@ -1923,10 +1939,10 @@ export function remoteWay(thread) {
 }
 
 // Whether a draft for a forge (its thread) is the user's to send there, the forge's ready, and no longer the
-// agent's Draft: accepted or their own, or one that resolves its thread.
+// agent's to accept: accepted or their own.
 export const isReadyDraft = (thread, forge) => {
   const draft = thread.entries[0];
-  return draft.state === 'draft' && Boolean(forge?.ready) && (!draft.draftedBy || thread.resolves === true);
+  return draft.state === 'draft' && Boolean(forge?.ready) && !draft.draftedBy;
 };
 
 // A long word (said, its drawing in row) shows its first eight lines or so, a fade over where it is cut,

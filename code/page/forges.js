@@ -15,7 +15,7 @@
 // in its body, while a CL's replies are posted each in its own thread, which a draft's own Copy serves,
 // and one text of them all pasted in the CL's Reply would answer no thread; send, sent and
 // submitted, the words for that; ready, the state of a draft that is the user's to send, accepted or
-// written by them, or one that resolves its thread, and readyTitle, what becomes of it; goes(inText),
+// written by them, and readyTitle, what becomes of it; goes(inText),
 // what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines are picked there
 // for a suggestion on several; settleTitle(isResolved), what Resolve or Reopen on a thread does, and
 // settled(resolved, word), what it did: {said, undo: the word of the way back, where there is one};

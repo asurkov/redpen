@@ -537,6 +537,15 @@ def gathered(record, info, names=None, newer=None, older=None):
     return known
 
 
+def take_draft(draft):
+    """Makes a draft the agent's no longer but the user's, who accepted it, as it reads or reworded, and says
+    when (accepted); whether it was the agent's."""
+    if not draft.pop('draftedBy', None):
+        return False
+    draft['accepted'] = redpen.now()
+    return True
+
+
 class Source:
     """What a review of two revisions is, for the review page: the head's text is its newer one, kept in
     the record; Accept marks a change reviewed; there is nothing to reject into nor to commit."""
@@ -604,7 +613,7 @@ class Source:
     def listing_extra(self):
         """A git review's, with nothing to reject into nor to commit, and no work tree to list; a PR's or a
         CL's, which forge it is on (forge, 'github' or 'gerrit'), how it is named (pr), how many of its
-        drafts for the forge a push would send, or a copy takes (toPush), where it is there (prUrl) and its
+        drafts for the forge a push would send, or a copy takes (toPush: the user's, none of the agent's they have not accepted), where it is there (prUrl) and its
         files as the head has them (prFilesUrl, which a file's prAnchor and a line follow, as the forge's
         line_url() makes them), and what the forge last said of it, once asked: its title, its state (open,
         draft, merged or closed; a CL's, open, wip, merged or abandoned) and who opened it (prTitle,
@@ -620,7 +629,7 @@ class Source:
             return extra
         told = forge.facts()
         return {**extra, 'forge': forge.key,
-                'toPush': sum(1 for _, is_pushed in self.drafted() if not is_pushed),
+                'toPush': sum(1 for c, is_pushed in self.drafted() if not is_pushed and not c.get('draftedBy')),
                 # Whether a push can reach the forge: where it cannot, the page offers the drafts to copy instead.
                 'canPush': forge.can_push(),
                 # The review's text by its hash, '' with none: Copy drafts copies it at their head.
@@ -814,23 +823,21 @@ class Source:
         if not found:
             return False
         found['text'] = text
-        if found.pop('draftedBy', None):
-            found['accepted'] = redpen.now()
+        take_draft(found)
         self.keep_drafts(drafts)
         return True
 
     def accept_draft(self, comment_id):
         """Makes a draft the agent made for the user (add_drafts()) the user's own as it reads, no longer
         said to be the agent's, and says when (accepted): what was said of it with the agent till then is
-        folded on the page."""
+        folded on the page. Only from then on does it settle its thread here (threads()) and leave with the
+        others (accepted_drafts())."""
         drafts = self.drafts()
         found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
         if not found:
             raise redpen.Refusal(404, 'The page has no such draft.')
-        if not found.get('draftedBy'):
+        if not take_draft(found):
             raise redpen.Refusal(409, 'The draft is yours already.')
-        del found['draftedBy']
-        found['accepted'] = redpen.now()
         self.keep_drafts(drafts)
 
     def draft_thread(self, thread_id, answer=None):
@@ -887,6 +894,11 @@ class Source:
         said, settled = self.forge.said(), self.forge.settled()
         return [c for c in drafts['comments'] if states.get((c.get('pushed') or {}).get('review')) in (None, 'PENDING')
                 and not self.is_posted(c, said) and not self.is_overtaken(c, settled)]
+
+    def accepted_drafts(self, drafts):
+        """The waiting drafts that are the user's, written by them or accepted: what a push sends and a copy
+        takes. One of the agent's stays here until they accept it, as nobody has read it for them."""
+        return [c for c in self.waiting_drafts(drafts) if not c.get('draftedBy')]
 
     def seen_drafts(self, drafts):
         return {c['id']: redpen.sha((c.get('text') or '').encode())[:16] for c in self.waiting_drafts(drafts)}
@@ -956,7 +968,7 @@ class Source:
     def add_drafts(self, data):
         """Keeps comments the agent drafted for the user (review.py --draft) as drafts for the forge, as those
         the user makes on the page are, each said there to be the agent's draft: {comments: [{path, start,
-        end, side, text}]}, path absolute or from the repository's top, lines counted from 1 in the file as
+        end, side, text}]}, theirs to accept before it settles a thread or goes to the forge; path absolute or from the repository's top, lines counted from 1 in the file as
         the head has it, or with side "orig" as it was at the base commit; one with no lines is on the
         whole file. One with a thread, {thread, text}, answers that thread of the forge's (its id, as
         review.py --threads prints it), at the thread's lines. One
@@ -1101,9 +1113,13 @@ class Source:
             replies = [draft for draft in drafted if draft.get('replyTo') == thread['id']]
             # A thread with a draft of a reply says so (replied, its id): its draft is answered there, not again.
             # One whose draft resolves it, still open on the forge, is resolved here (isResolvedHere): the page
-            # shows it as resolved, its draft the comment that goes with it, to post by hand.
-            resolved_here = bool(replies and replies[-1].get('resolves') and not thread.get('isResolved'))
-            out += [{**thread, 'replied': replies[-1]['id'], **({'isResolvedHere': True} if resolved_here else {})}
+            # shows it as resolved, its draft the comment that goes with it, to post by hand. Not by a draft that
+            # is still the agent's: that thread waits for the user to accept the reply (hasUnacceptedReply), and
+            # reads as open till then, whatever the draft says of it.
+            is_unaccepted = bool(replies and replies[-1]['entries'][0].get('draftedBy'))
+            resolved_here = bool(replies and replies[-1].get('resolves') and not thread.get('isResolved') and not is_unaccepted)
+            out += [{**thread, 'replied': replies[-1]['id'], **({'isResolvedHere': True} if resolved_here else {}),
+                     **({'hasUnacceptedReply': True} if is_unaccepted else {})}
                     if replies else thread] + replies
         return out + [draft for draft in drafted if all(draft is not listed for listed in out)]
 
@@ -1198,8 +1214,9 @@ class Source:
         with lock:
             drafts = self.drafts()
         # Only those still drafts here: not one posted or overtaken on the forge, which a push would put
-        # there again. With them the review's text, which heads the pending review's.
-        got = self.forge.push(self.waiting_drafts(drafts), drafts.get('last'), (self.review_text() or {}).get('body') or '')
+        # there again, nor one of the agent's the user has not accepted. With them the review's text, which
+        # heads the pending review's.
+        got = self.forge.push(self.accepted_drafts(drafts), drafts.get('last'), (self.review_text() or {}).get('body') or '')
         acts = {step['id']: step for step in got['plan']}
         with lock:
             drafts = self.drafts()
@@ -1215,7 +1232,7 @@ class Source:
                 drafts['last'] = got['review']
             self.keep_drafts(drafts)
         is_in = lambda c: (c.get('pushed') or {}).get('body') == c.get('text')
-        waiting = self.waiting_drafts(drafts)
+        waiting = self.accepted_drafts(drafts)
         text = got.get('text') or {}
         # review: your pending review there now, if any; textLeft: why its text is not the one here.
         return {'pushed': sum(map(is_in, waiting)), 'left': [c['left'] for c in waiting if c.get('left')],
@@ -1316,21 +1333,23 @@ class Source:
         readingOrder, then their lines; those on no file last), each its place, linked to its lines on
         GitHub (line_url()), the text it quotes, cut short as a push's review text cuts it, and the
         comment as written; left, how many the pending review has already, which are left out: pasted
-        again, they would be posted twice."""
+        again, they would be posted twice; unaccepted, how many of the agent's the user has not accepted,
+        left out too."""
         if not self.forge:
             raise redpen.Refusal(400, 'Not a review of a PR or a CL: it has no drafts to copy.')
         github = redpen.shared('github')
         order = {listed['key']: listed['readingOrder'] for listed in self.review.listing()['files']}
         drafted = self.drafted()
-        ours = sorted((c for c, is_pushed in drafted if not is_pushed),
+        unaccepted = sum(1 for c, is_pushed in drafted if not is_pushed and c.get('draftedBy'))
+        ours = sorted((c for c, is_pushed in drafted if not is_pushed and not c.get('draftedBy')),
                       key=lambda c: (order.get(c.get('key'), len(order)), c.get('start') if isinstance(c.get('start'), int) else 0))
         said = []
         for c in ours:
             where, url, quote = self.pushed_form(c)['where'], self.line_url(c), github.short(c.get('quote'))
             said.append(f"**{f'[{where}]({url})' if url else where}**\n\n" + (f'> {quote}\n\n' if quote else '') + (c.get('text') or ''))
         body = (self.review_text() or {}).get('body') or ''
-        return {'text': '\n\n---\n\n'.join(([body] if body else []) + said), 'count': len(ours), 'left': len(drafted) - len(ours),
-                'hasText': bool(body)}
+        return {'text': '\n\n---\n\n'.join(([body] if body else []) + said), 'count': len(ours),
+                'left': len(drafted) - len(ours) - unaccepted, 'unaccepted': unaccepted, 'hasText': bool(body)}
 
     def shown_hunks(self, relative):
         """The hunks of a file's diff from the base to the head as GitHub shows them, with git's three
@@ -1395,8 +1414,9 @@ class Source:
     def set_resolves(self, comment_id, resolved):
         """Ticks a draft of a reply's Resolved, or unticks it, as Gerrit's reply box has it: whether the thread
         it answers is resolved once it is posted. Kept (settles) only where that is not how the thread is now,
-        so a reply that leaves the thread as it is says nothing of it. A forge that resolves no thread by a
-        reply (GitHub) has none."""
+        so a reply that leaves the thread as it is says nothing of it. Resolving with the agent's draft takes
+        the draft as it reads, as Accept does; leaving the thread open does not. A forge that resolves no
+        thread by a reply (GitHub) has none."""
         if not self.forge or not self.forge.settles_by_reply:
             raise redpen.Refusal(400, f'A reply on {self.forge.name if self.forge else "no forge"} resolves no thread.')
         drafts = self.drafts()
@@ -1408,6 +1428,8 @@ class Source:
             found.pop('settles', None)
         else:
             found['settles'] = resolved
+        if resolved:
+            take_draft(found)
         self.keep_drafts(drafts)
 
     def on_page_load(self, lock):

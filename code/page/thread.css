@@ -60,6 +60,11 @@
   cursor: auto;
 }
 
+/* The draft of a reply in its thread's box (threadBox()'s on.replyBox): as wide as that has room for. */
+.thread .thread {
+  width: auto;
+}
+
 .thread.answered {
   border-left-color: var(--dim);
 }
@@ -110,6 +115,13 @@
 .thread.open .remote .state {
   color: var(--open);
   font-weight: 600;
+}
+
+/* One whose reply the agent drafted, for the user to accept (hasUnacceptedReply): on a ground of the drafts'
+   colour, its edge too, over an open one's, as it is the user's turn and not the forge's. */
+.thread.toAccept {
+  --hue: var(--drafted);
+  background: color-mix(in srgb, var(--drafted) 10%, var(--panel));
 }
 
 .thread :is(.settledFold, .readyFold) summary {

@@ -171,8 +171,10 @@ process.exit(0);
 
 
 class Gerrit(http.server.BaseHTTPRequestHandler):
-    """A Gerrit of the test's own, of change 77: its latest patch set, the CL's commit; no comments."""
+    """A Gerrit of the test's own, of change 77: its latest patch set, the CL's commit; no comments,
+    but where a test says some (comments, as Gerrit tells them)."""
     head = message = None
+    comments = {}
 
     def log_message(self, *args):
         pass
@@ -182,7 +184,7 @@ class Gerrit(http.server.BaseHTTPRequestHandler):
             said = {'project': 'proj/src', '_number': 77, 'subject': 'Add things', 'status': 'NEW', 'owner': {'name': 'me'},
                     'current_revision': self.head, 'revisions': {self.head: {'_number': 1}}, 'unresolved_comment_count': 0}
         elif self.path == '/changes/77/comments':
-            said = {}
+            said = self.comments
         elif self.path.endswith('/diff'):
             said = {'content': [{'ab': self.message.split('\n')}]}
         else:

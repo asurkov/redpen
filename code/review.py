@@ -2402,7 +2402,7 @@ def described(comments, review):
                 f"`python3 {here / 'review.py'} --answer <comment id>`, the answer on stdin. Where they ask for the draft "
                 f"itself to read otherwise, reword it: `python3 {here / 'review.py'} --draft {review.session}` with "
                 '`{"comments": [{"id": "<draft id>", "text": "<the draft as it should read>"}]}` on stdin; it stays a '
-                'draft, yours, for them to read and to post.'
+                'draft, yours, for them to accept, anew where they had, and then to post.'
                 ' Where they ask for a reply in a thread, draft it the same way, with `{"comments": [{"thread": "<thread id>", '
                 '"text": "<the reply>"}]}`: it shows under the thread, for them to read and to post there; an edit you propose in '
                 'it is a ```suggestion block, the lines the thread is on as they should read. '
@@ -2830,7 +2830,8 @@ def draft(name):
         kept = add(data)
     except Refusal as e:
         sys.exit(str(e))
-    print(f"{len(kept)} draft{'s are' if len(kept) != 1 else ' is'} on the page of {name}, for the user to read and to post:")
+    print(f"{len(kept)} draft{'s are' if len(kept) != 1 else ' is'} on the page of {name}, for the user to accept, and then to post:"
+          ' until they accept one, its thread reads as open, whatever it says of it, and it is not posted.')
     for comment, is_placed in kept:
         where = review.source.pushed_form(comment)['where']
         print(f"  {where}" + ('' if is_placed else f" (in no hunk of the {review.source.forge.change}'s diff, or on a whole file: it goes in the review's text, by its place)"))

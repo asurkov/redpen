@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -2004,15 +2004,25 @@ function drawProgress() {
   counting.title = `${place ? `The ${threadWord(1)} in sight, ${place}. ` : ''}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
   // After the control, apart from it, as it stays whatever is stepped to: how many are answered, the first
   // the doc page's bar sheds, short of room (fitFileBar()), how many wait, and in a forge's review how many
-  // threads there are still to resolve there (isOpenThread()), in the colour their boxes have.
+  // threads there are still to resolve there (isOpenThread()), in the colour their boxes have; before that, how
+  // many drafts of the agent's wait for the user to accept them, a thread it answered open till then.
   const unresolved = state.allThreads.filter(isOpenThread).length;
+  const unaccepted = unacceptedDrafts(false);
   byId('threadTally').replaceChildren(...(answered ? [span('answered', `${answered} answered`)] : []),
     answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '',
     unsent ? `${answered || awaited ? ', ' : ''}${unsent} not sent` : '',
     // Its comma shed with the answered count where that is all before it.
-    ...(unresolved ? [awaited || unsent ? ', ' : answered ? span('answered', ', ') : '', span('unresolved', `${unresolved} unresolved`)] : []));
+    ...(unaccepted ? [awaited || unsent ? ', ' : answered ? span('answered', ', ') : '', toAcceptTally(unaccepted)] : []),
+    ...(unresolved ? [awaited || unsent || unaccepted ? ', ' : answered ? span('answered', ', ') : '', span('unresolved', `${unresolved} unresolved`)] : []));
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
+}
+
+// The tally's count of the agent's drafts to accept, in their colour.
+function toAcceptTally(count) {
+  const tally = span('toAccept', `${count} to accept`);
+  tally.title = `${state.agent}'s draft${count === 1 ? '' : 's'} for you to accept: until then ${count === 1 ? 'it settles' : 'they settle'} no thread, and ${count === 1 ? 'is' : 'are'} not copied nor sent to ${forge().name}`;
+  return tally;
 }
 
 // What the list and the waiting comments were last drawn from: a poll that found nothing new
@@ -2829,9 +2839,10 @@ function reviewFoot(review, count) {
   }
   const going = foot.appendChild(document.createElement('p'));
   going.className = 'going';
-  const pending = count - state.toPush;
+  const unaccepted = unacceptedDrafts(true);
+  const pending = count - state.toPush - unaccepted;
   going.append(!count ? `No draft for ${forge().name} yet: the text goes alone. `
-    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} to ${forge().send}` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
+    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} to ${forge().send}` : ''}${unaccepted ? `, ${unaccepted} of ${state.agent}'s to accept first` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
   const listing = going.appendChild(document.createElement('a'));
   listing.href = '#';
   listing.textContent = 'Comments';
@@ -2859,14 +2870,17 @@ function reviewFoot(review, count) {
   if (!forge().pushes) {
     // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone.
     row.append(span('spring', ''));
-    button(row, `Push ${count} to ${forge().name}`, push, 'main').title = forge().pushTitle;
+    button(row, `Push ${count - unaccepted} to ${forge().name}`, push, 'main').title = forge().pushTitle;
     return foot;
   }
   const event = reviewEvents[state.reviewEvent];
-  const with_ = [review.body ? 'its text' : '', count ? `${count} comment${count === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+  const going_ = count - unaccepted;
+  const with_ = [review.body ? 'its text' : '', going_ ? `${going_} comment${going_ === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
   if (state.isSubmitAsked) {
-    const unaccepted = unacceptedDrafts(false);
-    const whose = unaccepted ? ` ${unaccepted} of the comments ${unaccepted === 1 ? `is ${state.agent}'s draft` : `are ${state.agent}'s drafts`} you have not accepted.` : '';
+    // One pushed before it was accepted is in the pending review already, and goes with it.
+    const pushedUnaccepted = unacceptedDrafts(false) - unaccepted;
+    const whose = (pushedUnaccepted ? ` ${pushedUnaccepted} of the comments ${pushedUnaccepted === 1 ? `is ${state.agent}'s draft` : `are ${state.agent}'s drafts`} you have not accepted.` : '')
+      + (unaccepted ? ` ${unaccepted} of ${state.agent}'s drafts, not accepted, ${unaccepted === 1 ? 'stays' : 'stay'} here.` : '');
     foot.prepend(Object.assign(document.createElement('p'), {
       textContent: `Submit the review on GitHub ${event.as}${with_ ? `, with ${with_}` : ', with no word'}?${whose} Everyone on the PR sees it from then on, and it is not taken back from here.`,
     }));
@@ -2929,9 +2943,9 @@ async function copyReviewText(body) {
 const draftThreads = () => orderedThreads(true).filter(thread => thread.goesTo);
 
 // How many of a PR review's drafts for GitHub the agent made and the user has not accepted (Accept or Edit
-// at the draft's foot): of all of them, which a submit makes public, or of those your pending review has not
-// as they read (isUnpushedOnly), which Push sends and Copy drafts copies. They leave with the others, and
-// where they leave says how many they are (unacceptedNote()).
+// at the draft's foot): of all of them, or of those your pending review has not as they read (isUnpushedOnly),
+// which stay here as the others leave by Push, Submit or Copy drafts, until accepted: where the others leave
+// says how many they are (unacceptedNote()).
 const unacceptedDrafts = isUnpushedOnly => state.threads.filter(thread => thread.goesTo && thread.entries[0].draftedBy
   && (!isUnpushedOnly || thread.entries[0].state === 'draft')).length;
 const unacceptedNote = () => (count => (count ? ` · ${count} not accepted` : ''))(unacceptedDrafts(true));
@@ -3481,14 +3495,14 @@ function threadWhere(thread) {
 }
 
 // Where a thread stands by its last word: Claude's answer, whose it is on GitHub, a draft for GitHub
-// pushed or not (the agent's a draft, the user's not posted yet, as its card says: isReadyDraft()), a comment for Claude sent or not. A forge's thread says too whether it is resolved there,
+// pushed or not (the agent's to accept, the user's not posted yet, as its card says: isReadyDraft()), a comment for Claude sent or not. A forge's thread says too whether it is resolved there,
 // and whether its lines were edited since (outdated), as its box does: an outdated open one is likely what
 // an edit answered, still to resolve on the forge.
 function threadState(thread) {
   const last = thread.entries.at(-1);
-  const marks = [thread.isResolved && 'resolved', thread.isOutdated && 'outdated'].filter(Boolean).map(mark => ` · ${mark}`).join('');
+  const marks = [thread.hasUnacceptedReply && 'reply to accept', thread.isResolved && 'resolved', thread.isOutdated && 'outdated'].filter(Boolean).map(mark => ` · ${mark}`).join('');
   return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${marks}`
-    : thread.goesTo ? { draft: `${isReadyDraft(thread, forge()) ? forge().ready.toLowerCase() : 'draft'}${thread.replyTo ? ` · reply${settlesWords(thread)}` : ''}`, pushed: `pending on ${thread.goesTo}` }[last.state]
+    : thread.goesTo ? { draft: `${isReadyDraft(thread, forge()) ? forge().ready.toLowerCase() : last.draftedBy ? 'to accept' : 'draft'}${thread.replyTo ? ` · reply${settlesWords(thread)}` : ''}`, pushed: `pending on ${thread.goesTo}` }[last.state]
       : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
@@ -3687,7 +3701,7 @@ function renderComments() {
     const row = document.createElement('li');
     const kind = commentKind(thread);
     row.dataset.thread = thread.id;
-    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved ? ' settled' : ''}${isOpenThread(thread) ? ' open' : ''}`;
+    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved && isSettledThread(thread) ? ' settled' : ''}${isOpenThread(thread) ? ' open' : ''}${thread.hasUnacceptedReply ? ' toAccept' : ''}`;
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
     // One flow of text, two lines at most (page.css): its place, its kind, where it stands and its last word,
@@ -3711,8 +3725,11 @@ function renderComments() {
         textContent: `${forge().name} ↗`, title: thread.replyTo ? `The thread it answers on ${forge().name}` : `${where} among the ${forge().change}'s files on ${forge().name}` }));
     }
     if (thread.goesTo && last.state === 'draft') {
-      button(head, thread.lineUrl ? 'Copy & open ↗' : 'Copy', () => copyDraft(thread, where), 'quiet').title =
-        `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
+      // The agent's is copied once accepted, at its foot in its thread.
+      if (!last.draftedBy) {
+        button(head, thread.lineUrl ? 'Copy & open ↗' : 'Copy', () => copyDraft(thread, where), 'quiet').title =
+          `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
+      }
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     // After its place, its kind, where it stands, with how many words were said where more than one, and its
@@ -3861,18 +3878,17 @@ function drawPush() {
   // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
   pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ` to ${forge().name}`)]
     : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
-  // With how many of them are the agent's, not accepted, as they go with the others: where the doc page's
-  // bar has the room (page.css).
+  // With how many of the agent's, not accepted, stay as they go: where the doc page's bar has the room (page.css).
   pushing.append(span('unaccepted', unacceptedNote()));
   pushing.title = state.canPush ? forge().pushTitle : `${copyDraftsTitle()}. ${forge().pushNeeds}`;
 }
 
 // The review's text and the drafts GitHub has not, as text to post by hand (the server's /drafts: {text,
-// count, left, hasText}); asked again only once a draft was made, edited, deleted or pushed, or the text
-// changed.
+// count, left, unaccepted, hasText}); asked again only once a draft was made, edited, accepted, deleted or
+// pushed, or the text changed.
 let draftsAsked = { of: '', got: null };
 function draftsText() {
-  const of = JSON.stringify([state.reviewTextStamp, state.threads.filter(thread => thread.goesTo).map(thread => [thread.id, thread.entries.at(-1).text, thread.entries.at(-1).state])]);
+  const of = JSON.stringify([state.reviewTextStamp, state.threads.filter(thread => thread.goesTo).map(thread => [thread.id, thread.entries.at(-1).text, thread.entries.at(-1).state, thread.entries.at(-1).draftedBy])]);
   if (draftsAsked.of !== of) {
     draftsAsked = { of, got: asked('/drafts') };
     draftsAsked.got.catch(() => {});
@@ -3884,8 +3900,12 @@ function draftsText() {
 // left out, and offers the PR's files, where they are pasted.
 async function copyDrafts() {
   try {
-    const { text, count, left, hasText } = await draftsText();
+    const { text, count, left, unaccepted, hasText } = await draftsText();
+    const toAccept = unaccepted ? `left out ${unaccepted} of ${state.agent}'s to accept first` : '';
     if (!count && !hasText) {
+      if (toAccept) {
+        return toast(`Nothing to copy: ${toAccept}`);
+      }
       return toast(`${forge().held[0].toUpperCase()}${forge().held.slice(1)} ${forge().pushes ? 'has' : 'have'} every draft as it reads: nothing to copy.`);
     }
     if (!await copied(text)) {
@@ -3895,7 +3915,7 @@ async function copyDrafts() {
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
     const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines${forge().pushes ? '' : ' or its thread'}` : '';
     const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
-      left ? `left out ${left} ${forge().held} ${forge().pushes ? 'has' : 'have'}` : '',
+      left ? `left out ${left} ${forge().held} ${forge().pushes ? 'has' : 'have'}` : '', toAccept,
       isRanged ? `for a suggestion on several lines, ${forge().ranged} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
     toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => outside.open(filesUrl));

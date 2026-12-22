@@ -185,14 +185,15 @@ end for the whole file. The command refuses them all if one names a file the PR 
 takes a comment there alone) or lines its file does not have, and says which go in the review's text,
 their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
-your draft, and nothing reaches GitHub until they push or submit. Write the review's text from them
+your draft, **To accept**, and until they accept it (**Accept**, or **Edit**) it settles no thread and leaves with
+nothing: Push, Submit and Copy take the user's drafts alone. Reworded by you after that, it is to accept anew. Write the review's text from them
 (above) once they stand.
 
 **Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
 quotes the draft as it reads and gives the draft's id. Answer under it with `review.py --answer
 <comment id>`. Where they want the draft itself to read otherwise (shorter, with the reason added),
 reword it by its id, still in two to four sentences even where the rewording adds a proposal or a reason,
-and it stays a draft of yours for them to post:
+and it stays a draft of yours for them to accept, anew where they had, and post:
 
 ```bash
 python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'
@@ -303,7 +304,8 @@ and `n` `p` step through the changes alone. Their list is the **Comments** drawe
 **Review**: a compact row a comment, its place as its title, a link to its lines on the page, then
 **GitHub ↗** to its lines in the PR and a draft's own **Copy** and **✕**, and under them its kind by
 colour and word (your draft, Claude's draft, a discussion with Claude, GitHub's thread), where it stands
-and its first line. Your draft (accepted, or your own), ready to post, with nothing said of it since, folds to
+and its first line. A thread whose reply you drafted has a ground of its own till the user accepts the reply,
+and the header counts your drafts, **N to accept**. Your draft (accepted, or your own), ready to post, with nothing said of it since, folds to
 one line on the page, with **Copy & open lines ↗**: nothing is left to do with it there, and what stays open
 is what waits on you. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
@@ -373,8 +375,14 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   Claude** asks you to draft it, as what is written says, or as you see fit with nothing written. A thread
   that has a draft of a reply has none of these: one reply at a time, done on the draft itself, which
   stands in the thread's box, at its end: ‹ › step to the two as one, and count them once.
-- Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, or
-  **Resolve** on a draft of a reply resolves the thread here: it folds to one line, "Resolved here by a
+- A reply you drafted, with `resolved` or not, waits for the user: its thread stays open, on a ground of its own,
+  neither grey nor folded, counted in the header (**N to accept**, and still **unresolved**), stepped to as any other. Its draft
+  reads **To accept**, with **Accept & resolve** (**Accept** where it resolves nothing), **Leave open** (the
+  reply alone, still to accept), **Edit** and **Ask Claude**; it has no **Copy & open** yet. Accepted, or reworded
+  by the user, it is theirs, and only then is the thread resolved here, where the reply says so. Reworded
+  by you since, it waits again. A PR's thread waits so too; a reply resolves nothing there.
+- Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, an accepted reply that resolves, or
+  **Resolve** on a draft of a reply (which accepts yours as it reads) resolves the thread here: it folds to one line, "Resolved here by a
   draft to post", its replies, your asks and Claude's answers, and its draft hidden till you open it (stepping
   to it keeps it folded; the line keeps the draft's **Copy & open thread**), and its draft reads **Resolved** with your reply, **Not posted yet**, with no Accept, Edit nor Ask, only **Reopen**
   (which takes Ack or Done away, and leaves a written reply open, to edit). **Copy & open**'s toast says to
@@ -388,7 +396,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab (in the Claude app, in your
   default browser, as every link of the web on the page), to paste it there. Its
-  card has one state: **Draft** while it is yours (Claude's), with **Accept**; **Not posted yet** once the
+  card has one state: **To accept** while it is yours (Claude's), with **Accept**; **Not posted yet** once the
   user accepted or reworded it, wrote it, or resolved the thread with it. Nothing marks it posted by hand:
   a draft whose words Gerrit's thread has, but for spaces, in a comment made after the draft (a reply's in
   its thread, another's as the first comment of a thread on its file) is posted, and leaves the drafts and
@@ -410,7 +418,7 @@ python3 ~/.claude/skills/redpen/code/review.py --threads <review>
 ```
 
 then draft a reply in each, `{"comments": [{"thread": "<thread id>", "text": "<the reply>", "resolved": true}]}`
-on `--draft`'s stdin (above), for the user to read, reword and post; `resolved` ticks the draft's Resolved
+on `--draft`'s stdin (above), for the user to accept, reword and post; `resolved` ticks the draft's Resolved, which counts once they accept it
 (`true` for a reply that says it is done, `false` for one that waits on the reviewer; left out, the thread
 stays as it is). A change of the code a thread asks for, make in the
 checkout as any edit: it is reviewed in the session's own review, and the CL's review shows it once it is
