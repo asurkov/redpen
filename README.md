@@ -400,7 +400,20 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   The box drags, and a press beside it brings what is there, a mark's change say, to the middle of the screen. A doc's rendered view keeps its own
   marks. The file bar's ↑ and ↓, at its right end in every view, step through the changes as `p` and
   `n` do.
-- **History** lists every accept, reject and unaccept with Undo/Redo. An entry whose text changed
+- **Edit**, in the file bar while a changed text file shows in its source, makes the diff's text one to type in
+  (`startEdit()` in `page.js`, `DiffView.startEdit()`), where the newer text is the file itself: a session's review
+  and a git review. Its bar is Save and Cancel alone meanwhile, no change has its bar, every key but Cmd+S is the
+  editor's, and nothing draws the file anew nor opens another over what is typed. **Save** posts the whole text
+  with the hash of the one it began from (`/edit`, `Review.edit()`): a file changed since is not written over, the
+  text typed stays, and a bar at the bottom says so with **Copy my text**. **Cancel** asks once where something
+  was typed. An edit is pending beside what is pending of the file; with nothing pending the accepted text moves
+  with it, so the user's own words are not theirs to review, and one Undo takes both back. It is never "edited
+  elsewhere". An overview made before it is of before it. The session is told of it once, as a diff, by the prompt
+  hook or after the comments its waiting command prints (`take_edits()`, `review/told-edits.json`), and that an
+  edit it was told of was taken back; no Save starts a turn. Not edited: a link, a deleted or binary file, a text
+  with mixed line endings or a byte order mark (the editor would change them), and an unchanged file. An edit not
+  saved is not kept over a reload; the browser asks first, where it does.
+- **History** lists every accept, reject, unaccept and edit with Undo/Redo. An entry whose text changed
   since is greyed out. `Cmd+Z` (`Ctrl+Z`) undoes the newest entry not undone, again and again down
   the list; `Cmd+Shift+Z` redoes, in turn, what it undid, until the next accept or reject. In a
   comment box both are the box's own.

@@ -82,6 +82,14 @@ changed since alone, **Since** going back) for one edited after an accept. Selec
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
 Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest.
 
+**Edit**, in the file bar of a changed text file's source, lets the user edit the file itself on the page, in a
+session's review and a git review (not a PR's, a CL's, Google Docs', two revisions' or a closed round's).
+**Save** (Cmd+S) writes it and **Cancel** leaves it; till either, the page's keys, bars and offers are off, and
+Cmd+Z is the editor's. The edit is pending beside what was pending; with nothing pending it is accepted as it is
+written; History has it, with Undo. A file that changed on disk meanwhile is not written over: Save is refused,
+and what was typed stays, to copy. You are told of the user's edits, as a diff, with their next message or
+comments, not at each Save: what they wrote is theirs, so keep it, and read the file again before you change it.
+
 **Waiting for comments.** After opening the page, keep one background Bash command
 (`run_in_background`) waiting for the comments the user sends from it:
 

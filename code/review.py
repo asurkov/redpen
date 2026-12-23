@@ -43,8 +43,10 @@ measured from. Beside them, in the record's review/ folder, the page keeps:
 
   orig/<key>        the file's text before the session's first edit, apart from the baseline, which
                     moves; orig/<key>.none for a file the session created
-  journal.json      what was accepted, rejected and unaccepted here, oldest first, each naming the text
-                    it replaced and the text it wrote, so it can be undone and redone
+  journal.json      what was accepted, rejected, unaccepted and edited here, oldest first, each naming the
+                    text it replaced and the text it wrote, so it can be undone and redone
+  told-edits.json   which of the user's own edits on the page the session was told of, by their ids in the
+                    journal, each as it was then: undone or not
   blobs/<sha256>    those texts
   comments.json     the comments made while Claude's command did not wait: not sent yet
   sent.jsonl        the batches of comments sent, one per line: by the page as each is made, while
@@ -127,6 +129,8 @@ rendered_endings = ('.md',)
 spec_indexes = {}
 # The renders of specs a review keeps (see keep_renders()): the newest so many, a few views' and actions'.
 kept_renders = 16
+# The most lines of a diff the model is told of the user's own edit of a file (edits_said()).
+told_edit_lines = 80
 # What takes a file away: to the Trash, where it can be got back from.
 trash_command = ['/usr/bin/trash']
 # How a symbolic link is kept as a text, before where it points: no text the page reads starts with
@@ -504,7 +508,8 @@ def shown_entry(entry, members):
         return {**entry, 'change': None}
     if entry.get('folder'):
         return {**entry, 'path': entry['folder'], 'change': None}
-    if len(members) < 2:
+    # The user's edit of an accepted file, two entries of one file (Review.edit()).
+    if len(members) < 2 or entry['action'] == 'edit':
         return entry
     return {**entry, 'path': members[-1]['path'], 'movedFrom': members[0]['path']}
 
@@ -1209,6 +1214,61 @@ class Review:
         write_atomic(self.folder / 'journal.json', json.dumps(self.journal() + [entry], indent=1).encode())
         return entry
 
+    def edit(self, key, text, expected):
+        """Writes the file as the user edited it on the page, if it is still the text they edited (expected,
+        its hash). With something of the file pending, the edit is pending beside it; with nothing, what the
+        user wrote is accepted as it is written. One entry of History either way, which Undo takes back whole.
+        The session is told with its next message (untold_edits())."""
+        if not self.source.can_reject:
+            raise Refusal(400, 'The newer text is not a file of the work tree: there is nothing to edit.')
+        file = self.file(key)
+        places = self.places(key, file)
+        disk, base = self.read(file, 'disk', places['disk']), read_bytes(places['base'])
+        if file.get('link') or disk is None or shown(disk) is None:
+            raise Refusal(400, 'Only a file that is text is edited here.')
+        if not isinstance(text, str):
+            raise Refusal(400, 'No text to write.')
+        if sha(disk) != expected:
+            raise Refusal(409, 'The file changed since you began to edit it.')
+        try:
+            data = text.encode()
+        except UnicodeEncodeError:
+            raise Refusal(400, 'The text has characters no file can hold.')
+        if len(data) > shown_bytes:
+            raise Refusal(400, 'The text is too long to be shown here again.')
+        if data == disk:
+            raise Refusal(409, 'Nothing to save: the file reads so already.')
+        # The file last: written, it is the entry the page shows.
+        targets = ['base', 'disk'] if base == disk else ['disk']
+        group = {'group': f'edit-{time.time_ns():x}'} if len(targets) > 1 else {}
+        entries = []
+        for target in targets:
+            entries.append({'id': f'{time.time_ns():x}', 'time': now(), 'action': 'edit', 'key': key, 'path': file['path'],
+                            'change': None, 'target': target, 'before': self.kept(disk), 'after': self.kept(data),
+                            'isUndone': False, **group})
+            self.write(key, file, target, data, is_own=False)
+        write_atomic(self.folder / 'journal.json', json.dumps(self.journal() + entries, indent=1).encode())
+        return entries[-1]
+
+    def untold_edits(self):
+        """The user's edits on the page the session was not told of, or was before they were undone or redone:
+        ([entry], what is told of each edit once these are, by id). Kept apart from the journal
+        (told-edits.json), which the server alone writes."""
+        told = read_json(self.folder / 'told-edits.json', {})
+        edits = [entry for entry in self.journal() if entry.get('action') == 'edit' and entry.get('target') == 'disk']
+        # One undone before it was told of is nothing to tell.
+        return ([entry for entry in edits if told.get(entry['id'], True) != entry['isUndone']],
+                {entry['id']: entry['isUndone'] for entry in edits})
+
+    def take_edits(self):
+        """What to tell the session of the user's edits on the page, once; '' with none. Under the channel's
+        lock, which the caller holds."""
+        entries, told = self.untold_edits()
+        if not entries:
+            return ''
+        write_atomic(self.folder / 'told-edits.json', json.dumps(told).encode())
+        return edits_said(self, entries)
+
     @shares_accepts
     def flip(self, entry_id):
         return self.flipped(entry_id)
@@ -1323,12 +1383,15 @@ class Review:
             write_atomic(blob, data)
         return name
 
-    def write(self, key, file, target, data):
+    def write(self, key, file, target, data, is_own=True):
+        """Writes one of the file's texts; is_own: the review's own doing (a Reject, an Undo), not words of the
+        user's (edit()), which an overview has yet to see."""
         place = self.places(key, file)[target]
         if target == 'disk':
             was = sha(self.read(file, 'disk', place))
             self.write_disk(file, place, data)
-            self.follow_seen(key, was, data)
+            if is_own:
+                self.follow_seen(key, was, data)
             if data is None:
                 self.remove_emptied(place)
             # What the review writes is not someone else's change: the session's hash follows it.
@@ -2584,10 +2647,28 @@ def outline_update_asked(changes, items):
         f"in the file as it was{' at the base commit' if git else ' before your edits'}."])
 
 
+def edits_said(review, entries):
+    """What the model is told of the user's edits on the review page, the journal's entries: each file with what
+    they changed in it, as a diff, or that they took an edit back."""
+    told = ['The user edited files themself on the redpen review page. What they wrote is theirs: keep it, and read '
+            'the file again before you change it. Nothing else is asked by this.']
+    for path in dict.fromkeys(entry['path'] for entry in entries):
+        kept = [entry for entry in entries if entry['path'] == path and not entry['isUndone']]
+        if not kept:
+            told.append(f'{path}: they took back an edit you were told of.')
+            continue
+        before, after = ((read_bytes(review.folder / 'blobs' / name) or b'').decode(errors='replace').splitlines()
+                         for name in (kept[0]['before'], kept[-1]['after']))
+        lines = list(difflib.unified_diff(before, after, lineterm='', n=1))[2:]
+        more = [f'… {len(lines) - told_edit_lines} more lines of the diff'] if len(lines) > told_edit_lines else []
+        told.append('\n'.join([f'{path}:', *lines[:told_edit_lines], *more]))
+    return '\n\n'.join(told)
+
+
 def prompt_hook():
     """Hands the session's comments to the model with the prompt being submitted: the waiting ones,
     and the sent ones no waiting command took, of the session's own record and of the git reviews
-    made from it. A failure never blocks the prompt: it goes to stderr and the exit status stays 0."""
+    made from it, and says what the user edited on their pages. A failure never blocks the prompt: it goes to stderr and the exit status stays 0."""
     try:
         data = json.load(sys.stdin)
         session = data.get('session_id', '')
@@ -2606,9 +2687,17 @@ def prompt_hook():
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
         # come with the prompt, so it is not told to start one.
         unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
-        if not found and not unwaited:
+        edited = []
+        for folder in [folder for folder in folders if (folder / 'journal.json').is_file()]:
+            try:
+                review = Review(folder.parent.name)
+            except Refusal:
+                continue
+            with channel.locked(review.sent):
+                edited += filter(None, [review.take_edits()])
+        if not found and not unwaited and not edited:
             return
-        context = '\n\n'.join([text for *_, text in found] + unwaited)
+        context = '\n\n'.join([text for *_, text in found] + edited + unwaited)
         print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': context}}))
         sys.stdout.flush()
         for review, comments, asks, _ in found:
@@ -2761,6 +2850,12 @@ def wait(session):
             handed += channel.hand_over(review.sent, 'wait',
                                         lambda ask: print(described(ask.get('comments') or [], review)))
         if handed:
+            # What the user edited goes with their comments; alone it ends no wait.
+            for review in waited_reviews(session):
+                with channel.locked(review.sent):
+                    edited = review.take_edits()
+                if edited:
+                    print(f'\n{edited}')
             return
         time.sleep(1)
 
@@ -4120,8 +4215,8 @@ def respond(h, method):
         if method != 'POST':
             return get(h, path)
         length = int(h.headers.get('Content-Length') or 0)
-        # A spec's render runs to megabytes; anything else the page posts is small.
-        if not 0 < length <= (64 << 20 if path.endswith('/renders') else 1 << 20):
+        # A spec's render runs to megabytes, and so may a file edited; anything else the page posts is small.
+        if not 0 < length <= (64 << 20 if path.endswith(('/renders', '/edit')) else 1 << 20):
             raise Refusal(400, 'No request body.')
         try:
             body = json.loads(h.rfile.read(length))
@@ -4315,7 +4410,7 @@ def open_outside(url):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|resolves|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|edit|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|resolves|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round|open)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4328,13 +4423,15 @@ def post(h, path, body):
         of = Review(review.source.of['session']) if review.source.kind == 'round' else review
         return send_json(h, {'name': KINDS['round'].made(of, body.get('id'))})
     if getattr(review.source, 'is_read_only', False) and found.group(2) in (
-            'apply', 'apply-files', 'accept-all', 'apply-item', 'flip', 'commit-ask', 'unscope'):
+            'apply', 'apply-files', 'accept-all', 'apply-item', 'edit', 'flip', 'commit-ask', 'unscope'):
         raise Refusal(400, 'A closed round is to read: its changes are committed.')
     # On a closed round's page, what is said in a thread of the session's review goes to that review.
     if review.source.kind == 'round' and found.group(2) in ('comment', 'resolve', 'uncomment', 'edit-comment'):
         review = review.source.forwarded(found.group(2), body) or review
     if found.group(2) == 'apply':
         return send_json(h, review.apply(body.get('key'), body.get('action'), body.get('change'), body.get('expected')))
+    if found.group(2) == 'edit':
+        return send_json(h, review.edit(body.get('key'), body.get('text'), body.get('expected')))
     if found.group(2) == 'apply-files':
         return send_json(h, review.apply_files(body.get('keys'), body.get('action'), body.get('signatures'), body.get('folder'),
                                                body.get('generated') is True))

@@ -606,6 +606,13 @@ body.listHidden #splitter {
   gap: 6px;
 }
 
+/* While the file is edited its bar has Save and Cancel alone (startEdit() in page.js). */
+#work.editing #changeSteps,
+#work.editing #copyButton,
+#work.editing #reviewButtons {
+  display: none;
+}
+
 #editor {
   flex: 1;
   min-height: 0;

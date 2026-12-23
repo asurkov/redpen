@@ -124,6 +124,10 @@ export class CodeStrip {
       fill(lines(cursor.lineNumber, cursor.lineNumber), 'redpen.answered', [1, scrollbarWidth - 1]);
     }
     for (const { range, options: { overviewRuler: { color, position } } } of this.decorations) {
+      // Gone since they were read, as while the file is typed in: the cursor moves before they are read anew.
+      if (!range) {
+        continue;
+      }
       // The changes' own, with the diff hidden, take the width the lines removed and added have else.
       const isChange = this.isMarkedElsewhere && position === monaco.editor.OverviewRulerLane.Left;
       fill(lines(range.startLineNumber, range.endLineNumber), color,

@@ -147,6 +147,114 @@ class Actions(unittest.TestCase):
         self.assertIsNotNone(listed(rv)['src/b.py']['pending'])
 
 
+class Edits(unittest.TestCase):
+    """The user's own edit of a file on the page (Edit): written if the file is still what they edited, pending
+    beside what is pending, else accepted as it is written, undone whole, and told to the session once."""
+
+    def edited(self, rv, key, text):
+        return rv.edit(key, text, rv.opened(key)['texts']['disk']['sha'])
+
+    def told(self, who):
+        with mock.patch('sys.stdin', io.StringIO(json.dumps({'session_id': who}))), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            review.prompt_hook()
+        return json.loads(out.getvalue())['hookSpecificOutput']['additionalContext'] if out.getvalue() else ''
+
+    def session_review(self):
+        self.top, self.who = repo({'a.py': 'one\ntwo\nthree\n'}), scratch.session()
+        self.claude_edits('one\nTWO\nthree\n')
+        rv = review.Review(self.who)
+        return rv, listed(rv)['a.py']['key']
+
+    def claude_edits(self, text):
+        scratch.hook('pre', self.who, self.top, 'Edit', {'file_path': str(self.top / 'a.py')})
+        write(self.top, {'a.py': text})
+        scratch.hook('post', self.who, self.top, 'Edit', {'file_path': str(self.top / 'a.py')})
+
+    def test_an_edit_beside_a_pending_change_is_pending_and_undone(self):
+        rv, key = self.session_review()
+        entry = self.edited(rv, key, 'one\nTWO\nthree\nmine\n')
+        self.assertEqual((self.top / 'a.py').read_text(), 'one\nTWO\nthree\nmine\n')
+        file = listed(rv)['a.py']
+        self.assertEqual(counts(file), (2, 1))
+        self.assertFalse(file['isEditedElsewhere'])
+        shown = rv.journal_shown()
+        self.assertEqual([(each['action'], each['canFlip']) for each in shown], [('edit', True)])
+        rv.flip(entry['id'])
+        self.assertEqual((self.top / 'a.py').read_text(), 'one\nTWO\nthree\n')
+        self.assertEqual(counts(listed(rv)['a.py']), (1, 1))
+
+    def test_an_edit_with_nothing_pending_is_accepted_and_undone_whole(self):
+        rv, key = self.session_review()
+        rv.apply(key, 'accept', None, scratch.expected(rv, key, 'accept'))
+        entry = self.edited(rv, key, 'one\nTWO\nthree\nmine\n')
+        self.assertIsNone(listed(rv)['a.py']['pending'])
+        shown = rv.journal_shown()[0]
+        self.assertEqual((shown['action'], shown.get('movedFrom'), shown['canFlip']), ('edit', None, True))
+        # What Claude edits next is pending alone, the user's line no part of it.
+        self.claude_edits('ONE\nTWO\nthree\nmine\n')
+        file = listed(rv)['a.py']
+        self.assertEqual((counts(file), file['isEditedElsewhere']), ((1, 1), False))
+        self.claude_edits('one\nTWO\nthree\nmine\n')
+        rv.flip(entry['id'])
+        self.assertEqual((self.top / 'a.py').read_text(), 'one\nTWO\nthree\n')
+        self.assertIsNone(listed(rv)['a.py']['pending'])
+
+    def test_an_edit_of_a_file_changed_since_is_refused_and_writes_nothing(self):
+        rv, key = self.session_review()
+        was = rv.opened(key)['texts']['disk']['sha']
+        write(self.top, {'a.py': 'one\nTWO\nthree\nfour\n'})
+        with self.assertRaises(review.Refusal) as refused:
+            rv.edit(key, 'mine\n', was)
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual((self.top / 'a.py').read_text(), 'one\nTWO\nthree\nfour\n')
+        self.assertEqual(rv.journal(), [])
+
+    def test_a_link_a_deleted_file_a_binary_and_a_text_no_file_holds_are_refused(self):
+        top = repo({'gone.py': 'x\n', 'a.py': 'a\n'})
+        (top / 'link').symlink_to('a.py')
+        (top / 'raw').write_bytes(b'\xff\0')
+        write(top, {'gone.py': None, 'a.py': 'A\n'})
+        rv = reviewed(top)
+        for name, text in (('gone.py', 'y\n'), ('link', 'y\n'), ('raw', 'y\n'), ('a.py', '\ud800'), ('a.py', None), ('a.py', 'A\n')):
+            with self.subTest(name=name, text=text), self.assertRaises(review.Refusal):
+                self.edited(rv, listed(rv)[name]['key'], text)
+        self.assertEqual((top / 'a.py').read_text(), 'A\n')
+        self.assertTrue((top / 'link').is_symlink())
+
+    def test_line_endings_and_the_executable_bit_are_kept(self):
+        top = repo({'a.sh': 'one\r\n'})
+        write(top, {'a.sh': 'two\r\n'})
+        os.chmod(top / 'a.sh', 0o755)
+        rv = reviewed(top)
+        self.edited(rv, listed(rv)['a.sh']['key'], 'two\r\nmine\r\n')
+        self.assertEqual((top / 'a.sh').read_bytes(), b'two\r\nmine\r\n')
+        self.assertTrue(os.access(top / 'a.sh', os.X_OK))
+
+    def test_the_session_is_told_of_an_edit_once_with_its_next_message_and_is_not_woken(self):
+        rv, key = self.session_review()
+        self.assertEqual(self.told(self.who), '')
+        entry = self.edited(rv, key, 'one\nTWO\nthree\nmine\n')
+        # No comment: nothing the mod would start a turn for.
+        self.assertFalse((rv.folder / 'unwatched-comment').exists())
+        told = self.told(self.who)
+        self.assertIn(str(self.top / 'a.py'), told)
+        self.assertIn('+mine', told)
+        self.assertEqual(self.told(self.who), '')
+        # Taken back after it was told of, it is said so; one undone before is nothing to tell.
+        rv.flip(entry['id'])
+        self.assertIn('took back', self.told(self.who))
+        rv.flip(self.edited(rv, key, 'mine\n')['id'])
+        self.assertEqual(self.told(self.who), '')
+
+    def test_an_edit_of_a_git_review_is_told_to_the_session_that_made_it(self):
+        top, who = repo({'a.py': 'a\n'}), scratch.session()
+        write(top, {'a.py': 'A\n'})
+        rv = review.Review(review.git_review(str(top), 'HEAD', who))
+        self.edited(rv, listed(rv)['a.py']['key'], 'A\nmine\n')
+        self.assertIn('+mine', self.told(who))
+
+
 class Agents(unittest.TestCase):
     def test_the_page_names_the_sessions_agent_and_a_git_reviews_owners(self):
         top = repo({'a.py': 'a\n'})

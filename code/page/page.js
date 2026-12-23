@@ -24,7 +24,7 @@ const views = {
     left: 'base',
     right: 'disk',
     // A change is accepted, or revised (Revise, in its bar): what is not wanted is said to the agent, which
-    // takes it back. The page writes nothing into the work: it has no Reject.
+    // takes it back, or put right by hand (Edit, in the file bar). The page has no Reject.
     changeActions: [['accept', 'Accept', 'a']],
     fileActions: [['accept', 'Accept file', 'main']],
     none: 'Nothing is pending: every change is accepted.',
@@ -40,7 +40,7 @@ const views = {
 // What is done to all that is accepted of a file, in All beside what is pending of it.
 const acceptedFileActions = [['unaccept', 'Unaccept file']];
 // What History says of each action: Rejected for one of before, when the page had Reject.
-const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted' };
+const doneWords = { accept: 'Accepted', reject: 'Rejected', unaccept: 'Unaccepted', edit: 'Edited' };
 // How many closed rounds the Rounds menu lists before "N older rounds…".
 const shownRounds = 10;
 // The two texts each action reads, whatever view it is asked from (review.py's actions): a rendered doc
@@ -106,6 +106,11 @@ const state = {
   // A closed round, what a commit took of the session's changes: to read, nothing to do to it. The rounds
   // the session's commits closed, the newest first, and the one this page is of (none: the current one).
   isReadOnly: false,
+  // Whether the newer text is the file itself, which Edit writes; and the edit under way (startEdit()): the
+  // file's key, its text and that text's hash as it began, the file's signature as last looked at, and
+  // whether the file changed on disk since.
+  canEdit: false,
+  edit: null,
   rounds: [],
   round: null,
   // A CL work tree's review's views, a page each, which the round's button switches between in its place:
@@ -391,13 +396,14 @@ function isWriting() {
     }
   }).filter(Boolean)];
   // A field whose text unsent.js keeps (data-unsent) loses nothing to a drawing anew: only its keys count.
-  return diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll(writtenFields)].some(input => (input.value.trim() && !input.dataset.unsent) || doc.activeElement === input)
+  return Boolean(state.edit) || diffView.isWriting() || docs.some(doc => [...doc.querySelectorAll(writtenFields)].some(input => (input.value.trim() && !input.dataset.unsent) || doc.activeElement === input)
     || !(doc.defaultView?.getSelection()?.isCollapsed ?? true));
 }
 
 // Says what a poll held back while the user writes (isWriting()), or with nothing says nothing: 'file', the
 // open file changed, Show draws it now, the comment being written kept; 'page', the page's code changed,
-// which loads it again. Either is done at the first look once the box is closed.
+// which loads it again. Either is done at the first look once the box is closed. 'edited': the file being
+// edited (startEdit()) changed on disk, which Save would write over and so refuses.
 function drawHeld(held) {
   const note = byId('held');
   note.hidden = !held;
@@ -405,8 +411,14 @@ function drawHeld(held) {
     return;
   }
   note.dataset.held = held;
-  note.replaceChildren(held === 'file' ? 'This file changed. It is drawn anew once your comment is sent or closed.'
-    : "redpen's page was updated. It loads again once your comment is sent or closed.");
+  note.replaceChildren({
+    file: 'This file changed. It is drawn anew once your comment is sent or closed.',
+    page: `redpen's page was updated. It loads again once your ${state.edit ? 'edit is saved or cancelled' : 'comment is sent or closed'}.`,
+    edited: 'This file changed on disk while you edited it, so Save would lose that change. Copy your text, then Cancel to see the file as it is.',
+  }[held]);
+  if (held === 'edited') {
+    button(note, 'Copy my text', async () => toast(await copied(diffView.editedText()) ? 'Copied the file as you edited it' : 'Copying failed: the page could not reach the clipboard'), 'quiet');
+  }
   if (held === 'file') {
     button(note, 'Show now', () => queued(async () => {
       drawHeld(null);
@@ -422,7 +434,9 @@ function drawHeld(held) {
 // loaded, it is tried again at the next look.
 function loadAgain() {
   if (isWriting()) {
-    drawHeld('page');
+    if (!state.edit?.isChanged) {
+      drawHeld('page');
+    }
     return false;
   }
   try {
@@ -575,6 +589,16 @@ const markedPath = () => choice?.path || openPath();
 async function drawChosen(path, draw) {
   if (choice && choice.path !== path) {
     return;
+  }
+  // The file being edited is not drawn over what is typed, nor left with it unsaved.
+  if (state.edit) {
+    if (path === openPath()) {
+      return;
+    }
+    if (diffView.editedText() !== state.edit.text) {
+      return toast(`Save your edit of ${nameOf(openPath())} first, or cancel it.`);
+    }
+    endEdit();
   }
   const isOpen = !path || path === openPath();
   const made = isOpen || choice ? null : { path, isOpen };
@@ -750,6 +774,8 @@ async function takeListing(listing) {
   // neither.
   state.hasTree = listing.hasTree !== false;
   state.isReadOnly = Boolean(listing.isReadOnly);
+  // Where the review could reject into the file, it can write an edit of it.
+  state.canEdit = Boolean(listing.canReject);
   state.rounds = listing.rounds || [];
   state.round = listing.round || null;
   state.changeViews = listing.views || [];
@@ -808,6 +834,11 @@ async function takeListing(listing) {
     folderReading = null;
     queued(drawList);
   });
+  if (state.edit) {
+    drawList();
+    diffView.mark(state.threads.filter(thread => thread.key === state.key));
+    return lookAtEdited();
+  }
   if (state.plain) {
     return openPlain(state.plain, 'kept');
   }
@@ -1203,8 +1234,11 @@ async function drawFile(file, key, place, signal) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
   }
+  if (shown?.name === 'code' && state.canEdit && right.exists && !opened.isLink) {
+    button(byId('fileActions'), 'Edit', startEdit).title = 'Edit the file here: Save writes it, History has Undo';
+  }
   // All has no actions of its own: the file's are those of what is pending of it and what is accepted.
-  const fileActions = viewName === 'all' ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])]
+  const fileActions =viewName === 'all' ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])]
     : fileActionsOf(view);
   for (const [action, label, kind] of state.isDocPage ? [] : fileActions) {
     const made = button(byId('fileActions'), label, () => act(action, null), kind);
@@ -1529,7 +1563,7 @@ function keepView(view, isOn) {
 // diff was asked for.
 function gaveUp() {
   const file = state.files.find(candidate => candidate.key === state.key);
-  if (!file || state.forcedDiffs.has(file.key)) {
+  if (!file || state.edit ||state.forcedDiffs.has(file.key)) {
     return;
   }
   state.givenUpFiles.add(`${file.key} ${state.sourceView} ${file.signature}`);
@@ -1592,6 +1626,100 @@ function act(action, change, isGoingOn = false, home = null) {
       await state.shown?.afterAct?.();
     }
   });
+}
+
+// Edit, in the file bar: the open file's text is typed in where it stands, its bar Save and Cancel alone and
+// the page's keys the editor's (takeKey()), till either. Meanwhile nothing draws the file anew (takeListing()) and
+// no other file opens over what is typed (drawChosen()).
+function startEdit() {
+  return queued(() => {
+    const disk = state.opened?.texts.disk;
+    if (state.edit || !disk) {
+      return;
+    }
+    if (!diffView.startEdit(disk.text)) {
+      return toast('Not edited here: its line endings are mixed, or it begins with a byte order mark, and saving would change them.');
+    }
+    state.edit = { key: state.key, text: disk.text, sha: disk.sha, signature: state.signature, isChanged: false };
+    byId('work').classList.add('editing');
+    const save = button(document.createElement('span'), 'Save', saveEdit, 'main');
+    save.title = 'Write the file as it reads here (Cmd+S)';
+    const cancel = button(document.createElement('span'), 'Cancel', cancelEdit);
+    cancel.title = 'Leave the file as it is on disk';
+    byId('fileActions').replaceChildren(save, cancel);
+  });
+}
+
+// Writes the file if it is still the text the edit began from; else the edit stays, and the page says why. What
+// was typed while it was being written stays too, to save next.
+function saveEdit() {
+  return queued(async () => {
+    const { edit } = state;
+    if (!edit) {
+      return;
+    }
+    const text = diffView.editedText();
+    if (text !== edit.text) {
+      try {
+        const entry = await asked('/edit', { key: edit.key, text, expected: edit.sha });
+        toast(`Edited ${nameOf(entry.path)}`, 'Undo', () => flip(entry.id));
+        Object.assign(edit, { text, sha: entry.after });
+      } catch (error) {
+        toast(`Not saved: ${error instanceof TypeError ? 'the redpen server does not answer.' : error.message}`);
+        edit.signature = null;
+        return lookAtEdited();
+      }
+    }
+    if (diffView.editedText() === edit.text) {
+      endEdit();
+    }
+    await refreshAll();
+  });
+}
+
+// Cancel: at once with nothing typed; else its first click asks, and the second lets what was typed go.
+function cancelEdit(event) {
+  const isTyped = state.edit && diffView.editedText() !== state.edit.text;
+  const cancel = event.currentTarget;
+  if (isTyped && !cancel.dataset.asked) {
+    cancel.dataset.asked = 'yes';
+    cancel.textContent = 'Discard my edit';
+    return;
+  }
+  return queued(async () => {
+    if (state.edit) {
+      endEdit();
+      await show(state.key, 'kept');
+    }
+  });
+}
+
+function endEdit() {
+  state.edit = null;
+  // Drawn anew at the next look, whatever changed meanwhile, its bar with it.
+  state.signature = null;
+  byId('work').classList.remove('editing');
+  drawHeld(null);
+  // Its words said "edit": said anew, of a comment.
+  delete byId('held').dataset.held;
+  diffView.stopEdit();
+}
+
+// Says whether the file being edited changed on disk since the edit began; an accept of it made meanwhile changes
+// its signature too, and is no such change.
+async function lookAtEdited() {
+  const { edit } = state;
+  const signature = state.files.find(file => file.key === edit.key)?.signature;
+  if (signature === edit.signature) {
+    return;
+  }
+  try {
+    const { texts } = await asked(`/file/${edit.key}?texts=none`);
+    Object.assign(edit, { signature, isChanged: texts.disk.sha !== edit.sha });
+    drawHeld(edit.isChanged ? 'edited' : null);
+  } catch {
+    // Asked again at the next look.
+  }
 }
 
 // Carries out a whole-file action on each file under a folder that has something in the view, as
@@ -1935,6 +2063,17 @@ function takeKey(event) {
   const key = (event.altKey ? 'Alt+' : '') + event.key;
   if (event.key === 'Tab') {
     isFocusTabbed = true;
+  }
+  // While the file is edited every key is the editor's, Cmd+Z too, but Cmd+S.
+  if (state.edit) {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        saveEdit();
+      }
+    }
+    return;
   }
   // A letter typed into a field is the field's; the editor's own text is no such field.
   const isTyped = !event.altKey && event.target.closest?.('input, textarea') && !diffView.hasTextFocus();
@@ -4440,6 +4579,12 @@ async function main() {
   actOnClick(byId('nextBlock'), () => stepBlock('next'));
   byId('waitingButton').addEventListener('click', toggleWaitingList);
   document.addEventListener('keydown', takeKey, true);
+  // The browser asks before it leaves an edit not saved.
+  addEventListener('beforeunload', event => {
+    if (state.edit && diffView.editedText() !== state.edit.text) {
+      event.preventDefault();
+    }
+  });
   // A link to a page of the web opens apart (outside): in the Claude app, in the default browser. A click
   // that opens a link otherwise (Cmd, Shift, the middle button) is the browser's.
   document.addEventListener('click', event => {

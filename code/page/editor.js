@@ -373,7 +373,7 @@ export class DiffView {
 
   // A click on an unsent comment's chip (markUnsent()) opens its box, with what was typed.
   openUnsentAt(event) {
-    const line = event.target.closest?.('.unsentChip') && this.shown.getTargetAtClientPoint(event.clientX, event.clientY)?.position?.lineNumber;
+    const line = !this.isEditing && event.target.closest?.('.unsentChip') && this.shown.getTargetAtClientPoint(event.clientX, event.clientY)?.position?.lineNumber;
     if (!line) {
       return;
     }
@@ -424,6 +424,37 @@ export class DiffView {
       this.replyIn(null);
     }
     this.markUnsent();
+  }
+
+  // Lets the text shown be typed in (the page's Edit); says whether: not one the editor would give back otherwise
+  // than it is, its line endings mixed or a byte order mark before it. The changes keep their colours as they
+  // are typed; their bars go, whose lines the server would not know, and so does the offer of a comment.
+  startEdit(text) {
+    if (this.shown.getModel()?.getValue() !== text) {
+      return false;
+    }
+    this.isEditing = true;
+    clearTimeout(this.offerTimer);
+    this.dropWidget('offer');
+    this.dropWidget('box');
+    this.markUnsent();
+    // No word offered as one types: Enter is a line's end.
+    this.editor.updateOptions({ readOnly: false, domReadOnly: false, quickSuggestions: false, suggestOnTriggerCharacters: false, wordBasedSuggestions: 'off' });
+    this.drawBars(this.isDiffHidden ? this.comparer : this.editor);
+    this.shown.focus();
+    return true;
+  }
+
+  editedText() {
+    return this.shown.getModel().getValue();
+  }
+
+  // The text is to read again. The next show() draws the file in models of its own: these keep what was typed for
+  // Cmd+Z, which over a text changed since would put it back in the wrong places.
+  stopEdit() {
+    this.isEditing = false;
+    this.editor.updateOptions({ readOnly: true, domReadOnly: true });
+    this.shownOf = null;
   }
 
   // Whether a comment is being written over the text, which a drawing of the file anew would disturb: the
@@ -868,7 +899,7 @@ export class DiffView {
       this.isRemovedOffered = false;
     }
     this.marginMarks.set(this.isDiffHidden ? this.changes.map(marginMark) : []);
-    const zones = this.isDiffHidden ? [] : this.changes.map(change => this.bar(change));
+    const zones = this.isDiffHidden || this.isEditing ? [] : this.changes.map(change => this.bar(change));
     this.bars = zones.map(zone => zone.firstChild);
     this.drawYielded();
     this.shown.changeViewZones(accessor => {
@@ -1095,7 +1126,7 @@ export class DiffView {
   }
 
   offerComment() {
-    const target = this.widgets?.box || !this.canComment ? null : this.selectionTarget();
+    const target = this.widgets?.box || !this.canComment || this.isEditing ? null : this.selectionTarget();
     this.isRemovedOffered = Boolean(target?.isRemoved);
     if (!target) {
       return;
