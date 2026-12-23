@@ -66,8 +66,10 @@ const ask = (line, quote, text) => evaluate(`fetch(${api} + '/comment', { method
   body: JSON.stringify({ key: ${JSON.stringify(key)}, side: 'disk', start: ${line}, end: ${line}, quote: ${JSON.stringify(quote)}, text: ${JSON.stringify(text)}, ask: true }) }).then(r => r.json())`);
 await ask(5, 'First added part.', 'On the first?');
 await ask(9, 'Third added part.', 'On the third?');
+// The reload is answered before the page goes: the file still listed in the page before is not the one to click.
+await evaluate(`(window.isBeforeReload = true)`);
 await send('Page.reload');
-await until(`document.querySelectorAll('#list button.file').length >= 1`, 'the file listed again');
+await until(`!window.isBeforeReload && document.querySelectorAll('#list button.file').length >= 1`, 'the file listed again');
 await evaluate(`document.querySelector('#list button.file').click()`);
 // Rendered is turned on only where the file shows in another view: a review of docs alone shows them rendered
 // already, and a press while that render is under way would turn it off.

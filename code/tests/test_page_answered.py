@@ -98,6 +98,10 @@ await until(`Boolean(${field})`, 'the reply box');
 await until(`document.activeElement === ${field}`, 'the keys in the reply box');
 await send('Input.insertText', { text: 'half a reply' });
 steps['typed at once'] = await evaluate(`${field}.value`);
+// The page brings the box opened up into view a frame after it has the keys (bringUp()), and the browser the
+// caret as it types. Scrolled before that, the view would start further down, at the removed line over line 160
+// say: the accept takes that line away, and the scroll offset goes with it, the text staying where it is.
+await evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
 await evaluate(`${shown}.setScrollTop(${shown}.getTopForLineNumber(155))`);
 await sleep(1000);
 // The keys in it, part of it selected, once the box has settled (in view: Monaco hides the zones out of it).
