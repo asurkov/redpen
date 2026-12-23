@@ -270,6 +270,9 @@ class Agents(unittest.TestCase):
         self.assertEqual(review.Review(codex).listing()['agent'], 'Codex')
         self.assertEqual(review.Review(review.git_review(str(top), 'HEAD', codex)).listing()['agent'], 'Codex')
         self.assertEqual(reviewed(top).listing()['agent'], 'Claude')
+        # The page promises an overview at a turn's end for Claude Code alone, whose mod asks for it.
+        self.assertTrue(review.Review(claude).outline_shown()['isAskedAtTurnEnd'])
+        self.assertFalse(review.Review(codex).outline_shown()['isAskedAtTurnEnd'])
 
 
 class FolderComments(unittest.TestCase):
@@ -3959,6 +3962,7 @@ class AgentFiles(unittest.TestCase):
         self.assertTrue(review.is_other(f'{codex}/config.toml'))
         self.assertFalse(review.is_other(f'{skill}/SKILL.md'))
         self.assertTrue(review.is_other(f'{scratch.home}/.claude/settings.json'))
+        self.assertTrue(review.is_other(f'{scratch.home}/.config/opencode/opencode.json'))
 
 
 class Rendered(unittest.TestCase):

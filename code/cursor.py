@@ -17,7 +17,7 @@ A diff this script wrote earlier for the same file is replaced.
 Files a Claude Code session edited before the hooks were installed are added to the record first, with
 their text from Claude Code's file history.
 
---session defaults to $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID. --clear removes the diffs this script wrote in those
+--session defaults to $CLAUDE_CODE_SESSION_ID, else $CODEX_THREAD_ID, else $OPENCODE_SESSION_ID. --clear removes the diffs this script wrote in those
 workspaces, for every session, and writes nothing. REDPEN_CURSOR_USER_DIR names another Cursor user data
 directory (default ~/Library/Application Support/Cursor/User), such as a test profile's.
 """
@@ -100,7 +100,8 @@ def lines(data):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--session', default=os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID'))
+    ap.add_argument('--session', default=os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID')
+                    or os.environ.get('OPENCODE_SESSION_ID'))
     ap.add_argument('--workspace')
     ap.add_argument('--clear', action='store_true')
     args = ap.parse_args()
@@ -118,7 +119,7 @@ def main():
         return
 
     if not args.session:
-        sys.exit('no --session, $CLAUDE_CODE_SESSION_ID or $CODEX_THREAD_ID')
+        sys.exit('no --session, $CLAUDE_CODE_SESSION_ID, $CODEX_THREAD_ID or $OPENCODE_SESSION_ID')
     transcript = transcript_of(args.session)
     if transcript:
         for path, old in tracked_files(args.session, transcript):

@@ -3,11 +3,12 @@
 Review of what a coding agent changed, change by change: accept, reject, revise, comment, with the
 comments handed back to the agent. Written for Claude Code and packaged as its skill (`SKILL.md`), kept in
 `~/.claude/skills/redpen`; [what ties it to Claude Code](#what-is-tied-to-claude-code) is below. `code/`
-runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#code-in-codex)).
+runs in Codex too, with its own skill and hooks in `codex/` ([code/ in Codex](#code-in-codex)), and in
+OpenCode, with its own skill and plugin in `opencode/` ([code/ in OpenCode](#code-in-opencode)).
 
 | Part | What it reviews | Where |
 |---|---|---|
-| `code/` | the file edits of an agent's session | a local page, shown in the Claude desktop app's Browser pane or Codex's in-app browser; Cursor |
+| `code/` | the file edits of an agent's session | a local page, shown in the Claude desktop app's Browser pane, Codex's in-app browser or, from OpenCode, your browser; Cursor |
 | `prose/` | `/docdiff`, a skill of its own: a repo's doc changes, a PR's or the Google Docs', opened on `code/`'s page | the review page |
 
 `base/` is what the page stands on: the server (127.0.0.1:7878), with an index of every review, the
@@ -20,18 +21,20 @@ The review is not. `code/` reviews a record of plain files (for each edited file
 before the session's first edit). The ends are:
 
 - **What records the changes:** `recorder.py`, a Claude Code or Codex hook on its edit tools (Codex's
-  `apply_patch`), and on its shell commands for what they change in a git work tree.
+  `apply_patch`), and on its shell commands for what they change in a git work tree; in OpenCode its
+  plugin runs it around the same tools.
 - **How a comment reaches the agent:** `review.py --wait`, a command the skill has Claude keep waiting: a
   comment is handed over as it is made; else `review.py --prompt-hook`, a Claude Code or Codex hook, with
-  the user's next message, or in Claude Code with the mod's own prompt, sent while the session is idle or
-  as its turn ends.
-- **Where the state is kept:** `~/.redpen/code/<session>/`, under Claude Code's session id or Codex's
-  thread id.
+  the user's next message, or in Claude Code with the mod's own prompt, and in OpenCode with the plugin's,
+  sent while the session is idle or as its turn ends.
+- **Where the state is kept:** `~/.redpen/code/<session>/`, under Claude Code's or OpenCode's session id or
+  Codex's thread id.
 
 `review.py --git` needs neither end to show a page: it reviews a git work tree against a commit, whoever
 changed the files (`~/.redpen/code/git-<…>/`).
 
-Codex's ends are written: [code/ in Codex](#code-in-codex). For another agent they have to be: a hook
+Codex's ends are written ([code/ in Codex](#code-in-codex)), and OpenCode's
+([code/ in OpenCode](#code-in-opencode)). For another agent they have to be: a hook
 that saves a file's text before the agent's first edit to it, and a way to hand the agent a comment:
 `review.py --wait` prints them for any agent that can keep a command running.
 
@@ -1264,6 +1267,52 @@ Then trust the hooks once: Settings → Hooks in the desktop app, `/hooks` in th
 asks again. `codex execpolicy check --rules ~/.codex/rules/default.rules -- python3
 ~/.claude/skills/redpen/code/review.py` says whether a command matches the rules.
 
+## code/ in OpenCode
+
+`opencode/` is redpen's skill for OpenCode (`opencode/SKILL.md`) and its plugin (`opencode/plugin/`), for
+OpenCode 2 (written on 2.6.7; the plugins of OpenCode 1 have another interface). OpenCode runs no command
+hooks, so the plugin stands for both redpen's hooks and the mod. What differs:
+
+- The plugin runs `recorder.py` around `edit`, `write`, `patch` (the tool GPT models edit with) and
+  `shell`, with the JSON a Claude Code hook gets and `host: OpenCode` in it. A subagent, a session of its
+  own in OpenCode, is recorded in the session that started it, by its agent's name.
+- `review.py` and `cursor.py` take the session's id from `$OPENCODE_SESSION_ID`, after Claude Code's and
+  Codex's: the plugin unsets those two in OpenCode's shells, as its service keeps the environment of the
+  shell that first started it. The record's title is the session's in OpenCode.
+- A comment reaches OpenCode at once while the session is idle, else as its turn ends: the plugin sends "2
+  new comments on the review page.", and hands the comments over as that turn starts. It runs with
+  OpenCode's service, for each session something ran in since the service started; in one opened again
+  after that, comments come with your next message, and Commit drafts nothing before it. No `--wait`
+  command is kept.
+- Describe and Commit's message are asked over the session's conversation, outside the chat
+  (`session.generate`), as the mod asks a fork of Claude's.
+- Nothing stands for the rest of the mod: no row above the prompt, no review opened as a turn ends, no
+  overview written unasked. The page opens in your browser.
+- The comments are handed over in the hook OpenCode calls `experimental.step`: a version that renames it
+  leaves them waiting on the page, the record untouched.
+
+Setup, from a terminal (it changes OpenCode's config, so it is yours to run). The plugin:
+
+```bash
+mkdir -p ~/.config/opencode/plugins && ln -s ~/.claude/skills/redpen/opencode/plugin ~/.config/opencode/plugins/redpen
+```
+
+The skill. OpenCode reads `~/.claude/skills` and `~/.agents/skills` too, and takes this one before the
+Claude Code and Codex ones there:
+
+```bash
+mkdir -p ~/.config/opencode/skills && ln -s ~/.claude/skills/redpen/opencode ~/.config/opencode/skills/redpen
+```
+
+Where your `opencode.json` has OpenCode ask before shell commands, this entry of its `permissions`, after
+the one that asks (the last that matches wins), lets `review.py` run without asking:
+
+```json
+{ "action": "shell", "resource": "python3 ~/.claude/skills/redpen/code/review.py *", "effect": "allow" }
+```
+
+Its tests: `node --test ~/.claude/skills/redpen/opencode/tests/plugin.test.js`.
+
 ## The server
 
 `base/server.py` is redpen's server, on `127.0.0.1:7878`: the review pages under `/code/`, and at
@@ -1282,7 +1331,7 @@ what its reviews kept stays in `~/.docdiff/<name>/`.
 ## The record
 
 `code/recorder.py` runs as a PreToolUse and PostToolUse hook on Edit|Write|MultiEdit|NotebookEdit|Bash (set in
-`~/.claude/settings.json`), and in Codex on apply_patch|Bash (`~/.codex/hooks.json`), and records every session's edits as they happen in
+`~/.claude/settings.json`), in Codex on apply_patch|Bash (`~/.codex/hooks.json`), and in OpenCode from its plugin, and records every session's edits as they happen in
 `~/.redpen/code/<session>/`: `session.json` (title, time of the last edit), `files/<key>.json` (the
 path, whether the session created the file, whether it is a link, and whether it was executable
 before the session and as accepted) and `base/<key>` (the file's baseline: its text before

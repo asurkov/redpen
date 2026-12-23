@@ -532,7 +532,7 @@ async function showPane($: EngineInterface) {
   else await trace($, 'no view server to reach: the pane was not brought to the front')
 }
 
-// The agents' own files (Claude's and Codex's settings, skills, mods and memory, the desktop app's
+// The agents' own files (Claude's, Codex's and OpenCode's settings, skills, mods and memory, the desktop app's
 // side-session notes) and temporary ones stand apart from the work's: the pane folds them until asked for,
 // and the row above the prompt leaves them out. One in an agent's folder in a git work tree of its own, a
 // skill kept in its repository say, is the work's, as review.py's is_other() has it.
@@ -540,8 +540,9 @@ const isOther = (file: EditedFile, home: string) =>
   isInAgentHome(file.path, home) ? !agentRepos.get(file.path.slice(0, file.path.lastIndexOf('/'))) :
     file.path.startsWith(`${home}/Library/Application Support/Claude/`) || /^\/(private\/)?(tmp|var\/folders)\//.test(file.path)
 
-// Whether a path is in an agent's own folder, Claude Code's or Codex's, as review.py's agent_homes has it.
-const isInAgentHome = (path: string, home: string) => path.startsWith(`${home}/.claude/`) || path.startsWith(`${home}/.codex/`)
+// Whether a path is in an agent's own folder, Claude Code's, Codex's or OpenCode's, as review.py's agent_homes has it.
+const isInAgentHome = (path: string, home: string) =>
+  ['.claude', '.codex', '.config/opencode'].some(folder => path.startsWith(`${home}/${folder}/`))
 
 // Of the folders in the agents' own the record's files are in, whether each is in a git work tree: asked
 // once each.

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Record the files a Claude Code or Codex session edits, for review on redpen's page and in Cursor.
+"""Record the files a Claude Code, Codex or OpenCode session edits, for review on redpen's page and in Cursor.
 
 Usage: recorder.py pre|post
        recorder.py prune [DAYS] [--dry-run]   delete the records nothing was done in for DAYS (30)
 
 pre and post run as PreToolUse and PostToolUse hooks on Edit|Write|MultiEdit|NotebookEdit|Bash (Claude
-Code) or apply_patch|Bash (Codex) and read the hook's JSON on stdin. Each session's record is in
-~/.redpen/code/<session>/:
+Code) or apply_patch|Bash (Codex) and read the hook's JSON on stdin; redpen's plugin for OpenCode
+(opencode/plugin/) runs them with the same JSON. Each session's record is in ~/.redpen/code/<session>/:
 
-  session.json      {session, title, updated, agent}, rewritten after every edit; agent: Claude or
-                    Codex, whom the review's pages name
+  session.json      {session, title, updated, agent}, rewritten after every edit; agent: Claude,
+                    Codex or OpenCode, whom the review's pages name
   files/<key>.json  {path, new, link?, executable?}: a file the session edited; new when the session
                     created it; link for a change to a link itself; executable: {orig, base},
                     whether it was executable before the session and as accepted
@@ -797,22 +797,27 @@ def prune_daily(session):
     prune(kept={session})
 
 
-def touch(session, transcript, is_codex=False):
-    """Rewrites session.json with the session's current title and the time now; is_codex for a Codex
-    session, whose hook input alone has a turn_id."""
+def touch(session, transcript, host='Claude', title=None):
+    """Rewrites session.json with the session's current title and the time now; host, the agent whose
+    session it is (host_of()), and title, the one it gave with the call, as OpenCode's plugin does."""
     info = store / session / 'session.json'
     previous = read_json(info, {})
-    if is_codex:
-        title = codex_title(session) or previous.get('title') or 'Codex session'
-    else:
-        title = desktop_title(transcript) or previous.get('title') or first_prompt(transcript) or 'Claude session'
+    if host == 'Claude':
+        title = desktop_title(transcript) or previous.get('title') or first_prompt(transcript)
+    elif host == 'Codex':
+        title = codex_title(session) or previous.get('title')
     write_atomic(info, json.dumps({
         'session': session,
-        'title': title,
+        'title': title or previous.get('title') or f'{host} session',
         'updated': now(),
         # Who the review's pages name as the one comments go to and answers come from.
-        'agent': 'Codex' if is_codex else 'Claude',
+        'agent': host,
     }, indent=1).encode())
+
+
+def host_of(data):
+    """The agent whose hook input it is: OpenCode's plugin names it, and Codex's alone has a turn_id."""
+    return 'OpenCode' if data.get('host') == 'OpenCode' else 'Codex' if 'turn_id' in data else 'Claude'
 
 
 def desktop_title(transcript):
@@ -900,7 +905,7 @@ def main():
         if sys.argv[1] == 'pre':
             stage_shell(session, data, name)
         elif commit_shell(session, name, agent):
-            touch(session, data.get('transcript_path') or '', 'turn_id' in data)
+            touch(session, data.get('transcript_path') or '', host_of(data), data.get('session_title'))
         if sys.argv[1] == 'post' and committing.search(tool_input.get('command') or ''):
             checkpoint_soon(session)
         return
@@ -919,7 +924,7 @@ def main():
                 note_agent(session, path, agent)
             is_recorded = True
     if is_recorded:
-        touch(session, data.get('transcript_path') or '', 'turn_id' in data)
+        touch(session, data.get('transcript_path') or '', host_of(data), data.get('session_title'))
 
 
 def edited_paths(tool, tool_input, cwd):

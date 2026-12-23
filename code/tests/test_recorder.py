@@ -44,6 +44,18 @@ class EditCalls(unittest.TestCase):
                                          'gone.py': (False, 'g\n', False)})
         self.assertEqual(json.loads((store / who / 'session.json').read_text())['title'], 'Renamed')
 
+    def test_an_opencode_session_goes_by_its_name_and_the_title_its_plugin_gives(self):
+        top, who = repo({'a.py': 'one\n'}), session()
+        told = lambda: {key: json.loads((store / who / 'session.json').read_text())[key] for key in ('agent', 'title')}
+        # The title comes after the first edit, may be: OpenCode writes it while the first turn runs.
+        for title, shown in ((None, 'OpenCode session'), ('Fix a', 'Fix a'), (None, 'Fix a')):
+            opencode = {'host': 'OpenCode', 'session_title': title}
+            hook('pre', who, top, 'Edit', {'file_path': 'a.py'}, **opencode)
+            write(top, {'a.py': f'{shown}\n'})
+            hook('post', who, top, 'Edit', {'file_path': 'a.py'}, **opencode)
+            self.assertEqual(told(), {'agent': 'OpenCode', 'title': shown})
+        self.assertEqual(recorded(who), {'a.py': (False, 'one\n', False)})
+
 
 class ShellCommands(unittest.TestCase):
     def test_a_command_that_only_reads_is_not_watched(self):

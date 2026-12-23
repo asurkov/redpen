@@ -21,7 +21,8 @@ An ask reaches the session it is for (a page's owner: the session that made the 
 waiting command too. In the session's record, ~/.redpen/code/<session>/review/ (code/recorder.py's),
 its Claude Code mod says every beat that it runs and whether a turn does (mod-watcher), and an ask made
 while no command waited is marked for it (unwatched-comment): the mod sends a prompt of its own, and
-code/review.py's prompt hook hands the asks over with it, or with the user's next message.
+code/review.py's prompt hook hands the asks over with it, or with the user's next message. redpen's plugin
+for OpenCode (opencode/plugin/) does there what the mod does, by the same two files.
 """
 import contextlib, datetime, fcntl, json, os, pathlib, re, sys, time
 
@@ -123,7 +124,7 @@ def session_record(session):
 
 
 def mod_state(session):
-    """What the session's Claude Code mod says of it while the mod runs (review/mod-watcher, rewritten
+    """What the session's Claude Code mod, or OpenCode plugin, says of it while it runs (review/mod-watcher, rewritten
     every 1.5 s): 'idle', an ask made now reaches the session at once, by a prompt of the mod's; 'busy',
     once its turn ends. None where no mod runs: a closed session, Codex, no mod."""
     record = session_record(session)

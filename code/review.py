@@ -111,8 +111,9 @@ history = home / '.claude/file-history'
 here = pathlib.Path(__file__).resolve().parent
 # The colours of every page of redpen, light and dark, the review page's among them.
 shared_tokens = here.parent / 'base/tokens.css'
-# The agents' own folders, Claude Code's and Codex's: their settings, skills, sessions and memory.
-agent_homes = (f'{home}/.claude/', f"{(os.environ.get('CODEX_HOME') or f'{home}/.codex').rstrip('/')}/")
+# The agents' own folders, Claude Code's, Codex's and OpenCode's: their settings, skills, sessions and memory.
+agent_homes = (f'{home}/.claude/', f"{(os.environ.get('CODEX_HOME') or f'{home}/.codex').rstrip('/')}/",
+               f'{home}/.config/opencode/')
 # Files under these are the agents' own and temporary ones, not the work's: the page lists them apart.
 other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/',
                f'{home}/Library/Application Support/Claude/')
@@ -1772,7 +1773,7 @@ class Review:
 
     def agent(self):
         """Whom the page names as the one its comments go to and its answers come from: the session's
-        agent, Claude or Codex, as the recorder keeps it; a git review's, that of the session its comments
+        agent (Claude, Codex, OpenCode), as the recorder keeps it; a git review's, that of the session its comments
         reach; Claude where nothing says."""
         session = self.reached_session()
         info = read_json(store / session / 'session.json', {}) if re.fullmatch(r'[\w-]+', session) else {}
@@ -2333,9 +2334,11 @@ class Review:
         it to review ('pending', 'accepted', 'unchanged', 'stale': its lines are gone), each item's
         pending blocks counted; the changes no block touches; and where an ask for it is. One the session's
         edits made old has no items: it would pass for one of the changes since (isOld)."""
-        # isAskedAtTurnEnd: a session's is asked for anew as a turn that edited ends; a git review's on Describe.
+        # isAskedAtTurnEnd: a session's is asked for anew as a turn that edited ends, by Claude Code's mod alone;
+        # a git review's, and another agent's session's, on Describe.
         # What its kind shows with it, in the same drawer: a PR review's text (review).
-        shown = {'asked': self.asked_state(), 'time': None, 'isOld': False, 'isAskedAtTurnEnd': self.source.asks_at_turn_end,
+        shown = {'asked': self.asked_state(), 'time': None, 'isOld': False,
+                 'isAskedAtTurnEnd': self.source.asks_at_turn_end and self.agent() == 'Claude',
                  'items': [], 'uncovered': [], **getattr(self.source, 'outline_extra', dict)()}
         outline = read_json(self.folder / 'outline.json', None)
         if not isinstance(outline, dict):
@@ -2685,8 +2688,8 @@ def prompt_hook():
                 if told:
                     found.append((review, comments, asks, described(told, review)))
         # A command left waiting does not wake Codex (its hook input alone has a turn_id): its comments
-        # come with the prompt, so it is not told to start one.
-        unwaited = [] if 'turn_id' in data else unwaited_reviews(session)
+        # come with the prompt, so it is not told to start one. Nor is OpenCode, whose plugin sends them on.
+        unwaited = [] if 'turn_id' in data or data.get('host') == 'OpenCode' else unwaited_reviews(session)
         edited = []
         for folder in [folder for folder in folders if (folder / 'journal.json').is_file()]:
             try:
@@ -4003,7 +4006,7 @@ def span_of(part):
 
 
 def is_other(path):
-    """Whether the file is an agent's own (Claude Code's, Codex's) or a temporary one, not the work's.
+    """Whether the file is an agent's own (one of agent_homes) or a temporary one, not the work's.
     One under an agent's folder in a git work tree of its own, a skill kept in its repository say, is
     the work's."""
     if path.startswith(agent_homes) and repository_top(os.path.dirname(path)):
@@ -4524,7 +4527,8 @@ git_review = KINDS['git'].git_review
 
 def main():
     parser = argparse.ArgumentParser(description='Review a Claude Code session\'s edits on a page.')
-    parser.add_argument('--session', default=os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID', ''))
+    parser.add_argument('--session', default=os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID')
+                        or os.environ.get('OPENCODE_SESSION_ID', ''))
     parser.add_argument('--port', type=int)
     parser.add_argument('--prompt-hook', action='store_true')
     parser.add_argument('--wait', action='store_true')
