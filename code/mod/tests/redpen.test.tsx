@@ -420,12 +420,13 @@ test('Open review opens the page in the Browser pane, in the same tab while it i
   const { ran, madeReview } = session(on, [{ path: file, numstat: '2\t1' }])
   const calls: string[] = []
   let tabs: string[] = []
+  let origin = 'http://127.0.0.1:7878'
   let opened = 0
   on('mcp.connect', (_, e) => ({ value: { isConnected: true as const, server: e.server } }))
   on('mcp.call', (_, e) => {
     calls.push(`${e.server} ${e.tool} ${JSON.stringify(e.args)}`)
     const text = (value: unknown) => ({ value: { content: [{ type: 'text', text: `${JSON.stringify(value)}\nA sentence after.` }], isError: false } })
-    if (e.tool === 'tabs_context') return text({ browserOpen: tabs.length > 0, tabs: tabs.map(tabId => ({ tabId, origin: 'http://127.0.0.1:7878', isActive: true })) })
+    if (e.tool === 'tabs_context') return text({ browserOpen: tabs.length > 0, tabs: tabs.map(tabId => ({ tabId, origin, isActive: true })) })
     if (e.tool === 'preview_start') {
       const tabId = `tab-${++opened}`
       tabs.push(tabId)
@@ -466,13 +467,20 @@ test('Open review opens the page in the Browser pane, in the same tab while it i
   await ui.press({ key: 'redpen' })
   expect(calls.at(-2)).toBe(`Claude Browser preview_start {"url":"${page}"}`)
   expect(opened).toBe(2)
+
+  // That tab taken to another site (the session navigated it to a page it was checking), it is left
+  // there and a new one opens: fronting it would show that site, not the review.
+  origin = 'https://app.localhost:7443'
+  await ui.press({ key: 'redpen' })
+  expect(calls.at(-2)).toBe(`Claude Browser preview_start {"url":"${page}"}`)
+  expect(opened).toBe(3)
   await ui.unmount()
 
   // The terminal has no Browser pane: the page opens in the default browser.
   const terminal = await $.ui.mount({ ...paneSite, surface: 'terminal' })
   await terminal.press({ key: 'redpen' })
   expect(ran).toContain(`/usr/bin/open ${page}`)
-  expect(opened).toBe(2)
+  expect(opened).toBe(3)
   await terminal.unmount()
 })
 

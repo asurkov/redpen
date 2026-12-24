@@ -502,10 +502,12 @@ async function showRedpen($: EngineInterface, surface: string, path?: string, of
   }
   const call = (tool: string, args: Record<string, unknown>) => tracedCall($, browser.server, tool, args)
   const tab = await read($, redpenTab)
-  const tabs = (openingJson(await call('tabs_context', {}))?.tabs ?? []) as { tabId: string }[]
+  const tabs = (openingJson(await call('tabs_context', {}))?.tabs ?? []) as { tabId: string; origin?: string }[]
   // The tab it opened before, while that is open: with this review in it, or another of the session's (its
   // own, a git review it made), which gives its tab to this one: one tab of redpen's, not one a review.
-  const isKept = tabs.some(open => open.tabId === tab.id)
+  // A tab taken to another site since (the session's own navigate, say, to a page it was checking) is
+  // redpen's no more: fronting it would show that site, and going back would take it from its new use.
+  const isKept = tabs.some(open => open.tabId === tab.id && (!open.origin || open.origin === new URL(url).origin))
   const isOpen = isKept && tab.url === url
   let shown = isOpen ? await call('tabs_select', { tabId: tab.id })
     : isKept ? await call('navigate', { url: linked, tabId: tab.id }) : undefined
