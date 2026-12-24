@@ -407,9 +407,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   The box drags, and a press beside it brings what is there, a mark's change say, to the middle of the screen. A doc's rendered view keeps its own
   marks. The file bar's ↑ and ↓, at its right end in every view, step through the changes as `p` and
   `n` do.
-- **Edit**, in the file bar while a changed text file shows in its source, makes the diff's text one to type in
+- **Edit**, in the file bar of a changed text file, makes the source diff's text one to type in
   (`startEdit()` in `page.js`, `DiffView.startEdit()`), where the newer text is the file itself: a session's review
-  and a git review. Its bar is Save and Cancel alone meanwhile, no change has its bar, every key but Cmd+S is the
+  and a git review. A file shown rendered goes to its source for it, at the line of what is selected in the doc, of
+  the current change or of the first block in sight (`lineInSight()` in `views/rendered.js`), and shows rendered
+  again, where it was, after Save or Cancel. Its bar is Save and Cancel alone meanwhile, no change has its bar, every key but Cmd+S is the
   editor's, and nothing draws the file anew nor opens another over what is typed. **Save** posts the whole text
   with the hash of the one it began from (`/edit`, `Review.edit()`): a file changed since is not written over, the
   text typed stays, and a bar at the bottom says so with **Copy my text**. **Cancel** asks once where something

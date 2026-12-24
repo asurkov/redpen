@@ -82,7 +82,8 @@ lines muted, with **Unaccept**, **Accept** for one to review, and "To review aga
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
 Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest.
 
-**Edit**, in the file bar of a changed text file's source, lets the user edit the file itself on the page, in a
+**Edit**, in the file bar of a changed text file, lets the user edit the file itself on the page, in its source (a
+doc shown rendered goes there at the same place, and is rendered again after), in a
 session's review and a git review (not a PR's, a CL's, Google Docs', two revisions' or a closed round's).
 **Save** (Cmd+S) writes it and **Cancel** leaves it; till either, the page's keys, bars and offers are off, and
 Cmd+Z is the editor's. The edit is pending beside what was pending; with nothing pending it is accepted as it is

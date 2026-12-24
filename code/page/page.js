@@ -1234,7 +1234,7 @@ async function drawFile(file, key, place, signal) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
   }
-  if (shown?.name === 'code' && state.canEdit && right.exists && !opened.isLink) {
+  if (isShown && state.canEdit && right.exists && !opened.isLink) {
     button(byId('fileActions'), 'Edit', startEdit).title = 'Edit the file here: Save writes it, History has Undo';
   }
   // All has no actions of its own: the file's are those of what is pending of it and what is accepted.
@@ -1630,15 +1630,32 @@ function act(action, change, isGoingOn = false, home = null) {
 
 // Edit, in the file bar: the open file's text is typed in where it stands, its bar Save and Cancel alone and
 // the page's keys the editor's (takeKey()), till either. Meanwhile nothing draws the file anew (takeListing()) and
-// no other file opens over what is typed (drawChosen()).
+// no other file opens over what is typed (drawChosen()). A file shown rendered is edited in its source, at the
+// line the doc stands at, and shows rendered again after: the choice kept for other files is not touched.
 function startEdit() {
-  return queued(() => {
+  return queued(async () => {
+    if (state.edit || !state.opened?.texts.disk) {
+      return;
+    }
+    const over = state.shown?.over ? state.shown : null;
+    if (over) {
+      state.chosen.delete(over.name);
+      try {
+        await show(state.key, over.lineInSight() ?? 'kept');
+        // The view goes to the line once the texts are compared: before the first letter typed, not after it.
+        await Promise.race([diffView.settled(), new Promise(resolve => setTimeout(resolve, 3000))]);
+      } finally {
+        state.chosen.add(over.name);
+      }
+    }
+    // Another file chosen meanwhile is the one to show, not to edit.
     const disk = state.opened?.texts.disk;
-    if (state.edit || !disk) {
+    if (!disk || over && state.shown === over) {
       return;
     }
     if (!diffView.startEdit(disk.text)) {
-      return toast('Not edited here: its line endings are mixed, or it begins with a byte order mark, and saving would change them.');
+      toast('Not edited here: its line endings are mixed, or it begins with a byte order mark, and saving would change them.');
+      return over ? show(state.key, 'kept') : undefined;
     }
     state.edit = { key: state.key, text: disk.text, sha: disk.sha, signature: state.signature, isChanged: false };
     byId('work').classList.add('editing');

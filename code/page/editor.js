@@ -483,6 +483,8 @@ export class DiffView {
 
   // Puts the view in its place once the changes are known; the change there becomes the current one.
   settle(place, was) {
+    // Out of sight till now (a rendered doc was over it), it has not taken its size yet, by which a line is centred.
+    this.editor.layout();
     if (place === 'kept') {
       if (was.position) {
         this.shown.setPosition(was.position);

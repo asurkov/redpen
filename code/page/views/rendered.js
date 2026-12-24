@@ -130,6 +130,25 @@ export const renderedFileView = {
   },
   // A file shown rendered opens rendered again, at its first change: a line would show its source.
   topLine: () => null,
+  // The file's line at the place the reader is in the doc, where Edit begins (startEdit() in page.js): the text
+  // selected, else the current change if it is in sight, else the first block in sight. None in Before, whose
+  // lines are not the file's, or where the server placed no blocks.
+  lineInSight() {
+    const placedBlocks = state.rendered?.blocks;
+    const blocks = placedBlocks && shownSide() === 'disk' ? renderedView.shownBlocks() : [];
+    if (!blocks.length || blocks.length !== placedBlocks.length) {
+      return undefined;
+    }
+    const height = renderedView.frame.contentWindow.innerHeight;
+    const lines = placedBlocks.filter((at, index) => {
+      const { top, bottom } = blocks[index].getBoundingClientRect();
+      return at && bottom > 0 && top < height;
+    });
+    const change = renderedChange()?.placed;
+    const current = change?.elsewhere ? null : change?.right;
+    const isInSight = current && lines.some(([first, last]) => first <= current[1] && current[0] <= last);
+    return selectedLines()?.[0] ?? (isInSight ? current[0] : lines[0]?.[0]);
+  },
   // Whether a thread is above what is in sight of the doc: all it is marked on ends over the frame's top.
   // Not said (undefined) of one the doc does not mark, or marks on what is folded away alone.
   isThreadBehind(thread) {
