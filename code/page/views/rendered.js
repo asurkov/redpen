@@ -637,7 +637,7 @@ function fillChip(chip) {
   // One to review again, something of it accepted before, says why it is back.
   const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && placed?.earlier];
   if (isAccepted || earlier || mode === 'since') {
-    chip.append(span('said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
+    chip.append(span(isAccepted ? 'said accepted' : 'said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
   // At a selection the button is Accept as anywhere, as in the source: it stands at what it takes, and its
   // tooltip says how much that is, whole blocks however little of them is selected.

@@ -1,7 +1,7 @@
 """The review page in a browser: Reviewed off shows what is still to review; on, everything, the file before the
 review against the file now, each change of a file accepted in part with what its review comes to, from what of
 its lines was accepted and what is pending: Accepted with Unaccept, Accept for one to review, To review again with
-Accept and Show since for one edited after it was accepted. Show since shows what changed since alone and Since
+Accept and Show since for one edited after it was accepted; the lines of an accepted one are muted. Show since shows what changed since alone and Since
 goes back to the whole change; the file bar has the file's Accept and Unaccept both. A thread made on the accepted
 text stands on the file as it is now.
 
@@ -69,10 +69,20 @@ await send('Page.navigate', { url: pageUrl });
 // Each change's bar: what it says of its review, and its buttons' words.
 const bars = `[...document.querySelectorAll('#editor .changeBar')].map(bar => [bar.querySelector('.said')?.textContent || '', ...[...bar.querySelectorAll('button')].map(button => button.textContent)])`;
 const barsRead = () => evaluate(bars);
+// The lines muted, of changes accepted already: how many added, the removed ones' text, and the rows' and zones'
+// colours beside those of a change to review, told apart.
+const muted = `(rows => ({
+  added: rows.filter(row => row.querySelector('.acceptedLine')).length,
+  removed: [...document.querySelectorAll('#editor .line-delete.accepted')].map(zone => zone.textContent),
+  addedColors: [true, false].map(isAccepted => [...new Set(rows.filter(row => Boolean(row.querySelector('.acceptedLine')) === isAccepted).map(row => getComputedStyle(row.querySelector('.line-insert')).backgroundColor))]),
+  removedColors: ['.accepted', ':not(.accepted)'].map(kind => [...new Set([...document.querySelectorAll('#editor .line-delete' + kind)].map(zone => getComputedStyle(zone).backgroundColor))]),
+}))([...document.querySelectorAll('#editor .view-overlays > div')].filter(row => row.querySelector('.line-insert')))`;
+const mutedRemoved = count => until(`document.querySelectorAll('#editor .line-delete.accepted').length === ${count}`, `${count} removed lines muted`);
 const click = (barIndex, word) => evaluate(`([...document.querySelectorAll('#editor .changeBar')][${barIndex}].querySelectorAll('button').values().find(button => button.textContent === ${JSON.stringify(word)}).click(), true)`);
 // Reviewed off at first: Pending, what is still to review alone, the accepted text on the left.
 await until(`document.querySelectorAll('#editor .changeBar').length === 2`, 'Pending drawn');
 steps['pending'] = await barsRead();
+steps['muted in Pending'] = await evaluate(muted);
 steps['reviewed at first'] = await evaluate(`document.getElementById('reviewedButton').getAttribute('aria-pressed')`);
 // The thread on the accepted text's line 4 stands on the file's line 4, where it quotes L4.
 const commented = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('L7')).getModel().getAllDecorations().filter(mark => /commentedLine/.test(mark.options.className || '')).map(mark => mark.range.startLineNumber)`;
@@ -82,6 +92,8 @@ steps['thread lines in Pending'] = await until(`(${commented}).length && ${comme
 await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
 await until(`document.querySelectorAll('#editor .changeBar').length === 3 && document.querySelector('#editor .changeBar .said')`, "All's three changes");
 steps['all'] = await barsRead();
+await mutedRemoved(1);
+steps['muted in All'] = await evaluate(muted);
 steps['thread lines in All'] = await evaluate(commented);
 steps['file actions'] = await evaluate(`[...document.querySelectorAll('#fileActions button')].map(button => button.textContent).filter(word => /ccept/.test(word))`);
 
@@ -95,6 +107,17 @@ steps['after unaccept'] = await barsRead();
 await click(2, 'Accept');
 await until(`document.querySelectorAll('#editor .changeBar')[2]?.querySelector('.said')?.textContent === 'Accepted'`, 'the last change accepted');
 steps['after accept'] = await barsRead();
+await until(`document.querySelector('#editor .line-delete.accepted')?.textContent === 'l7'`, 'the last change muted, the first no longer');
+steps['muted after accept'] = await evaluate(muted);
+// Diff off: the changes' marks in the margin, the accepted one's its own.
+const diffButton = `[...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Diff')`;
+const marks = `[...document.querySelectorAll('#editor .changedMark')].map(mark => mark.classList.contains('acceptedMark'))`;
+await evaluate(`(${diffButton}.click(), true)`);
+await until(`${marks}.length === 3`, 'the marks in the margin');
+steps['marks, Diff off'] = await evaluate(marks);
+await evaluate(`(${diffButton}.click(), true)`);
+await until(`document.querySelectorAll('#editor .changeBar').length === 3`, 'the diff again');
+await mutedRemoved(1);
 
 // Show since on the one to review again: what changed since alone, the first change, unaccepted, there too;
 // Reviewed stays on, and Since goes back to the whole change.
@@ -265,6 +288,15 @@ class AllInTheBrowser(InTheBrowser):
         # Reviewed on: what each bar says of its review, then its buttons (an action and its ↓, Revise).
         self.assertEqual([bar[:3] for bar in steps['all']], [['Accepted', 'Unaccept', '↓'], ['To review again', 'Accept', '↓'], ['', 'Accept', '↓']])
         self.assertIn('Show since', steps['all'][1])
+        # The accepted change's lines are muted, one to review again in full colour, as in Pending all are.
+        self.assertEqual([steps['muted in Pending'][kind] for kind in ('added', 'removed')], [0, []])
+        self.assertEqual([steps['muted in All'][kind] for kind in ('added', 'removed')], [1, ['l1']])
+        self.assertEqual([steps['muted after accept'][kind] for kind in ('added', 'removed')], [1, ['l7']])
+        for kind in ('addedColors', 'removedColors'):
+            accepted, to_review = steps['muted in All'][kind]
+            self.assertEqual((len(accepted), len(to_review)), (1, 1))
+            self.assertNotEqual(accepted, to_review)
+        self.assertEqual(steps['marks, Diff off'], [False, False, True])
         self.assertEqual(steps['thread lines in All'], [4])
         self.assertEqual(steps['file actions'], ['Accept file', 'Unaccept file'])
         self.assertEqual(steps['after unaccept'][0][:2], ['', 'Accept'])

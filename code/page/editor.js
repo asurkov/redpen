@@ -186,6 +186,11 @@ export class DiffView {
     this.comparer = monaco.editor.createDiffEditor(unseen, { ignoreTrimWhitespace: false, renderSideBySide: false, readOnly: true });
     this.comparerRetired = [];
     this.marginMarks = this.shown.createDecorationsCollection();
+    // The lines of the changes accepted already, muted (page.css); the removed ones, which the editor draws in
+    // zones of its own, are muted in those, anew each time it draws them.
+    this.acceptedLines = this.shown.createDecorationsCollection();
+    this.acceptedChanges = new Set();
+    this.shown.onDidChangeViewZones(() => this.muteRemoved());
     this.zoneIds = [];
     // The threads' zones, what they were drawn from, and what follows their boxes' heights.
     this.threadZones = [];
@@ -898,8 +903,17 @@ export class DiffView {
       this.dropWidget('offer');
       this.isRemovedOffered = false;
     }
-    this.marginMarks.set(this.isDiffHidden ? this.changes.map(marginMark) : []);
-    const zones = this.isDiffHidden || this.isEditing ? [] : this.changes.map(change => this.bar(change));
+    // How far the review of each is, where they have it (reviewOf); not known of a text being typed in.
+    const reviews = this.changes.map(change => (this.isEditing ? null : this.reviewOf?.(change)));
+    this.acceptedChanges = new Set(this.changes.filter((change, index) => reviews[index]?.state === 'accepted'));
+    const isAccepted = change => this.acceptedChanges.has(change);
+    this.marginMarks.set(this.isDiffHidden ? this.changes.map(change => marginMark(change, isAccepted(change))) : []);
+    this.acceptedLines.set(this.isDiffHidden ? [] : this.changes.filter(change => isAccepted(change) && change.modifiedEndLineNumber > 0).map(change => ({
+      range: new monaco.Range(change.modifiedStartLineNumber, 1, change.modifiedEndLineNumber, 1),
+      options: { isWholeLine: true, className: 'acceptedLine' },
+    })));
+    this.muteRemoved();
+    const zones = this.isDiffHidden || this.isEditing ? [] : this.changes.map((change, index) => this.bar(change, reviews[index]));
     this.bars = zones.map(zone => zone.firstChild);
     this.drawYielded();
     this.shown.changeViewZones(accessor => {
@@ -914,7 +928,7 @@ export class DiffView {
       }));
     });
     // With the diff hidden the changes' marks are the margin's (marginMark()), told to the strip for their room alone.
-    this.strip.show(this.changes.map(change => stripPart(change, this.isDiffHidden)), this.isDiffHidden);
+    this.strip.show(this.changes.map(change => stripPart(change, this.isDiffHidden, isAccepted(change))), this.isDiffHidden);
     if (!changes) {
       // The editor has not compared the texts yet: it says so again once it has.
       return;
@@ -937,7 +951,16 @@ export class DiffView {
     }
   }
 
-  bar(change) {
+  // Mutes the removed lines of the changes accepted already: the editor's zones of removed lines stand in the
+  // order of their changes. While those drawn are not these changes', none is, and it is told once they are.
+  muteRemoved() {
+    const zones = [...(this.shown.getDomNode()?.querySelectorAll('.view-zones > .line-delete') || [])];
+    const changes = this.changes.filter(change => change.originalEndLineNumber > 0);
+    zones.forEach((zone, index) => zone.classList.toggle('accepted', zones.length === changes.length && this.acceptedChanges.has(changes[index])));
+  }
+
+  // review: how far the change's review is, where each has its own (reviewOf).
+  bar(change, review) {
     // The editor sets the zone node's own display, so the row of buttons is a child of it; the
     // z-index lifts it over the text layer, which else takes its clicks.
     const zone = document.createElement('div');
@@ -950,7 +973,6 @@ export class DiffView {
     }
     // Where each change has its own actions: how far its review is, said first, then those actions, and its
     // own ways on (Show since).
-    const review = this.reviewOf?.(change);
     if (review) {
       bar.classList.add(review.state);
       if (review.said) {
@@ -2252,12 +2274,13 @@ function holds(change, line) {
 }
 
 // A change as the strip takes it (CodeStrip's show()): its lines shown and, but with the diff hidden, those removed,
-// which the editor shows after the line before them; hidden, lines removed alone stand at that line.
-function stripPart(change, isDiffHidden) {
+// which the editor shows after the line before them; hidden, lines removed alone stand at that line. isAccepted: its marks are faded.
+function stripPart(change, isDiffHidden, isAccepted) {
   const isAnyLeft = change.modifiedEndLineNumber > 0;
   const isAnyRemoved = change.originalEndLineNumber > 0 && !isDiffHidden;
   const hasLines = isAnyLeft || isDiffHidden;
   return {
+    isAccepted,
     start: hasLines ? firstLineOf(change) : 0,
     end: hasLines ? lastLineOf(change) : 0,
     removedAfter: isAnyLeft ? change.modifiedStartLineNumber - 1 : change.modifiedStartLineNumber,
@@ -2266,15 +2289,17 @@ function stripPart(change, isDiffHidden) {
 }
 
 // A change's mark in the margin, with the diff hidden: a bar beside its lines, green for added ones
-// and blue for changed ones, or, for lines removed alone, a red notch where they were.
-function marginMark(change) {
+// and blue for changed ones, or, for lines removed alone, a red notch where they were; faded and thinner for one
+// accepted already.
+function marginMark(change, isAccepted) {
   const { Left } = monaco.editor.OverviewRulerLane;
+  const accepted = isAccepted ? ' acceptedMark' : '';
   if (!(change.modifiedEndLineNumber > 0)) {
     const isAtTop = change.modifiedStartLineNumber < 1;
     const line = Math.max(1, change.modifiedStartLineNumber);
     return {
       range: new monaco.Range(line, 1, line, 1),
-      options: { linesDecorationsClassName: isAtTop ? 'removedMark atTop' : 'removedMark', overviewRuler: { color: rulerColor('removed'), position: Left } },
+      options: { linesDecorationsClassName: `removedMark${isAtTop ? ' atTop' : ''}${accepted}`, overviewRuler: { color: rulerColor('removed'), position: Left } },
     };
   }
   const isAdded = !(change.originalEndLineNumber > 0);
@@ -2282,7 +2307,7 @@ function marginMark(change) {
     range: new monaco.Range(change.modifiedStartLineNumber, 1, change.modifiedEndLineNumber, 1),
     options: {
       isWholeLine: true,
-      linesDecorationsClassName: isAdded ? 'addedMark' : 'changedMark',
+      linesDecorationsClassName: `${isAdded ? 'addedMark' : 'changedMark'}${accepted}`,
       overviewRuler: { color: rulerColor(isAdded ? 'added' : 'changed'), position: Left },
     },
   };

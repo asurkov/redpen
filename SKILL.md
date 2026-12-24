@@ -75,9 +75,9 @@ the remote, and its link on GitHub, in the PR or to its Google Doc: a pick, by a
 copies and closes the menu, and Copy says **Copied** a moment. In a review that is not of docs
 alone, a doc shown rendered has the same ends and states, **Reviewed** picking which changes show open.
 **Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
-everything, the file before the review against it now, each change with its state: "Accepted" with
-**Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and **Show since** (what
-changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
+everything, the file before the review against it now, each change with its state: "✓ Accepted", its
+lines muted, with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and
+**Show since** (what changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
 **Accept** for what of them is pending and **Unaccept** for what is accepted. Text selected in a change's
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
 Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest.

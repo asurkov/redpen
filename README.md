@@ -229,7 +229,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   between the two ends, `reviewed_parts()`): one to review shows in its colours; one accepted is
   *settled*, read as the doc does now, what it removed out of sight and what it added unmarked, with a
   pair of faint corner marks in the margin beside its block, at its top and its foot (blocks removed alone: a tick there). It reads so from the moment it is accepted, though it stays the current one; a click on its block makes it current with its diff shown again, and its toolbar's **Hide diff** and **Show diff** go from one to the other. Reviewed picks which changes show
-  open and which `n` and `p` stop at: off, those to review, the accepted settled; on, every one. An edit made after an accept shows to review again, where
+  open and which `n` and `p` stop at: off, those to review, the accepted settled; on, every one, the accepted
+  ones' marks muted. An edit made after an accept shows to review again, where
   it is, and its change says why under it: "Edited since you accepted" where lines accepted were changed
   or removed since (`earlier_accept()`), "Accepted in part" where what waits is lines beside or among them. **Show since** there
   shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since**, in
@@ -379,8 +380,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   does, its review being there; **Since** in its file bar says so, and turned off compares the whole change
   all the same.
 - **All** is everything the session changed, pending or accepted, in colour as in Pending: added lines
-  green, removed ones red. Each change's bar says how far its review is and has what that comes to:
-  **Accept** for one to review, "Accepted" with **Unaccept**, "To review again" with **Accept** and
+  green, removed ones red. Those of a change accepted already are muted, their colours faint and the text in
+  full ink, their marks in the strip faded, and with Diff off those in the margin faded and thin; one to
+  review again keeps its colours, and while the file is edited all do. Each change's bar says how far
+  its review is and has what that comes to:
+  **Accept** for one to review, "✓ Accepted" with **Unaccept**, "To review again" with **Accept** and
   **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
   shows what changed since alone, as Pending does, Reviewed left on, with **Since** in the file bar while it
   lasts, which goes back to the whole change; another file ends it. A file whose accepted change was undone

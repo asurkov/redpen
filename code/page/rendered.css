@@ -169,6 +169,31 @@ dd.blk {
   margin-top: 0;
 }
 
+/* A change accepted already and shown with its diff all the same (Reviewed on, or a click on it): the same marks,
+   muted beside those of a change to review. */
+ins.accepted {
+  background: color-mix(in srgb, var(--added) 6%, transparent);
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--added) 45%, transparent);
+}
+
+del.accepted {
+  background: color-mix(in srgb, var(--removed) 5%, transparent);
+  color: var(--dim);
+}
+
+ins.accepted.current {
+  background: color-mix(in srgb, var(--added) 12%, transparent);
+}
+
+del.accepted.current {
+  background: color-mix(in srgb, var(--removed) 10%, transparent);
+}
+
+ins.accepted img,
+del.accepted img {
+  outline-width: 1px;
+}
+
 /* A change accepted reads as the doc does now (settled): what it removed out of sight, what it added
    unmarked, a rewritten block's old text gone. The block it is in has corner marks in the margin, a small
    bracket at its top and one at its foot, faint, where a change to review has its colours and a bar would
@@ -300,6 +325,10 @@ th.reviewed::after {
   padding: 0 7px;
   color: var(--dim);
   font-size: 11px;
+}
+
+.chip .said.accepted::before {
+  content: '✓ ';
 }
 
 /* The threads of what is current, in the doc under it and its buttons (RenderedView.placeThreads()): the

@@ -13,6 +13,8 @@
 const boxHeightLeast = 32;
 const markHeightLeast = 3;
 const markGapLeast = 2;
+// How much of its colour the mark of a change accepted already keeps.
+const acceptedShare = 0.35;
 
 const scrollbarWidth = 14;
 const laneWidth = 15;
@@ -27,6 +29,7 @@ export class CodeStrip {
     this.colorOf = colorOf;
     this.colors = new Map();
     this.changes = [];
+    this.acceptedStarts = new Set();
     this.decorations = [];
     this.scale = stripScale(0, 0, []);
     this.node = root.appendChild(document.createElement('div'));
@@ -47,9 +50,11 @@ export class CodeStrip {
 
   // The file's changes, in order: {start, end}, the lines shown it has, none for lines removed alone;
   // {removedAfter, removedCount}, the line its removed lines are shown after, 0 for the top, and how many are.
+  // isAccepted: accepted already, its marks faded.
   // isMarkedElsewhere: the editor's decorations mark them, and the strip is told of them for their room alone.
   show(changes, isMarkedElsewhere = false) {
     this.changes = changes;
+    this.acceptedStarts = new Set(changes.filter(({ isAccepted }) => isAccepted).map(({ start }) => start));
     this.isMarkedElsewhere = isMarkedElsewhere;
     this.measure();
     this.readDecorations();
@@ -77,11 +82,11 @@ export class CodeStrip {
     const lineCount = this.editor.getModel().getLineCount();
     // A change found in the text before may be past the end of the one shown now, until it is compared.
     const topOf = line => this.editor.getTopForLineNumber(Math.min(line, lineCount));
-    this.parts = this.changes.map(({ start, end, removedAfter, removedCount }) => {
+    this.parts = this.changes.map(({ start, end, removedAfter, removedCount, isAccepted }) => {
       const added = start ? { top: topOf(start), bottom: topOf(end) + lineHeight } : null;
       const removedTop = removedAfter ? topOf(removedAfter) + lineHeight : 0;
       const removed = removedCount ? { top: removedTop, bottom: removedTop + removedCount * lineHeight } : null;
-      return { added, removed, top: (removed || added).top, bottom: (added || removed).bottom };
+      return { isAccepted, added, removed, top: (removed || added).top, bottom: (added || removed).bottom };
     });
     const { height } = this.editor.getLayoutInfo();
     this.scale = stripScale(this.editor.getScrollHeight(), height, this.parts);
@@ -111,9 +116,10 @@ export class CodeStrip {
     const context = this.canvas.getContext('2d');
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    const fill = (part, color, [left, across]) => {
+    const fill = (part, color, [left, across], isAccepted = false) => {
       const mark = markInStrip(this.scale, scrollTop, part);
       const top = rounded(mark.top);
+      context.globalAlpha = isAccepted ? acceptedShare : 1;
       context.fillStyle = this.colorAt(color);
       context.fillRect(left, top, across, rounded(mark.bottom) - top);
     };
@@ -131,14 +137,15 @@ export class CodeStrip {
       // The changes' own, with the diff hidden, take the width the lines removed and added have else.
       const isChange = this.isMarkedElsewhere && position === monaco.editor.OverviewRulerLane.Left;
       fill(lines(range.startLineNumber, range.endLineNumber), color,
-        isChange ? [scrollbarWidth, 2 * laneWidth] : scrollbarLanes[position] || [1, scrollbarWidth - 1]);
+        isChange ? [scrollbarWidth, 2 * laneWidth] : scrollbarLanes[position] || [1, scrollbarWidth - 1],
+        isChange && this.acceptedStarts.has(range.startLineNumber));
     }
-    for (const { removed, added } of this.isMarkedElsewhere ? [] : this.parts) {
+    for (const { removed, added, isAccepted } of this.isMarkedElsewhere ? [] : this.parts) {
       if (removed) {
-        fill(removed, 'redpen.removed', [scrollbarWidth, laneWidth]);
+        fill(removed, 'redpen.removed', [scrollbarWidth, laneWidth], isAccepted);
       }
       if (added) {
-        fill(added, 'redpen.added', [scrollbarWidth + laneWidth, laneWidth]);
+        fill(added, 'redpen.added', [scrollbarWidth + laneWidth, laneWidth], isAccepted);
       }
     }
   }

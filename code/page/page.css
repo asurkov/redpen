@@ -825,6 +825,22 @@ body.listHidden #splitter {
   font-size: 11px;
 }
 
+/* The list's own ✓, so that an accepted change is not told by its colours alone. */
+.changeBar.accepted .said::before {
+  content: '✓ ';
+}
+
+/* The lines of a change accepted already, muted beside those still to review: the editor's own colours of
+   lines and words added and removed, faint, the text on them in full ink. The lines added are the rows that
+   have the mark (drawBars() in editor.js), the removed ones the editor's zone of them (muteRemoved()). */
+#editor .view-overlays > div:has(> .acceptedLine),
+#editor .line-delete.accepted {
+  --vscode-diffEditor-insertedLineBackground: color-mix(in srgb, var(--added) 6%, transparent);
+  --vscode-diffEditor-insertedTextBackground: color-mix(in srgb, var(--added) 9%, transparent);
+  --vscode-diffEditor-removedLineBackground: color-mix(in srgb, var(--removed) 5%, transparent);
+  --vscode-diffEditor-removedTextBackground: color-mix(in srgb, var(--removed) 8%, transparent);
+}
+
 /* The current change, the one the keys act on: its bar, in a faint tone of what is chosen elsewhere (the
    open file's row, the view's tab), its Accept filled, the keys after the buttons' words, and an edge
    along its lines in the accent. */
@@ -875,6 +891,18 @@ body.unfocused .changeBar.current::after {
 .removedMark.atTop::after {
   top: -4px;
   bottom: auto;
+}
+
+/* Of a change accepted already: thinner, and faded. */
+.addedMark.acceptedMark,
+.changedMark.acceptedMark {
+  border-left-width: 1px;
+  opacity: 0.6;
+}
+
+.removedMark.acceptedMark::after {
+  border-left-width: 3px;
+  opacity: 0.6;
 }
 
 .commentedLine {
