@@ -1281,9 +1281,9 @@ hooks, so the plugin stands for both redpen's hooks and the mod. What differs:
   shell that first started it. The record's title is the session's in OpenCode.
 - A comment reaches OpenCode at once while the session is idle, else as its turn ends: the plugin sends "2
   new comments on the review page.", and hands the comments over as that turn starts. It runs with
-  OpenCode's service, for each session something ran in since the service started; in one opened again
-  after that, comments come with your next message, and Commit drafts nothing before it. No `--wait`
-  command is kept.
+  OpenCode's service (with `--standalone`, while that OpenCode is open), for each session something ran in
+  since it started; in one opened again after that, comments come with your next message, and Commit drafts
+  nothing before it. No `--wait` command is kept.
 - Describe and Commit's message are asked over the session's conversation, outside the chat
   (`session.generate`), as the mod asks a fork of Claude's.
 - Nothing stands for the rest of the mod: no row above the prompt, no review opened as a turn ends, no
@@ -1304,11 +1304,14 @@ Claude Code and Codex ones there:
 mkdir -p ~/.config/opencode/skills && ln -s ~/.claude/skills/redpen/opencode ~/.config/opencode/skills/redpen
 ```
 
-Where your `opencode.json` has OpenCode ask before shell commands, this entry of its `permissions`, after
-the one that asks (the last that matches wins), lets `review.py` run without asking:
+Where your `opencode.json` has OpenCode ask before shell commands, these entries of its `permissions`, after
+the one that asks (the last that matches wins), let `review.py` run without asking: as the skill writes the
+command, and as the comments handed over do, with your home folder's path for `/Users/you`. With the first
+alone, a session waits at OpenCode's prompt to answer each comment:
 
 ```json
-{ "action": "shell", "resource": "python3 ~/.claude/skills/redpen/code/review.py *", "effect": "allow" }
+{ "action": "shell", "resource": "python3 ~/.claude/skills/redpen/code/review.py *", "effect": "allow" },
+{ "action": "shell", "resource": "python3 /Users/you/.claude/skills/redpen/code/review.py *", "effect": "allow" }
 ```
 
 Its tests: `node --test ~/.claude/skills/redpen/opencode/tests/plugin.test.js`.
