@@ -167,7 +167,7 @@ export const renderedFileView = {
 };
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
-// threadBox, threadLines, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
+// threadBox, threadLines, sinceOf, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
 // drawProgress, open, openPlain}.
 export function createRenderedView(given) {
   shell = given;
@@ -1558,8 +1558,14 @@ function drawRenderedThreads(isForced = false) {
       const [first, last] = thread.key === state.key ? threadLines(thread) : [thread.start, thread.end];
       const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
-      const on = words ? `On “${words}”` : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
-      head.append(span('place', thread === lost ? `${on}, which the doc does not show: v shows it in the source` : on), span('spring', ''));
+      // Lines that are gone, as After in its fold says too (sinceFold() in editor.js), have no number now: the one
+      // it is placed at is another text's.
+      const since = shell.sinceOf(thread);
+      const isGone = Boolean(since) && !since.now.trim();
+      const on = words ? `On “${words}”${isGone ? ', now gone' : ''}`
+        : isGone ? `On ${since.was.trim().includes('\n') ? 'lines' : 'a line'} now gone`
+          : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
+      head.append(span('place', thread === lost && !isGone ? `${on}, which the doc does not show: v shows it in the source` : on), span('spring', ''));
       // One Close for them all, on the first: it puts every one of them away. Beside it ‹ and ›, from the
       // thread stepped to, else this one.
       if (thread === threads.find(other => !other.isFile)) {
