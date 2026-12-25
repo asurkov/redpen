@@ -3418,11 +3418,13 @@ function pageThread(thread, writing, on) {
 // where they read otherwise; now is '' where they were deleted and nothing was put there (isGone, isThreadGone()):
 // what stands at their number then is other text, moved up. Null where they read the same, and where it cannot be told
 // (a thread on a whole file, a folder or an overview item, on another file than the open one, on the text
-// before, which does not change). Its place is between the lines that stood over and under it when it was
+// before, which does not change); and of a draft of a reply, whose lines are its thread's, which says so in the
+// same box. Its place is between the lines that stood over and under it when it was
 // made (before, after), which hold when its own lines were rewritten; else its lines as placed.
 function sinceOf(thread) {
   const text = thread && thread.key === state.key && !thread.isFile ? state.opened?.texts?.[thread.side]?.text : null;
-  if (typeof text !== 'string' || typeof thread.quote !== 'string' || !thread.quote.trim() || !(thread.start >= 1)) {
+  if (typeof text !== 'string' || typeof thread.quote !== 'string' || !thread.quote.trim() || !(thread.start >= 1)
+    || isNestedReply(thread, state.threads)) {
     return null;
   }
   const plain = said => said.replace(/\s+/g, ' ').trim();

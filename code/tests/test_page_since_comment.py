@@ -96,6 +96,9 @@ const helpers = `
       // The lines of the source washed so.
       washedLines: document.querySelectorAll('#editor .commentedLine').length,
       line: fold.querySelector('summary > span').textContent,
+      // The folds in its box, and the draft of a reply there.
+      folds: words(fold.closest('.thread').querySelectorAll('.since > summary > span:first-child')),
+      reply: fold.closest('.thread').querySelector('.thread .draftCard')?.textContent,
       isOpen: fold.open,
       isSwitchShown: at.width > 0,
       isSwitchWithin: at.left >= line.left && at.right <= line.right + 0.5,
@@ -290,6 +293,9 @@ class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):
         super().setUp()
 
     def test_a_cl_s_threads_have_it_a_resolved_one_too(self):
+        subprocess.run([sys.executable, str(scratch.code / 'review.py'), '--draft', self.session, '--session', self.owner],
+                       input=json.dumps({'comments': [{'thread': 'gr-c1', 'text': 'A REPLY to it.'}]}),
+                       capture_output=True, text=True, timeout=60, env=self.env, check=True)
         steps = driven(self, self.profile, self.ws, f'{self.base}/code/s/{self.session}/', gerrit_steps)
         for name in ('open', 'resolved'):
             with self.subTest(name):
@@ -298,6 +304,9 @@ class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):
                 self.assertTrue(shown['diff']['went'] and shown['diff']['came'])
                 self.assertEqual((shown['before']['pressed'], shown['before']['text']), (['Before'], 'line 160'))
                 self.assertEqual((shown['after']['pressed'], shown['after']['text']), (['After'], 'LINE 160 in the work tree'))
+        # Once in a thread's box, for the draft of a reply in it too, which is on the same lines.
+        self.assertIn('A REPLY to it.', steps['open']['diff']['reply'] or '')
+        self.assertEqual(steps['open']['diff']['folds'], ['Changed since the comment'])
         # One whose line was deleted says so, not the line over it, which the thread stands on.
         self.assertEqual([steps['deleted'][name]['text'] for name in ('before', 'after')],
                          ['a line deleted since', 'The lines are gone, with nothing in their place'])
