@@ -3611,7 +3611,8 @@ def quoted(h, session, key, body):
     list it is an item of, a spec's terms. It takes those lines' place where they are what became of it: the
     lines around them are still the ones the quote was between (isInPlace), or they read like it. Else what was
     quoted is gone and they are only what stands there now, and the quote, part of a sentence maybe, would read
-    as words of theirs: it is a block of its own, at the text's end."""
+    as words of theirs: it is a block of its own, at the text's end. So it is where the lines were deleted with
+    nothing in their place (isGone), and after is '' then, whatever stands at their number now."""
     side, first, last, was = (body.get(name) for name in ('side', 'first', 'last', 'was'))
     if side not in sides or type(first) is not int or type(last) is not int or not 1 <= first <= last or not isinstance(was, str):
         raise Refusal(400, 'No such lines.')
@@ -3628,7 +3629,8 @@ def quoted(h, session, key, body):
         top = review.top()
         index = spec_index(path, top, review.spec_commits())
         lines, quote = now.split('\n'), was.split('\n')
-        is_apart = body.get('isInPlace') is not True and not diff.similarity(was, '\n'.join(lines[first - 1:last]))
+        is_gone = body.get('isGone') is True
+        is_apart = is_gone or body.get('isInPlace') is not True and not diff.similarity(was, '\n'.join(lines[first - 1:last]))
         if is_apart:
             opening, closing = ('<div data-quoted>', '</div>') if index else ('', '')
             # Its indent is that of the list it was in, and would make it a block of code.
@@ -3664,6 +3666,8 @@ def quoted(h, session, key, body):
              for *of, text, places in zip(marked, pages, (then, now), ((start, start + len(quote) - 1), (first, last))) if None not in of]
     if len(parts) < 2 or None in parts:
         return {}
+    if is_gone:
+        parts[1] = []
     if is_apart and index:
         box = re.fullmatch(r'<div data-quoted\b[^>]*>(.*)</div>', ''.join(block for _, block in parts[0]).strip(), re.S)
         if not box:

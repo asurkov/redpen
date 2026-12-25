@@ -132,6 +132,10 @@ steps.after = await press('REWORDED', 'After');
 await stepTo('EMPTIED', 'text');
 steps.other = await said('EMPTIED');
 steps.blank = await press('EMPTIED', 'After');
+await stepTo('DELETED', 'doc');
+steps.deletedDiff = await said('DELETED');
+steps.deletedBefore = await press('DELETED', 'Before');
+steps.deletedAfter = await press('DELETED', 'After');
 await stepTo('REWORDED', 'doc');
 // Its line closes the fold and opens it, its switch as it was.
 const toggle = `(foldOf('REWORDED').querySelector('summary > span').click(), true)`;
@@ -152,6 +156,7 @@ await until(`document.querySelector('#rendered').hidden && since('REWORDED')?.ki
 steps.inSource = await said('REWORDED');
 steps.sourceBefore = await press('REWORDED', 'Before');
 steps.sourceDiff = await press('REWORDED', 'Diff');
+steps.deletedInSource = await said('DELETED');
 """
 
 # A CL's threads in the source: an open one and a resolved one, opened.
@@ -166,7 +171,7 @@ await until(`(() => {
   return Boolean(fold?.open && since('RESOLVED since'));
 })()`, 'the resolved thread opened');
 await sleep(500);
-for (const [name, text] of [['open', 'STILL open'], ['resolved', 'RESOLVED since']]) {
+for (const [name, text] of [['open', 'STILL open'], ['resolved', 'RESOLVED since'], ['deleted', 'DELETED since']]) {
   steps[name] = { diff: await said(text), before: await press(text, 'Before'), after: await press(text, 'After') };
 }
 """
@@ -199,13 +204,16 @@ class ChangedSinceYourComment(unittest.TestCase):
     def test_a_doc_s_lines_show_rendered_in_the_doc_and_as_they_are_in_the_source(self):
         top = repo({'c.md': '# Doc\n\nFirst.\n\nLast.\n'})
         asked = 'The **old note** says what disconnecting does.'
-        write(top, {'c.md': f'# Doc\n\nFirst.\n\n{asked}\n\nMiddle.\n\nA line that goes.\n\nLast one.\n'})
+        deleted = 'A note that is **deleted** whole.'
+        write(top, {'c.md': f'# Doc\n\nFirst.\n\n{asked}\n\nMiddle.\n\nA line that goes.\n\nLast one.\n\n{deleted}\n\nUnder it, moved up.\n\nEnd.\n'})
         rv = reviewed(top)
         key = listed(rv)['c.md']['key']
         rv.comment({'key': key, 'side': 'disk', 'start': 5, 'end': 5, 'quote': asked, 'text': 'REWORDED it is', 'before': 'First.', 'after': 'Middle.'})
         rv.comment({'key': key, 'side': 'disk', 'start': 9, 'end': 9, 'quote': 'A line that goes.', 'text': 'EMPTIED it is'})
-        # The agent's answer: another note in its place, and nothing in the other's.
-        write(top, {'c.md': '# Doc\n\nFirst.\n\nA **new note** is about keys left over from earlier.\n\nMiddle.\n\n\n\nLast one.\n'})
+        rv.comment({'key': key, 'side': 'disk', 'start': 13, 'end': 13, 'quote': deleted, 'text': 'DELETED it is', 'before': 'Last one.', 'after': 'Under it, moved up.'})
+        # The agent's answer: another note in its place, nothing in the second's, and the third deleted, the
+        # line under it now at its number.
+        write(top, {'c.md': '# Doc\n\nFirst.\n\nA **new note** is about keys left over from earlier.\n\nMiddle.\n\n\n\nLast one.\n\nUnder it, moved up.\n\nEnd.\n'})
         steps = self.stepped(rv.session, doc_steps)
         now, was = 'A new note is about keys left over from earlier.', 'The old note says what disconnecting does.'
         first = steps['first']
@@ -219,7 +227,12 @@ class ChangedSinceYourComment(unittest.TestCase):
                          [(['Before'], was, ['old note']), (['After'], now, ['new note'])])
         # A thread's switch is its own.
         self.assertEqual(steps['other']['pressed'], ['Diff'])
-        self.assertEqual(steps['blank']['text'], 'Nothing: the lines are blank now')
+        gone = 'The lines are gone, with nothing in their place'
+        self.assertEqual(steps['blank']['text'], gone)
+        # Deleted, not what moved up to their number: in the doc and in the source.
+        self.assertEqual((steps['deletedBefore']['text'], steps['deletedBefore']['strong']), ('A note that is deleted whole.', ['deleted']))
+        self.assertNotIn('moved up', steps['deletedDiff']['text'])
+        self.assertEqual((steps['deletedAfter']['text'], steps['deletedInSource']['text']), (gone, gone))
         self.assertEqual((steps['closed']['isOpen'], steps['closed']['isSwitchShown']), (False, False))
         self.assertEqual((steps['opened']['isOpen'], steps['opened']['pressed']), (True, ['After']))
         self.assertTrue(steps['narrow']['isSwitchWithin'] and steps['narrow']['isShownWithin'], steps['narrow'])
@@ -235,12 +248,15 @@ class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):
     test_an_answer_and_a_draft_show_in_their_threads_and_nothing_else_moves = None
 
     def setUp(self):
-        said = lambda id, text, is_open: {'id': id, 'patch_set': 1, 'line': 160, 'message': text, 'unresolved': is_open,
-                                          'updated': '2026-12-01 10:00:00.000000000', 'author': {'name': 'Ana'}}
+        said = lambda id, text, is_open, line=160: {'id': id, 'patch_set': 1, 'line': line, 'message': text, 'unresolved': is_open,
+                                                    'updated': '2026-12-01 10:00:00.000000000', 'author': {'name': 'Ana'}}
         lines = [f'line {n}' if n != 150 else 'LINE 150 in the patch set' for n in range(1, 301)]
+        # In the patch set only, under line 163: deleted since.
+        lines.insert(163, 'a line deleted since')
         for told in (mock.patch.object(test_page_answered.Gerrit, 'files', {'a.cc': '\n'.join(lines) + '\n'}),
                      mock.patch.object(test_page_answered.Gerrit, 'comments',
-                                       {'a.cc': [said('c1', 'STILL open', True), said('c2', 'RESOLVED since', False)]})):
+                                       {'a.cc': [said('c1', 'STILL open', True), said('c2', 'RESOLVED since', False),
+                                                 said('c3', 'DELETED since', True, 164)]})):
             told.start()
             self.addCleanup(told.stop)
         super().setUp()
@@ -254,6 +270,10 @@ class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):
                 self.assertTrue(shown['diff']['went'] and shown['diff']['came'])
                 self.assertEqual((shown['before']['pressed'], shown['before']['text']), (['Before'], 'line 160'))
                 self.assertEqual((shown['after']['pressed'], shown['after']['text']), (['After'], 'LINE 160 in the work tree'))
+        # One whose line was deleted says so, not the line over it, which the thread stands on.
+        self.assertEqual([steps['deleted'][name]['text'] for name in ('before', 'after')],
+                         ['a line deleted since', 'The lines are gone, with nothing in their place'])
+        self.assertEqual(steps['deleted']['diff']['came'], [])
 
 
 def driven(test, profile, ws, page, steps):

@@ -1860,6 +1860,32 @@ class Revisions(unittest.TestCase):
                            line(15, 'b.md', 'RIGHT', 1, 'Settled.', '@@ -1 +1 @@\n-b1\n+B1')],
                 'issue': [], 'reviews': [{'id': 2, 'state': 'PENDING'}]}
 
+    def test_an_outdated_thread_on_github_says_its_lines_are_gone_where_they_were_deleted_with_nothing_put_there(self):
+        note = lambda words: f'<p>\n{words}\n</p>\n'
+        long = [f'l{n}\n' for n in range(1, 21)]
+        text = lambda *notes, edited='l10\n': ''.join(long[:5] + list(notes) + long[5:9] + [edited] + long[10:])
+        made_on = self.committed({'long.md': text(note('first'), note('second'))}, on=self.head)
+        # The first of the two notes deleted since, the second moved up into its lines; and l10 reworded.
+        rv = self.reviewed(self.committed({'long.md': text(note('second'), edited='l10 reworded\n')}, on=made_on))
+        said = lambda id, start, line, hunk, commit=made_on: {
+            'id': id, 'path': 'long.md', 'side': 'RIGHT', 'line': None, 'original_line': line, 'original_start_line': start,
+            'original_commit_id': commit, 'diff_hunk': '@@ -1 +1 @@\n' + '\n'.join(f'+{each}' for each in hunk), 'body': 'Why?',
+            'user': {'login': 'ana'}, 'created_at': f'2026-12-01T10:0{id % 10}:00Z'}
+        write(rv.folder, {'github.json': json.dumps({'checked': time.time(), 'threads': [], 'data': {'issue': [], 'reviews': [], 'review': [
+            said(21, 6, 8, ['<p>', 'first', '</p>']), said(22, None, 7, ['first']), said(23, None, 16, ['l10']),
+            said(24, 9, 11, ['<p>', 'second', '</p>']), said(25, None, 7, ['first'], '0' * 40)]}})})
+        rv.source.add_drafts({'comments': [{'thread': 'gh-21', 'text': 'Dropped.'}]})
+        threads = rv.listing()['threads']
+        self.assertEqual({thread['id']: thread.get('isGone') for thread in threads if thread['id'].startswith('gh-')},
+                         # Reworded, still there, or on a commit the clone has not: nothing is said.
+                         {'gh-21': True, 'gh-22': True, 'gh-23': None, 'gh-24': None, 'gh-25': None})
+        # The reply drafted to one, on the same lines, says so too.
+        self.assertEqual([thread.get('isGone') for thread in threads if thread.get('replyTo')], [True])
+        # A commit the clone has not is asked of git once.
+        with git_asked() as asked:
+            rv.listing()
+        self.assertEqual([args for args in asked if 'cat-file' in args], [])
+
     def test_a_draft_whose_thread_was_answered_and_resolved_on_github_since_leaves_the_drafts(self):
         cache = lambda data, resolved: write(self.rv.folder, {'github.json': json.dumps(
             {'data': data, 'checked': time.time(), 'threads': [{'id': 'T11', 'root': 11, 'resolved': resolved}]})})
@@ -2801,6 +2827,8 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(on('gr-c4'), (4, 4, 'three', True))
         # The page leaves the outdated one there, and finds the other by its quote.
         self.assertEqual([threads[id].get('isPlaced') for id in ('gr-c1', 'gr-c4')], [None, True])
+        # The lines that stood over and under it in its patch set tell the page what is there now, or that nothing is.
+        self.assertEqual([threads['gr-c4'].get(name) for name in ('before', 'after')], ['TWO', 'four'])
         # The page loading reads the work tree again; the CL's own review is untouched.
         write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
         with mock.patch.object(review.KINDS['revisions'].threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target)):
@@ -4637,6 +4665,13 @@ class QuotedRendered(unittest.TestCase):
         self.assertEqual((self.words(made['before']), self.words(made['after'])), ('an item of a list, gone', 'Over it. Nothing alike now. Under it.'))
         self.assertIn('<li>', made['before'])
         self.assertNotIn('<pre', made['before'])
+
+    def test_a_quote_that_was_deleted_has_nothing_after_whatever_stands_at_its_number(self):
+        rv = self.reviewed_doc('Over it.\n\nA note like the one quoted here.\n')
+        made = self.quoted(rv, 'a.md', 'A note like the one before it.', (3, 3), isGone=True)[1]
+        self.assertEqual((self.words(made['before']), made['after']), ('A note like the one before it.', ''))
+        self.assertIn('A note like the one before it.', self.words(made['diff']))
+        self.assertNotIn('quoted here', self.words(made['diff']))
 
     def test_of_a_long_list_item_the_part_quoted_shows_alone(self):
         rv = self.reviewed_doc('1. First step.\n\n2. The step itself.\n\n   A note in it, reworded a little.\n\n   More of the step.\n')

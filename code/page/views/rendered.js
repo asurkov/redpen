@@ -439,8 +439,8 @@ const quotedRenders = new Map();
 // The lines a thread quotes, as they were and as they are (since, the page's sinceOf()), as the doc shows them,
 // for the thread's fold (sinceFold() in editor.js): {views, made}, views null till they are rendered, or for good
 // where it cannot be told what they render as. One that failed is asked for again as its thread is next drawn.
-function quotedRender({ key, side }, { was, lines: [first, last], isInPlace }) {
-  const asking = { side, sha: state.opened.texts[side].sha, first, last, was, isInPlace };
+function quotedRender({ key, side }, { was, lines: [first, last], isInPlace, isGone }) {
+  const asking = { side, sha: state.opened.texts[side].sha, first, last, was, isInPlace, isGone };
   const name = JSON.stringify([key, asking]);
   if (!quotedRenders.has(name)) {
     const render = { views: null };

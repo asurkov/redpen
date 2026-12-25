@@ -1523,8 +1523,7 @@ class Source:
             # moved since, and the draft may be of the CL's other review, whose lines are others.
             where = {name: (answered or c).get(name) for name in placed_by}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
-            if answered and answered.get('isPlaced'):
-                where['isPlaced'] = True
+            where.update({name: True for name in ('isPlaced', 'isGone') if answered and answered.get(name)})
             out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
                         **({'replyTo': c['replyTo'], 'replyToAuthor': answered['entries'][-1].get('author') if answered else None}
                            if c.get('replyTo') else {}),
@@ -2035,7 +2034,7 @@ class GitHub:
         """Where a GitHub line comment is in the review's texts: its file, its side (the head's text, disk,
         for GitHub's right side; the base's, orig, for its left), its lines, and the lines it quotes, the
         last of its diff hunk on that side; an outdated one (no line in GitHub's head now) by its old lines,
-        and with none, on the whole file."""
+        said to be gone (isGone) where they were deleted, and with none, on the whole file."""
         record = self.source.review.record
         path = str(pathlib.Path(self.of['repo']) / comment['path'])
         side = 'orig' if comment.get('side') == 'LEFT' else 'disk'
@@ -2050,7 +2049,15 @@ class GitHub:
         # stood at, as the page shows a comment on removed lines.
         place = (on_newer(redpen.read_bytes(record / 'review/orig' / k), redpen.read_bytes(record / 'head' / k), start, end)
                  if side == 'orig' and end else {'side': side, 'start': start, 'end': end})
-        return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': comment.get('line') is None}
+        is_outdated = comment.get('line') is None
+        # An outdated one's lines, which GitHub says no more of: whether they were deleted, nothing put in their
+        # place, as the file at the commit they were on tells, where the clone has it.
+        made_on = comment.get('original_commit_id')
+        then = (text_at(self.of['repo'], made_on, comment['path'], self.of['head'])
+                if is_outdated and side == 'disk' and end and re.fullmatch(r'[0-9a-f]{40}', made_on or '') else None)
+        is_gone = then is not None and were_deleted(then, redpen.read_bytes(record / 'head' / k) or b'', start, end)
+        return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': is_outdated,
+                **({'isGone': True} if is_gone else {})}
 
 
 class Gerrit:
@@ -2278,7 +2285,9 @@ class Gerrit:
                     where = {'side': 'disk', 'start': 1, 'end': max(1, len(head or [])), 'quote': place['quote'], 'isFile': True}
                     is_there = False
                 shown = head if where['side'] == 'disk' else orig
-                where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else {'isOutdated': True, 'isPlaced': True})
+                # An outdated one with the lines that stood over and under it, which tell the page what is between them now.
+                where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else
+                             {'isOutdated': True, 'isPlaced': True, **{name: place[name] for name in ('before', 'after') if name in place}})
             last = thread['comments'][-1]
             out.append({'key': k, 'path': path, **where, 'id': f"gr-{root['id']}", 'origin': self.name,
                         'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': True, 'canReply': True,
@@ -2420,6 +2429,33 @@ def on_newer(orig, newer, start, end):
                 return {'side': 'disk', 'start': start + j1 - i1, 'end': end + j1 - i1}
             return {'side': 'orig', 'start': start, 'end': end, 'anchor': max(1, j1 + 1 if j2 > j1 else j1), 'anchorSide': 'disk'}
     return {'side': 'orig', 'start': start, 'end': end, 'anchor': 1, 'anchorSide': 'disk'}
+
+
+@functools.lru_cache(maxsize=64)
+def text_at(top, commit, name, head):
+    """A file's bytes at a commit a comment was made on, as redpen.checked_out() has them; None where the clone has
+    no such commit or file, which is kept too, as every listing asks: till the review's head, head, is
+    another, whose fetch may bring the commit."""
+    return redpen.checked_out(top, commit, name)
+
+
+@functools.lru_cache(maxsize=256)
+def were_deleted(then, now, start, end):
+    """Whether lines start..end of a text were deleted from it, nothing put in their place, in the text now;
+    both as bytes. Where a deletion begins is the diff's choice among equal lines (of two notes one after the
+    other, the first one's "<p>" or the second's), so the lines may be in it as it stands or moved along those."""
+    a, b = (text.decode('utf-8', 'replace').split('\n') for text in (then, now))
+    for _, a0, a1, b0, b1 in redpen.changes_between(a, b):
+        if b0 != b1 or end - start + 1 > a1 - a0:
+            continue
+        up = down = 0
+        while a0 - up > 0 and a[a0 - up - 1] == a[a1 - up - 1]:
+            up += 1
+        while a1 + down < len(a) and a[a0 + down] == a[a1 + down]:
+            down += 1
+        if a0 - up < start and end <= a1 + down:
+            return True
+    return False
 
 
 # What a work tree's CL review's view since the latest patch set adds to its record's name (since_review()).

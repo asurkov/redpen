@@ -3405,9 +3405,11 @@ function pageThread(thread, writing, on) {
   return box;
 }
 
-// What became of the lines a thread quotes: {was, now, lines, isInPlace}, the quote and the lines that stand in its
-// place in the open file now (lines, the first and the last; isInPlace, whether those around them say so), where they
-// read otherwise; null where they read the same, and where it cannot be told
+// What became of the lines a thread quotes: {was, now, lines, isInPlace, isGone}, the quote and the lines that stand
+// in its place in the open file now (lines, the first and the last; isInPlace, whether those around them say so),
+// where they read otherwise; now is '' where they were deleted and nothing was put there (isGone), as those around
+// them, which meet now, or the server, which has the text they were in (the thread's isGone), say: what stands at
+// their number then is other text, moved up. Null where they read the same, and where it cannot be told
 // (a thread on a whole file, a folder or an overview item, on another file than the open one, on the text
 // before, which does not change). Its place is between the lines that stood over and under it when it was
 // made (before, after), which hold when its own lines were rewritten; else its lines as placed.
@@ -3427,11 +3429,14 @@ function sinceOf(thread) {
   const trimmed = lines.map(line => line.trim());
   let [first, last] = threadLines(thread);
   let isInPlace = false;
+  let isGone = Boolean(thread.isGone);
   if (typeof thread.before === 'string' && typeof thread.after === 'string') {
     // Line numbers from 1: 0 over the first line, one past the last under it.
     const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
     const places = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
-    const over = thread.before === '' ? 0 : nearest(places(thread.before), first - 1);
+    // One the server placed on that line itself, its own being gone, has it there, not at a nearer `}`.
+    const over = thread.before === '' ? 0 : thread.isPlaced && trimmed[first - 1] === thread.before ? first
+      : nearest(places(thread.before), first - 1);
     // The line under it nearest to where the quote ends, not the first such after over: a line as common as
     // `</p>` stands inside a long quote too, and would cut it short.
     const under = over === null ? null : thread.after === ''
@@ -3447,10 +3452,19 @@ function sinceOf(thread) {
     if (from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10) {
       [first, last] = [from, to];
       isInPlace = true;
+    } else if (under !== null && from > to) {
+      // The two meet, and nowhere else: of lines as common as `</li>` and `<li>`, another such pair may.
+      const read = ['', ...trimmed.filter(Boolean), ''];
+      isGone = read.filter((line, at) => line === thread.before && read[at + 1] === thread.after).length === 1;
     }
   }
   const now = lines.slice(first - 1, last).join('\n');
-  return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now, lines: [first, last], isInPlace };
+  if (plain(now).includes(plain(thread.quote))) {
+    return null;
+  }
+  // Lines that stand elsewhere now were moved, not deleted.
+  isGone = isGone && !plain(text).includes(plain(thread.quote));
+  return { was: thread.quote, now: isGone ? '' : now, lines: [first, last], isInPlace, isGone };
 }
 
 // What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR

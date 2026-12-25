@@ -1996,12 +1996,12 @@ function sinceFold(thread, { was, now }, render) {
   return fold;
 }
 
-// Lines of the source as they read; that there are none, where they were left blank.
+// Lines of the source as they read; that they are gone, where there are none or they were left blank.
 function plainLines(text) {
   const shown = document.createElement('div');
   shown.className = 'text';
   shown.classList.toggle('none', !text.trim());
-  shown.textContent = text.trim() ? text : 'Nothing: the lines are blank now';
+  shown.textContent = text.trim() ? text : 'The lines are gone, with nothing in their place';
   return shown;
 }
 
