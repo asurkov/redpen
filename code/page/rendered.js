@@ -685,7 +685,11 @@ export function renderedSpecs(pending, api) {
 }
 
 // A render as the page takes it in: with nothing in it that runs or loads.
-function inert(markup) {
+const inert = markup => inertBody(markup).innerHTML;
+
+// The same as the element it is in, for a part of a doc the page builds itself, out of the doc's frame, which
+// would run nothing of it either.
+export function inertBody(markup) {
   const doc = new DOMParser().parseFromString(markup, 'text/html');
   doc.querySelectorAll('script,iframe,frame,object,embed,base,meta,link,style,form').forEach(node => node.remove());
   for (const node of doc.body.querySelectorAll('*')) {
@@ -695,7 +699,7 @@ function inert(markup) {
       }
     }
   }
-  return doc.body.innerHTML;
+  return doc.body;
 }
 
 // The block a mark of a change is in, which a bar in the margin stands beside: a table's row by its

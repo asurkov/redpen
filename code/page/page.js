@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, modeButtons, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { headingLine, placed } from './places.js';
@@ -222,11 +222,11 @@ let folderReading = null;
 // what it did (lookNow()).
 let actionTurns = 0;
 // What a POST only asks of the server, changing nothing of the review.
-const readingPosts = ['/folders', '/renders'];
+const readingPosts = ['/folders', '/renders', '/quoted/'];
 
 // signal: stops a request whose answer is no more wanted, a file's when another was chosen meanwhile.
 async function asked(path, body, signal) {
-  if (body && !readingPosts.includes(path)) {
+  if (body && !readingPosts.some(reading => path.startsWith(reading))) {
     actionTurns++;
     try {
       return await answerOf(path, body);
@@ -1225,11 +1225,7 @@ async function drawFile(file, key, place, signal) {
   }
   const modes = shown?.modes?.(ctx, place) || [];
   const modeHome = modes.length > 1 ? byId('fileActions').appendChild(span('modes', '')) : byId('fileActions');
-  for (const mode of modes) {
-    const made = button(modeHome, mode.label, mode.toggle, `quiet${mode.isOn ? ' chosen' : ''}`);
-    made.setAttribute('aria-pressed', mode.isOn);
-    made.title = mode.title;
-  }
+  modeButtons(modeHome, modes);
   if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
@@ -3409,8 +3405,9 @@ function pageThread(thread, writing, on) {
   return box;
 }
 
-// What became of the lines a thread quotes: {was, now}, the quote and the lines that stand in its place in
-// the open file now, where they read otherwise; null where they read the same, and where it cannot be told
+// What became of the lines a thread quotes: {was, now, lines, isInPlace}, the quote and the lines that stand in its
+// place in the open file now (lines, the first and the last; isInPlace, whether those around them say so), where they
+// read otherwise; null where they read the same, and where it cannot be told
 // (a thread on a whole file, a folder or an overview item, on another file than the open one, on the text
 // before, which does not change). Its place is between the lines that stood over and under it when it was
 // made (before, after), which hold when its own lines were rewritten; else its lines as placed.
@@ -3429,6 +3426,7 @@ function sinceOf(thread) {
   const lines = text.split('\n');
   const trimmed = lines.map(line => line.trim());
   let [first, last] = threadLines(thread);
+  let isInPlace = false;
   if (typeof thread.before === 'string' && typeof thread.after === 'string') {
     // Line numbers from 1: 0 over the first line, one past the last under it.
     const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
@@ -3448,10 +3446,11 @@ function sinceOf(thread) {
     }
     if (from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10) {
       [first, last] = [from, to];
+      isInPlace = true;
     }
   }
   const now = lines.slice(first - 1, last).join('\n');
-  return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now };
+  return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now, lines: [first, last], isInPlace };
 }
 
 // What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR

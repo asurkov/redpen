@@ -103,7 +103,7 @@ between kinds: whose the changes are, who comments reach, what a scope means, wh
 where the newer text is (see the Source in each, and load_kinds()).
 """
 import argparse, base64, datetime, difflib, functools, hashlib, html, importlib.util, json, mimetypes, os, pathlib, re
-import subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import subprocess, sys, tempfile, textwrap, threading, time, urllib.error, urllib.parse, urllib.request
 
 home = pathlib.Path.home()
 store = home / '.redpen/code'
@@ -1049,9 +1049,32 @@ class Review:
             if (isinstance(render, dict) and isinstance(render.get('id'), str) and re.fullmatch(r'[0-9a-f]{40}', render['id'])
                     and isinstance(render.get('html'), str)):
                 write_atomic(folder / f'{render["id"]}.html', render['html'].encode())
-        for old in sorted(folder.glob('*.html'), key=lambda place: place.stat().st_mtime_ns, reverse=True)[kept_renders:]:
+        # Those of a text a thread quotes are counted apart (keep_quoted()): going through a doc's threads takes
+        # away none of the doc's own.
+        docs = [place for place in folder.glob('*.html') if not place.with_suffix('.json').exists()]
+        for old in sorted(docs, key=lambda place: place.stat().st_mtime_ns, reverse=True)[kept_renders:]:
             old.unlink(missing_ok=True)
         return {}
+
+    def keep_quoted(self, sources, path, side, text):
+        """Keeps a file of a spec's as a thread quotes it, for the page to render the spec with (quoted()):
+        text, the file's at path, in the review's text side, whose sources' name is sources. Returns its
+        render's name, by which the file is kept beside the render; of those, the newest few are."""
+        folder = self.folder / 'rendered'
+        name = hashlib.sha1('\0'.join((sources, path, text)).encode()).hexdigest()
+        write_atomic(folder / f'{name}.json', json.dumps({'path': path, 'side': side, 'text': text}).encode())
+        for old in sorted(folder.glob('*.json'), key=lambda place: place.stat().st_mtime_ns, reverse=True)[kept_renders:]:
+            old.with_suffix('.html').unlink(missing_ok=True)
+            old.unlink(missing_ok=True)
+        return name
+
+    def quoted_text(self, path, name):
+        """The file at path as the spec has it with the text kept under name by keep_quoted(), its bytes."""
+        try:
+            kept = json.loads((self.folder / 'rendered' / f'{name}.json').read_text())
+        except FileNotFoundError:
+            return None
+        return kept['text'].encode() if path == kept['path'] else self.side_text(path, kept['side'])
 
     def top(self):
         """The folder the page's full tree starts from, with its closing slash: a git review's work
@@ -3556,19 +3579,136 @@ def rendered_spec(kept, path, texts, top, index, sources, sides, images=(None, N
     would take another render. between, the file's accepted text, as rendered() takes it."""
     if texts[0] is None or texts[1] is None:
         raise Refusal(422, 'The file is not text.')
-    got = [kept / 'rendered' / f'{name}.html' for name in sources]
-    entry = urllib.parse.quote(os.path.relpath(index, top))
-    pending = {name: {'id': name, 'src': f'src/{side}/{entry}?render=1'}
-               for name, side, place in zip(sources, sides, got) if not place.exists()}
+    pages, pending = spec_renders(kept, index, top, sources, sides)
     if pending:
-        return {'pending': list(pending.values())}
+        return {'pending': pending}
     diff, respec = shared('rendered_diff'), shared('respec')
-    pages = [respec.undated(place.read_text()) for place in got]
     raws = [respec.unmarked(page) for page in pages]
     page, changes, pieces = diff.block_diff(*(diff.embed_images(raw, os.path.dirname(index), read or work_tree_image)
                                               for raw, read in zip(raws, images)), 'r')
     blocks, elsewhere = zip(*(spec_block_lines(diff, respec, marked, os.path.relpath(path, top), top) for marked in pages))
     return {'html': page, 'changes': changes, **placed_in_source(diff, texts, raws, pieces, page, blocks, elsewhere, between)}
+
+
+def spec_renders(kept, index, top, sources, sides):
+    """The spec's renders kept by these names of their sources (rendered_spec()), its marks in them; and the
+    ones not kept yet, for the page to make, each {id, src}, with no renders then."""
+    got = [kept / 'rendered' / f'{name}.html' for name in sources]
+    entry = urllib.parse.quote(os.path.relpath(index, top))
+    pending = {name: {'id': name, 'src': f'src/{side}/{entry}?render=1'}
+               for name, side, place in zip(sources, sides, got) if not place.exists()}
+    return ([] if pending else [shared('respec').undated(place.read_text()) for place in got]), list(pending.values())
+
+
+def quoted(h, session, key, body):
+    """The lines a thread quotes, where they read otherwise now, as the Rendered view shows its doc: {before,
+    diff, after}, HTML each, of the blocks those lines are in as they were, as they are, and the two diffed.
+    side: the review's text the thread is on, and sha, its hash as the page has it; first, last: the lines
+    now, from 1; was: the lines quoted. {} where it cannot be told what the lines render as, or they render
+    alike; for a spec, {pending} first, as rendered_spec() has it.
+
+    The text before is the one now with the quote in it, so the quote reads as the doc had it: its links, a
+    list it is an item of, a spec's terms. It takes those lines' place where they are what became of it: the
+    lines around them are still the ones the quote was between (isInPlace), or they read like it. Else what was
+    quoted is gone and they are only what stands there now, and the quote, part of a sentence maybe, would read
+    as words of theirs: it is a block of its own, at the text's end."""
+    side, first, last, was = (body.get(name) for name in ('side', 'first', 'last', 'was'))
+    if side not in sides or type(first) is not int or type(last) is not int or not 1 <= first <= last or not isinstance(was, str):
+        raise Refusal(400, 'No such lines.')
+    diff = shared('rendered_diff')
+    # The texts read under the lock, rendered without it, as /rendered's are.
+    with kept_lock(h):
+        review = Review(session)
+        opened = review.opened(key)
+        path, now = opened['path'], opened['texts'][side]['text']
+        if now is None:
+            raise Refusal(422, 'The file is not text.')
+        if opened['texts'][side]['sha'] != body.get('sha'):
+            raise Refusal(409, 'The file changed since it was shown.')
+        top = review.top()
+        index = spec_index(path, top, review.spec_commits())
+        lines, quote = now.split('\n'), was.split('\n')
+        is_apart = body.get('isInPlace') is not True and not diff.similarity(was, '\n'.join(lines[first - 1:last]))
+        if is_apart:
+            opening, closing = ('<div data-quoted>', '</div>') if index else ('', '')
+            # Its indent is that of the list it was in, and would make it a block of code.
+            quote = quote if index else textwrap.dedent(was).split('\n')
+            then, start = '\n'.join([*lines, opening, *quote, closing, '']), len(lines) + 2
+        else:
+            then, start = '\n'.join([*lines[:first - 1], *quote, *lines[last:]]), first
+        if index:
+            sources = review.spec_sources(index, side)
+            names = [review.keep_quoted(sources, path, side, then), sources]
+        elif not path.lower().endswith(rendered_endings):
+            raise Refusal(400, 'Only a Markdown file, or a file of a ReSpec spec, is shown rendered.')
+    if index:
+        respec = shared('respec')
+        marked, pending = spec_renders(review.folder, index, top, names, [f'was-{names[0]}', side])
+        if pending:
+            return {'pending': pending}
+        pages = [respec.unmarked(page) for page in marked]
+        name = os.path.relpath(path, top)
+
+        def place_of(block):
+            source, *place = spec_place(respec, block) or (None,)
+            return place if source == name else None
+    else:
+        try:
+            pages, marked = ([made(diff, text) for text in (then, now)] for made in (rendered_page, marked_page))
+        except FileNotFoundError:
+            raise Refusal(500, 'pandoc is not installed: brew install pandoc')
+        except SystemExit as e:
+            raise Refusal(500, str(e))
+        place_of = marked_lines
+    parts = [blocks_at(diff, *of, place_of, text.split('\n'), *places)
+             for *of, text, places in zip(marked, pages, (then, now), ((start, start + len(quote) - 1), (first, last))) if None not in of]
+    if len(parts) < 2 or None in parts:
+        return {}
+    if is_apart and index:
+        box = re.fullmatch(r'<div data-quoted\b[^>]*>(.*)</div>', ''.join(block for _, block in parts[0]).strip(), re.S)
+        if not box:
+            return {}
+        parts[0] = diff.split_blocks(box.group(1))
+    before, after = (diff.embed_images(diff.wrap_lists(blocks), os.path.dirname(index or path), side_image(review, side)) for blocks in parts)
+    if before == after:
+        return {}
+    shown = lambda *texts: diff.block_diff(*texts, 'q')[0]
+    return {'before': shown(before, before), 'diff': shown(before, after), 'after': shown(after, after)}
+
+
+def blocks_at(diff, marked, shown, place_of, lines, first, last):
+    """The blocks of a doc's render (shown) that lines first to last of its source (lines) are in, as
+    split_blocks() has them. marked: the same render with the marks that say where a block comes from, and
+    place_of(block), which reads them: its first line and last, or None. Of a list's item, those of its
+    parts alone the lines are in (a note in a long step, say), unless they are in all of them, or a line is
+    in none of them: the item's own words, that is. None where the two renders are not the same blocks."""
+    blocks, sources = diff.split_blocks(shown), [source for _, source in diff.split_blocks(marked)]
+    if len(blocks) != len(sources):
+        return None
+    inside = lambda item: re.sub(r'^\s*<(?:li|dt|dd)\b[^>]*>|</(?:li|dt|dd)>\s*$', '', item)
+    found = []
+    for (tag, block), source in zip(blocks, sources):
+        place = place_of(source)
+        if not place or place[0] > last or place[1] < first:
+            continue
+        parts = None
+        if tag:
+            places = [place_of(part) for _, part in diff.split_blocks(inside(source))]
+            met = [place and place[0] <= last and place[1] >= first for place in places]
+            quoted_lines = (n for n in range(max(first, place[0]), min(last, place[1]) + 1) if ''.join(lines[n - 1:n]).strip())
+            if not all(met) and all(any(part and part[0] <= n <= part[1] for part in places) for n in quoted_lines):
+                parts = blocks_at(diff, inside(source), inside(block), place_of, lines, first, last)
+        found += parts or [(tag, block)]
+    return found
+
+
+def spec_place(respec, block):
+    """Where a block of a spec's render comes from, by its marks: (the file, from the top of its tree, the
+    block's first line there, its last), or None. An include's blocks, its placeholder's mark in them, are
+    the include's: the file most marks are of."""
+    found = respec.places(block)
+    source = max(found, key=lambda each: found[each][2]) if found else None
+    return (source, *found[source][:2]) if found else None
 
 
 def spec_block_lines(diff, respec, page, name, top):
@@ -3579,11 +3719,9 @@ def spec_block_lines(diff, respec, page, name, top):
     body read as Markdown, say."""
     lines, others = [], []
     for _, block in diff.split_blocks(page):
-        found = respec.places(block)
-        # An include's blocks, its placeholder's mark in them, are the include's: the file most marks are of.
-        source = max(found, key=lambda each: found[each][2]) if found else None
-        lines.append(found[source][:2] if source == name else None)
-        others.append((os.path.join(top, source), *found[source][:2]) if source and source != name else None)
+        source, *place = spec_place(respec, block) or (None,)
+        lines.append(tuple(place) if source == name else None)
+        others.append((os.path.join(top, source), *place) if source and source != name else None)
     return (lines, others) if any(lines) or any(others) else (None, None)
 
 
@@ -3824,21 +3962,31 @@ def block_lines(diff, text, page):
     that places them (pandoc's sourcepos) does not split into the same blocks."""
     if not text:
         return []
-    placed = subprocess.run(['pandoc', '-f', 'gfm+sourcepos', '-t', 'html'], input=text.encode(), capture_output=True)
-    if placed.returncode:
+    placed = marked_page(diff, text)
+    if placed is None:
         return None
-    # Less what render() drops, as it drops it, so the two split alike.
-    blocks, shown = diff.split_blocks(diff.PAGE_WIDE_TAGS.sub('', placed.stdout.decode())), diff.split_blocks(page)
+    blocks, shown = diff.split_blocks(placed), diff.split_blocks(page)
     tag = lambda block: (re.match(r'\s*<(\w+)', block) or [None, None])[1]
     if len(blocks) != len(shown) or any(tag(a) != tag(b) for (_, a), (_, b) in zip(blocks, shown)):
         return None
-    found = []
-    for _, block in blocks:
-        # A place is line:column-line:column; one that ends at a line's first column ends before it.
-        places = [(int(a), int(c) - (d == '1')) for value in re.findall(r'data-pos="([^"]*)"', block)
-                  for a, _, c, d in re.findall(r'(\d+):(\d+)-(\d+):(\d+)', value)]
-        found.append((min(a for a, _ in places), max(max(a, c) for a, c in places)) if places else None)
-    return found
+    return [marked_lines(block) for _, block in blocks]
+
+
+@functools.lru_cache(maxsize=24)
+def marked_page(diff, text):
+    """A Markdown text's render with pandoc's marks (sourcepos) in it, which say where each part comes from
+    (marked_lines()), less what render() drops, as it drops it, so the two split alike; None where pandoc
+    makes none."""
+    placed = subprocess.run(['pandoc', '-f', 'gfm+sourcepos', '-t', 'html'], input=text.encode(), capture_output=True)
+    return None if placed.returncode else diff.PAGE_WIDE_TAGS.sub('', placed.stdout.decode())
+
+
+def marked_lines(block):
+    """The lines a block of marked_page() comes from, (first, last), or None. A place is
+    line:column-line:column; one that ends at a line's first column ends before it."""
+    places = [(int(a), int(c) - (d == '1')) for value in re.findall(r'data-pos="([^"]*)"', block)
+              for a, _, c, d in re.findall(r'(\d+):(\d+)-(\d+):(\d+)', value)]
+    return (min(a for a, _ in places), max(max(a, c) for a, c in places)) if places else None
 
 
 def slid(ops, texts, blocks):
@@ -4167,8 +4315,9 @@ def send_file(h, root, name, cache='no-store'):
 
 def send_source(h, session, name, path):
     """A file of the review's tree, its path from the top, as one of the review's texts has it (see
-    side_text()), for the frame a spec renders in (rendered_spec()): with ?render=1, the spec's entry file,
-    marked (../base/respec.py) and with RENDER after it; with ?rp=1, an include, marked."""
+    side_text()), or as it is with the lines a thread quotes (was-<name>, quoted()), for the frame a spec
+    renders in (rendered_spec()): with ?render=1, the spec's entry file, marked (../base/respec.py) and with
+    RENDER after it; with ?rp=1, an include, marked."""
     path = os.path.normpath(path)
     with kept_lock(h):
         review = Review(session)
@@ -4176,7 +4325,7 @@ def send_source(h, session, name, path):
         place = os.path.join(top or '/', path)
         if not top or os.path.isabs(path) or path.startswith('..') or not os.path.realpath(place).startswith(os.path.realpath(top).rstrip('/') + '/'):
             raise Refusal(404, 'Not found.')
-        data = review.side_text(place, name)
+        data = review.quoted_text(place, name[4:]) if name.startswith('was-') else review.side_text(place, name)
     if data is None:
         raise Refusal(404, 'Not found.')
     query = urllib.parse.urlsplit(h.path).query
@@ -4195,7 +4344,7 @@ def framed(path):
     """Whether a GET of path is answered on localhost too (see ../base/server.py), where a spec renders, on
     another origin than the page's: a review's sources alone (send_source()), so a spec's own scripts read
     none of its state."""
-    return bool(re.fullmatch(r'/api/[\w-]+/src/(?:orig|base|disk)/.+', path))
+    return bool(re.fullmatch(r'/api/[\w-]+/src/(?:orig|base|disk|was-[0-9a-f]{40})/.+', path))
 
 
 def respond(h, method):
@@ -4219,6 +4368,10 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/folders', path)
         if found:
             return send_json(h, listed_folders(top_of(h, found.group(1)), body.get('folders')))
+        # A read too, of a quote as long.
+        found = re.fullmatch(r'/api/([\w-]+)/quoted/([0-9a-f]{16})', path)
+        if found:
+            return send_json(h, quoted(h, found.group(1), found.group(2), body))
         found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-submit|github-resolve|github-catch-up|gdocs-publish|gdocs-refresh)', path)
         if found:
             return send_json(h, elsewhere(h, found.group(1), found.group(2), body))
@@ -4293,7 +4446,7 @@ def get(h, path):
         if not kind:
             return send_json(h, {'options': copy_options(opened['path'], extra)})
         return send_json(h, copied_text(opened['path'], opened['texts'][side]['text'], extra, kind == 'rich', side_image(review, side)))
-    found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk)/(.+)', path)
+    found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk|was-[0-9a-f]{40})/(.+)', path)
     if found:
         return send_source(h, *found.groups())
     found = re.fullmatch(r'/api/([\w-]+)/(files|journal|outline|commit|drafts|file/([0-9a-f]{16}))', path)

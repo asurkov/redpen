@@ -1986,22 +1986,6 @@ body.behind main {
   border-color: currentColor;
 }
 
-/* A view's modes of one choice among several (the rendered doc's Before, Diff, After): one control. */
-.modes {
-  display: flex;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.modes button {
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--dim);
-}
-
 /* A menu under a button (toggleMenu() in ui.js): the doc page's ⋯ and its docs, what Copy offers. */
 .menu {
   position: fixed;

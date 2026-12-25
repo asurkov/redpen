@@ -41,6 +41,30 @@ button.acting,
   transition: opacity 0s 0.15s;
 }
 
+/* Modes of one choice among several (modeButtons() in editor.js), one control wherever it stands: the file
+   bar's Before, Diff and After of a rendered doc, and those of the lines a thread quotes, in its fold. Named
+   with .thread too, whose own buttons are framed (thread.css); the one on keeps its ground under the pointer. */
+.modes {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+:is(.modes, .thread .modes) button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--dim);
+}
+
+:is(.modes, .thread .modes) button.chosen,
+:is(.modes, .thread .modes) button.chosen:hover:not(:disabled) {
+  background: var(--chosen);
+  color: var(--ink);
+}
+
 /* The action beside it, then on to the next change: close to it, and small. */
 .changeBar button.goOn,
 .offerRow button.goOn,

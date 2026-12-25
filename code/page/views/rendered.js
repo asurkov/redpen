@@ -8,8 +8,8 @@
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
-import { RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid } from '../editor.js';
+import { inertBody, RenderedView, renderedSpecs } from '../rendered.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid, modeNames } from '../editor.js';
 import { forgeOf } from '../forges.js';
 import { linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines } from '../places.js';
 import { byId, span } from '../ui.js';
@@ -24,7 +24,6 @@ let asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, sh
 // since the text accepted, marked, which a change edited after its accept asks for; it lasts while the
 // file has such changes and stays open.
 let mode = 'diff';
-const modeNames = { before: 'Before', diff: 'Diff', after: 'After' };
 // The two texts each mode asks the server for, and the one whose blocks the doc then shows.
 const modeSides = { before: ['orig', 'orig'], diff: ['orig', 'disk'], after: ['disk', 'disk'], since: ['base', 'disk'] };
 const modeTitles = {
@@ -431,6 +430,56 @@ function renderedSpec(pending) {
     }));
   }
   return specRenders.get(id);
+}
+
+// The lines threads quote, where they changed, as the doc shows them, each by what was asked of the server for
+// it: a thread's box drawn anew has them at once.
+const quotedRenders = new Map();
+
+// The lines a thread quotes, as they were and as they are (since, the page's sinceOf()), as the doc shows them,
+// for the thread's fold (sinceFold() in editor.js): {views, made}, views null till they are rendered, or for good
+// where it cannot be told what they render as. One that failed is asked for again as its thread is next drawn.
+function quotedRender({ key, side }, { was, lines: [first, last], isInPlace }) {
+  const asking = { side, sha: state.opened.texts[side].sha, first, last, was, isInPlace };
+  const name = JSON.stringify([key, asking]);
+  if (!quotedRenders.has(name)) {
+    const render = { views: null };
+    quotedRenders.set(name, render);
+    render.made = quotedViews(key, asking).then(views => {
+      render.views = views;
+    }, () => {
+      quotedRenders.delete(name);
+    });
+  }
+  return quotedRenders.get(name);
+}
+
+// Those lines in each mode, an element each, as the server answers (its /quoted); a spec is rendered first with
+// the quote in it, as the doc itself is, where the server has no such render.
+async function quotedViews(key, asking) {
+  let made = await asked(`/quoted/${key}`, asking);
+  if (made.pending) {
+    await renderedSpec(made.pending);
+    made = await asked(`/quoted/${key}`, asking);
+  }
+  return made.diff === undefined ? null : Object.fromEntries(Object.keys(modeNames).map(name => [name, quotedBlocks(made[name])]));
+}
+
+// Blocks of the doc (html) to stand in a thread: none of the doc's own, whose changes and places are found in it by
+// data-g and by id, and what was removed open to read, as it is what the thread is about. Null for no blocks.
+function quotedBlocks(html) {
+  const blocks = document.createElement('div');
+  blocks.className = 'doc';
+  blocks.append(...inertBody(html).childNodes);
+  for (const node of blocks.querySelectorAll('[id], [data-g], details.was')) {
+    node.removeAttribute('id');
+    node.removeAttribute('data-g');
+    node.removeAttribute('data-k');
+    if (node.matches('details.was')) {
+      node.open = true;
+    }
+  }
+  return blocks.childElementCount ? blocks : null;
 }
 
 // How a change's review is, for the doc to draw it and n and p to stop at it or pass it: the tab says which
@@ -1483,6 +1532,8 @@ function drawRenderedThreads(isForced = false) {
       unsent: { id: `reply:${thread.id}`, kind: 'reply', thread: thread.id, file: thread.key },
       replyDraft,
       replyBox: replyDraft && (() => boxOf(replyDraft)),
+      // In the doc alone: under it, with nothing current, the page has none of the doc's look.
+      quotedRender: renderedView.anchor() && !writing?.target?.isFile ? quotedRender : undefined,
       send: (text, asked) => {
         // An answer goes to the thread's file: a spec's doc shows those of its other files too.
         const { key, side, start, end, quote, anchor, anchorSide } = thread;

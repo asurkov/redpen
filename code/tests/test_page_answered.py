@@ -9,7 +9,7 @@ bar; a change of the file from elsewhere is still held under it.
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own
 WebSocket), against a Gerrit of the test's own (REDPEN_GERRIT_API); skipped where Chrome or Node is missing.
 """
-import http.server, json, os, pathlib, subprocess, sys, tempfile, threading, time, unittest
+import base64, http.server, json, os, pathlib, subprocess, sys, tempfile, threading, time, unittest
 
 import scratch
 from scratch import git, repo, review, write
@@ -176,9 +176,11 @@ process.exit(0);
 
 class Gerrit(http.server.BaseHTTPRequestHandler):
     """A Gerrit of the test's own, of change 77: its latest patch set, the CL's commit; no comments,
-    but where a test says some (comments, as Gerrit tells them)."""
+    but where a test says some (comments, as Gerrit tells them), nor its files' texts (files, by path), by
+    which a comment is on lines and not on the whole file."""
     head = message = None
     comments = {}
+    files = {}
 
     def log_message(self, *args):
         pass
@@ -191,6 +193,11 @@ class Gerrit(http.server.BaseHTTPRequestHandler):
             said = self.comments
         elif self.path.endswith('/diff'):
             said = {'content': [{'ab': self.message.split('\n')}]}
+        elif self.path.endswith('/content') and self.path.split('/')[-2] in self.files:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(base64.b64encode(self.files[self.path.split('/')[-2]].encode()))
+            return
         else:
             self.send_response(404)
             self.end_headers()

@@ -1324,6 +1324,26 @@ export function button(parent, label, act, kind) {
   return actOnClick(made, act);
 }
 
+// What Before, Diff and After are called wherever a text is shown so: a rendered doc, by the file bar, and the
+// lines a thread quotes, in its fold.
+export const modeNames = { before: 'Before', diff: 'Diff', after: 'After' };
+
+// A button for each of modes ({label, isOn, title, toggle}), pressed while its mode is on (pressMode()): modes of
+// one choice among several stand in a .modes (actions.css), which makes them one control.
+export function modeButtons(parent, modes) {
+  return modes.map(({ label, isOn, title, toggle }) => {
+    const made = button(parent, label, toggle, 'quiet');
+    made.title = title;
+    pressMode(made, isOn);
+    return made;
+  });
+}
+
+export function pressMode(made, isOn) {
+  made.classList.toggle('chosen', isOn);
+  made.setAttribute('aria-pressed', isOn);
+}
+
 // A change's button for an action and, close beside it, ↓: the same, then on to the next change, as Space
 // does; under its lines in the source and under its block in a rendered doc alike (actions.css). act(isGoingOn)
 // carries it out. key: the key that does, shown after the word with isKeyShown; title, what the button says
@@ -1399,8 +1419,9 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // asked {ask: true}), or drafted for GitHub (Draft for GitHub), and a conversation is turned into a draft
 // by draftThread(id, answer), its text the agent's answer of that time, else its last, else the comment;
 // resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
-// files the page can open; since, what became of the lines the thread quotes ({was, now}, the page's
-// sinceOf()), where they changed; replyDraft, the thread's draft of a reply, and replyBox(), its box, drawn in
+// files the page can open; since, what became of the lines the thread quotes ({was, now, lines}, the page's
+// sinceOf()), where they changed, and in a rendered doc quotedRender(thread, since), those lines as the doc shows
+// them, for sinceFold(); replyDraft, the thread's draft of a reply, and replyBox(), its box, drawn in
 // this one. For a comment being written: its placeholder; inText, why a PR's would go into
 // the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
 // Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
@@ -1512,14 +1533,9 @@ export function threadBox(thread, writing, on) {
     draftInto = fold.appendChild(document.createElement('div'));
     draftInto.className = 'folded';
   }
-  // What became of the lines it quotes, where they read otherwise now (on.since, {was, now}): the two, word
-  // by word, in a fold that is open.
+  // What became of the lines it quotes, where they read otherwise now (on.since).
   if (thread && on.since) {
-    const fold = body.appendChild(document.createElement('details'));
-    fold.className = 'since';
-    fold.open = true;
-    fold.appendChild(document.createElement('summary')).textContent = thread.origin ? 'Changed since the comment' : 'Changed since your comment';
-    fold.appendChild(wordsDiff(on.since.was, on.since.now));
+    body.appendChild(sinceFold(thread, on.since, on.quotedRender?.(thread, on.since)));
   }
   // A draft for elsewhere is its thread's one entry; what was asked of the agent about it, and its answers
   // (asked), are the discussion under it, which alone stays here: a part of the box of its own, said to be so.
@@ -1824,6 +1840,9 @@ const shownReady = new Set();
 // And the long threads, and the long words, the user opened whole: by thread id, by entry id.
 const shownLong = new Set();
 const shownWhole = new Set();
+// And how the lines each thread quotes are shown where they changed (sinceFold()), where the user chose
+// another way than Diff: thread id to before, diff or after.
+const sinceModes = new Map();
 
 // Whether a thread is a draft of a reply to another of threads, and so stands in that thread's box
 // (threadBox()'s on.replyBox), not apart: stepped to, counted and placed as that thread.
@@ -1930,6 +1949,60 @@ function draftCard(thread, draft, on) {
     }
   }
   return card;
+}
+
+const sinceTitles = {
+  before: 'Before: the lines as they were when the comment was made',
+  diff: 'Diff: what changed in the lines, what went and then what came, each marked',
+  after: 'After: the lines as they are now',
+};
+
+// What became of the lines a thread quotes (was, now: the page's sinceOf()), in a fold that is open: the two
+// word by word (Diff), or either as it reads, nothing marked (Before, After), which is how to read them where
+// they share too little to stand in one text, as when what was commented on is gone and other lines stand in its place.
+// The switch, the file bar's of a rendered doc, is on the fold's line; a click on it changes the text alone, so
+// the button pressed keeps the focus. In a rendered doc the lines stand as the doc shows them, not as its source:
+// render, {views, made}, views having an element for each way of showing them ({before, diff, after}), null till
+// the server has rendered them, which made waits for. Till then, and where a way has none (the lines render as
+// nothing, or it cannot be told what as), the source's lines stand.
+function sinceFold(thread, { was, now }, render) {
+  const fold = document.createElement('details');
+  fold.className = 'since';
+  fold.open = true;
+  const summary = fold.appendChild(document.createElement('summary'));
+  summary.appendChild(document.createElement('span')).textContent = thread.origin ? 'Changed since the comment' : 'Changed since your comment';
+  const names = Object.keys(modeNames);
+  const chosen = () => sinceModes.get(thread.id) || 'diff';
+  const drawn = () => render?.views?.[chosen()]?.cloneNode(true)
+    || (chosen() === 'diff' ? wordsDiff(was, now) : plainLines(chosen() === 'before' ? was : now));
+  const modes = summary.appendChild(document.createElement('span'));
+  modes.className = 'modes';
+  const buttons = modeButtons(modes, names.map(name => ({
+    label: modeNames[name],
+    isOn: name === chosen(),
+    title: sinceTitles[name],
+    toggle: event => {
+      // The fold's line opens and closes it at a click; its switch does not.
+      event.preventDefault();
+      sinceModes.set(thread.id, name);
+      buttons.forEach((made, index) => pressMode(made, names[index] === name));
+      fold.lastChild.replaceWith(drawn());
+    },
+  })));
+  fold.appendChild(drawn());
+  if (render && !render.views) {
+    render.made.then(() => render.views && fold.lastChild.replaceWith(drawn()));
+  }
+  return fold;
+}
+
+// Lines of the source as they read; that there are none, where they were left blank.
+function plainLines(text) {
+  const shown = document.createElement('div');
+  shown.className = 'text';
+  shown.classList.toggle('none', !text.trim());
+  shown.textContent = text.trim() ? text : 'Nothing: the lines are blank now';
+  return shown;
 }
 
 // Two texts word by word, as one: the words as the second has them, with its spaces and line ends; where

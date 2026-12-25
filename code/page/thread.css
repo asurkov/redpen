@@ -124,7 +124,8 @@
   background: color-mix(in srgb, var(--drafted) 10%, var(--panel));
 }
 
-.thread :is(.settledFold, .readyFold) summary {
+/* The line of a thread folded whole; the folds it holds once open have lines of their own. */
+.thread :is(.settledFold, .readyFold) > summary {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -136,18 +137,18 @@
 }
 
 /* Its words cut to the line; its fold's mark drawn, a flex summary having none. */
-.thread :is(.settledFold, .readyFold) summary > span {
+.thread :is(.settledFold, .readyFold) > summary > span {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.thread :is(.settledFold, .readyFold) summary::before {
+.thread :is(.settledFold, .readyFold, .since) > summary::before {
   content: '▸';
 }
 
-.thread :is(.settledFold, .readyFold)[open] > summary::before {
+.thread :is(.settledFold, .readyFold, .since)[open] > summary::before {
   content: '▾';
 }
 
@@ -491,22 +492,63 @@
 }
 
 /* What became of the lines a thread quotes since its comment (threadBox()'s since): the source's lines word
-   by word, what went struck out, what came marked, as words changed in a rendered doc are. */
-.thread .since summary {
+   by word, what went struck out, what came marked, as words changed in a rendered doc are; in a rendered doc,
+   the doc's own blocks in place of the lines (.doc), which rendered.css draws as it does the doc's. */
+.thread .since > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   color: var(--dim);
   font-size: 12px;
   cursor: pointer;
   user-select: none;
 }
 
-.thread .since .text {
+/* Its Before, Diff and After (.modes, actions.css) at its line's right, under its words where the thread is
+   too narrow for both; none while it is folded. */
+.thread .since .modes {
+  margin-left: auto;
+}
+
+.thread .since:not([open]) .modes {
+  display: none;
+}
+
+.thread .since .text.none {
+  color: var(--dim);
+  font-style: italic;
+}
+
+.thread .since :is(.text, .doc) {
   margin-top: 4px;
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--ground);
+}
+
+.thread .since .text {
   font: 12px/1.5 ui-monospace, Menlo, monospace;
   white-space: pre-wrap;
+}
+
+/* In the doc's type, a size under it; clear of the margin's bar of a block added or removed. */
+.thread .since .doc {
+  padding-left: 16px;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.thread .since .doc > :first-child,
+.thread .since .doc > .blk:first-child > :first-child > :first-child {
+  margin-top: 0;
+}
+
+.thread .since .doc > :last-child,
+.thread .since .doc > .blk:last-child > :last-child > :last-child {
+  margin-bottom: 0;
 }
 
 .thread .since del {

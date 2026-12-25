@@ -4585,5 +4585,130 @@ class RenderedSpec(unittest.TestCase):
         self.assertEqual((diff['changes'], diff['lines'], diff['blocks']), (1, None, None))
 
 
+class QuotedRendered(unittest.TestCase):
+    """The lines a thread quotes that read otherwise now, as a rendered doc shows them: before, diff and after,
+    for the thread's fold on the page."""
+
+    def quoted(self, rv, name, was, lines, /, **said):
+        """What the page's POST for the lines (first, last) of a file, a thread quoting was, answers: (status,
+        JSON), of the text on disk but where said says otherwise."""
+        key = listed(rv)[name]['key']
+        body = json.dumps({'side': 'disk', 'sha': rv.opened(key)['texts']['disk']['sha'], 'first': lines[0], 'last': lines[1],
+                           'was': was, 'isInPlace': False, **said}).encode()
+        answer = io.BytesIO()
+        h = mock.Mock(path=f'/api/{rv.session}/quoted/{key}', command='POST', headers={'Content-Length': str(len(body))},
+                      rfile=io.BytesIO(body), wfile=answer, server=mock.Mock(locks={}))
+        review.respond(h, 'POST')
+        return h.send_response.call_args.args[0], json.loads(answer.getvalue())
+
+    def words(self, page):
+        return ' '.join(re.sub(r'<[^>]*>', ' ', page).split())
+
+    def reviewed_doc(self, text):
+        top = repo({'a.md': '# Notes\n'})
+        write(top, {'a.md': text})
+        return reviewed(top)
+
+    def test_the_lines_show_as_they_were_as_they_are_and_diffed_each_rendered(self):
+        rv = self.reviewed_doc('# Notes\n\nAlpha *beta* gamma, the one paragraph.\n\nLast.\n')
+        status, made = self.quoted(rv, 'a.md', 'Alpha *beta* delta, the one paragraph.', (3, 3))
+        self.assertEqual((status, set(made)), (200, {'before', 'diff', 'after'}))
+        self.assertEqual((self.words(made['before']), self.words(made['after'])),
+                         ('Alpha beta delta, the one paragraph.', 'Alpha beta gamma, the one paragraph.'))
+        self.assertIn('<em>beta</em>', made['before'])
+        # Nothing is marked in either; the diff has both, marked.
+        for name in ('before', 'after'):
+            self.assertNotRegex(made[name], r'<(?:ins|del)\b')
+        self.assertRegex(made['diff'], r'<del\b[^>]*>delta')
+        self.assertRegex(made['diff'], r'<ins\b[^>]*>gamma')
+
+    def test_a_quote_is_put_back_where_it_was_by_the_lines_around_it_or_by_its_words(self):
+        # A line within a paragraph: the doc shows it in its paragraph.
+        rv = self.reviewed_doc('Over it.\nNothing alike now.\nUnder it.\n')
+        was = 'Quoted long ago here.'
+        self.assertEqual(self.words(self.quoted(rv, 'a.md', was, (2, 2), isInPlace=True)[1]['before']), f'Over it. {was} Under it.')
+        rv = self.reviewed_doc('Over it.\nQuoted not so long ago here.\nUnder it.\n')
+        self.assertEqual(self.words(self.quoted(rv, 'a.md', was, (2, 2))[1]['before']), f'Over it. {was} Under it.')
+
+    def test_a_quote_that_is_gone_stands_apart_from_what_is_there_now(self):
+        rv = self.reviewed_doc('Over it.\nNothing alike now.\nUnder it.\n')
+        made = self.quoted(rv, 'a.md', '  - an item of a list, *gone*', (2, 2))[1]
+        # No sentence of the two mixed; and its indent makes no code of it.
+        self.assertEqual((self.words(made['before']), self.words(made['after'])), ('an item of a list, gone', 'Over it. Nothing alike now. Under it.'))
+        self.assertIn('<li>', made['before'])
+        self.assertNotIn('<pre', made['before'])
+
+    def test_of_a_long_list_item_the_part_quoted_shows_alone(self):
+        rv = self.reviewed_doc('1. First step.\n\n2. The step itself.\n\n   A note in it, reworded a little.\n\n   More of the step.\n')
+        made = self.quoted(rv, 'a.md', '   A note in it, worded a little.', (5, 5))[1]
+        self.assertEqual((self.words(made['before']), self.words(made['after'])), ('A note in it, worded a little.', 'A note in it, reworded a little.'))
+        # The item's parts all quoted, it shows whole, as an item.
+        made = self.quoted(rv, 'a.md', '2. The step itself.\n\n   A note in it, worded a little.\n\n   More of the step.', (3, 7))[1]
+        self.assertIn('<li', made['before'])
+        self.assertIn('More of the step.', self.words(made['before']))
+
+    def test_lines_that_render_alike_or_that_are_blank_now_say_so(self):
+        rv = self.reviewed_doc('One line of it\nand another.\n\n\n\nLast.\n')
+        self.assertEqual(self.quoted(rv, 'a.md', 'One line of it and\nanother.', (1, 2)), (200, {}))
+        made = self.quoted(rv, 'a.md', 'What was there once.', (4, 4))[1]
+        self.assertEqual((self.words(made['before']), self.words(made['after'])), ('What was there once.', ''))
+
+    def test_what_cannot_be_told_is_refused(self):
+        rv = self.reviewed_doc('Alpha.\n')
+        self.assertEqual(self.quoted(rv, 'a.md', 'Beta.', (1, 1), sha='0' * 40)[0], 409)
+        for said in ({'side': 'nowhere'}, {'first': 0}, {'first': 3}, {'was': None}, {'last': '1'}):
+            with self.subTest(said):
+                self.assertEqual(self.quoted(rv, 'a.md', 'Beta.', (1, 1), **said)[0], 400)
+        top = repo({'a.py': 'x\n'})
+        write(top, {'a.py': 'y\n'})
+        self.assertEqual(self.quoted(reviewed(top), 'a.py', 'x', (1, 1))[0], 400)
+
+    def spec(self, section):
+        """The spec's review with its section's text now, and what answers for it as the page renders it."""
+        spec = RenderedSpec()
+        spec.setUp()
+        write(spec.top, {'spec/section/a.html': section})
+        rv = reviewed(spec.top)
+
+        def asked(was, lines, **said):
+            pending = self.quoted(rv, 'spec/section/a.html', was, lines, **said)[1]['pending']
+            # Each rendered from the text its src names: the one as it was from the texts kept for the quote.
+            names = [re.match(r'src/([^/]+)/spec/index\.html\?render=1$', item['src'])[1] for item in pending]
+            rv.keep_renders([{'id': item['id'], 'html': spec.render(rv, name)} for item, name in zip(pending, names)])
+            return names, self.quoted(rv, 'spec/section/a.html', was, lines, **said)[1]
+        return rv, asked
+
+    def test_a_spec_s_lines_show_as_the_spec_renders_them(self):
+        rv, asked = self.spec('<h2>A</h2>\n<p>Alpha <b>beta</b> delta.</p>\n<p>Gamma.</p>\n')
+        names, made = asked('<p>Alpha <b>beta</b> gamma.</p>', (2, 2))
+        self.assertRegex(names[0], r'^was-[0-9a-f]{40}$')
+        self.assertEqual(names[1:], ['disk'])
+        self.assertEqual((self.words(made['before']), self.words(made['after'])), ('Alpha beta gamma.', 'Alpha beta delta.'))
+        self.assertIn('<b>beta</b>', made['before'])
+        # None of the marks that place the blocks in their files is left.
+        self.assertNotIn('data-rp', ''.join(made.values()))
+
+    def test_a_spec_s_line_that_is_gone_stands_apart(self):
+        rv, asked = self.spec('<h2>A</h2>\n<p>Alpha is\nthe first letter\nof them.</p>\n')
+        _, made = asked('  fails before a grant <b>is</b> requested', (3, 3))
+        self.assertEqual((self.words(made['before']), self.words(made['after'])),
+                         ('fails before a grant is requested', 'Alpha is the first letter of them.'))
+        self.assertNotIn('data-quoted', ''.join(made.values()))
+
+    def test_the_renders_of_quotes_push_none_of_the_doc_s_own_out(self):
+        rv, asked = self.spec('<h2>A</h2>\n<p>Alpha beta delta.</p>\n<p>Gamma.</p>\n')
+        spec = RenderedSpec()
+        docs = [item['id'] for item in spec.rendered(rv)['pending']]
+        rv.keep_renders([{'id': name, 'html': '<p>x</p>'} for name in docs])
+        folder = rv.folder / 'rendered'
+        for number in range(review.kept_renders + 3):
+            name = rv.keep_quoted('sources', '/a.html', 'disk', f'text {number}')
+            rv.keep_renders([{'id': name, 'html': '<p>y</p>'}])
+        self.assertTrue(all((folder / f'{name}.html').exists() for name in docs))
+        # Of the quotes', the newest few are kept, each with its text.
+        self.assertEqual(len(list(folder.glob('*.json'))), review.kept_renders)
+        self.assertEqual(len(list(folder.glob('*.html'))), review.kept_renders + len(docs))
+
+
 if __name__ == '__main__':
     unittest.main()
