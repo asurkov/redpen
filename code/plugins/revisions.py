@@ -1524,7 +1524,10 @@ class Source:
             where = {name: (answered or c).get(name) for name in placed_by}
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             where.update({name: True for name in ('isPlaced', 'isGone') if answered and answered.get(name)})
-            out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
+            # Its link goes to its lines as they stand now, as the lists name them. Not a work tree's, whose text
+            # is not the one on the forge.
+            standing = None if self.of.get('tree') or c.get('replyTo') else self.review.standing(c)
+            out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url({**c, **(standing or {})}), 'canAsk': can_ask,
                         **({'replyTo': c['replyTo'], 'replyToAuthor': answered['entries'][-1].get('author') if answered else None}
                            if c.get('replyTo') else {}),
                         # One that resolves the thread it answers, or reopens it (settled_draft(), set_resolves()), and,

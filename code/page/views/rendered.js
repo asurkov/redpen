@@ -1570,7 +1570,7 @@ function drawRenderedThreads(isForced = false) {
       head.append(span('place', `On ${shortened(other, workRoot())}, the whole file`));
     } else if (!thread.isFile) {
       // What it is on, the words underlined in the doc, and the way to put the panel away.
-      const [first, last] = thread.key === state.key ? threadLines(thread) : [thread.start, thread.end];
+      const [first, last] = threadLines(thread);
       const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       // Lines that are gone, as After in its fold says too (sinceFold() in editor.js), have no number now: the one

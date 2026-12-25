@@ -576,6 +576,71 @@ def located(lines, block):
     return None if nearest is None else (nearest, nearest + len(quote) - 1)
 
 
+def standing_place(comment, lines):
+    """Where a comment's lines stand in its text as it reads now (lines): (start, end, is_gone), at the copy
+    of its quote it was made on, or, where they were deleted, on the line they stood under. The page finds
+    the same for the file it shows (standingPlace() in page/places.js, whose rules these are, and which says
+    why): the two change together."""
+    start, end = comment['start'], comment['end']
+    over = line_deleted_under(comment, lines)
+    if over is not None:
+        return max(1, over), max(1, over), True
+    quoted = next((line.strip() for line in (comment.get('quote') or '').split('\n') if line.strip()), None)
+    reads = [n for n, line in enumerate(lines, 1) if quoted in line] if quoted else []
+    if not reads:
+        return start, end, False
+    read = lambda numbers: next((lines[n - 1].strip() for n in numbers if lines[n - 1].strip()), '')
+    before, after = comment.get('before'), comment.get('after')
+    around = lambda n: ((before is not None and read(range(n - 1, 0, -1)) == before)
+                        + (after is not None and read(range(n + end - start + 1, len(lines) + 1)) == after))
+    alike = {n: around(n) for n in reads}
+    best = max(alike.values())
+    likeliest = [n for n in reads if alike[n] == best]
+    nth = comment.get('nth')
+    made_on = reads[nth] if nth is not None and nth < len(reads) else None
+    line = (likeliest[0] if len(likeliest) == 1 else made_on if made_on in likeliest else start if start in likeliest
+            else min(likeliest, key=lambda n: abs(n - start)))
+    return line, end + line - start, False
+
+
+def line_deleted_under(comment, lines):
+    """The line a comment's lines were deleted under, nothing put in their place, 0 over the first; None
+    where they were not, and where it cannot be told (deletedUnder() in page/places.js)."""
+    before, after, quote = comment.get('before'), comment.get('after'), comment.get('quote') or ''
+    if comment.get('anchorSide') or not quote.strip() or before is None or after is None:
+        return None
+    read = [line.strip() for line in lines]
+    nearest = lambda numbers, to: min(numbers, key=lambda n: abs(n - to), default=None)
+    over = 0 if before == '' else nearest([n for n, line in enumerate(read, 1) if line == before], comment['start'] - 1)
+    under = (None if over is None else len(read) + 1 if after == '' else
+             nearest([n for n, line in enumerate(read, 1) if line == after and n > over], over + comment['end'] - comment['start'] + 2))
+    if under is None or any(read[over:under - 1]):
+        return None
+    told = ['', *filter(None, read), '']
+    is_only = sum(pair == (before, after) for pair in zip(told, told[1:])) == 1
+    return over if is_only and ' '.join(quote.split()) not in ' '.join(' '.join(read).split()) else None
+
+
+# What a comment's lines are found by in its text, once that moved.
+found_by = ('start', 'end', 'quote', 'nth', 'before', 'after', 'anchorSide')
+
+
+@functools.lru_cache(maxsize=4096)
+def standing_in(place, place_signature, *found):
+    """standing_place() of a comment (found, its found_by) in the text kept at place, None where that is no
+    text the page shows: read again only once it changed (place_signature), as every open page's look asks."""
+    lines = text_lines(place, place_signature)
+    return lines and standing_place(dict(zip(found_by, found)), lines)
+
+
+@functools.lru_cache(maxsize=8)
+def text_lines(place, place_signature):
+    """The lines of the text at place, None where it is none the page shows: kept while the comments on it
+    are found, one after another."""
+    text = shown(read_bytes(pathlib.Path(place)))
+    return None if text is None else text.split('\n')
+
+
 def shares_accepts(act):
     """An action of the page that moves what is accepted: where the review's kind has another view of the
     same changes (a CL work tree's since its latest patch set), what it did is done there too
@@ -933,7 +998,8 @@ class Review:
             while folder not in ('', '/') and folder not in gone_folders and not os.path.isdir(folder):
                 gone_folders.add(folder)
                 folder = os.path.dirname(folder)
-        return {'session': self.session, 'title': info.get('title') or 'Claude session', 'agent': self.agent(), 'files': files,
+        listing = {
+                'session': self.session, 'title': info.get('title') or 'Claude session', 'agent': self.agent(), 'files': files,
                 'goneFolders': sorted(gone_folders),
                 'comments': [comment for comment in self.comments() if not comment.get('describe')],
                 # Its own threads, then those its kind adds: a PR's drafts for GitHub and its threads there.
@@ -972,6 +1038,12 @@ class Review:
                 # What the page's own code is now: a page made of other code loads itself again.
                 'page': page_code(),
                 'untaken': sum(len(ask.get('comments') or []) for ask in channel.waiting(self.sent))}
+        # Each thread whose lines moved since it was made, or are gone, with where they stand now.
+        for thread in listing['threads']:
+            standing = self.standing(thread)
+            if standing:
+                thread['standing'] = standing
+        return listing
 
     def opened(self, key, is_bare=False):
         """The file's three texts as the page shows them; is_bare: their hashes and sizes alone, for a
@@ -1733,6 +1805,29 @@ class Review:
                 answered['asked'] = sorted(answered.get('asked', []) + thread['entries'], key=lambda entry: str(entry.get('time')))
                 thread['isMoved'] = True
         return [thread for thread in own if thread['id'] not in under and not thread.pop('isMoved', None)] + added
+
+    def standing(self, comment):
+        """Where a comment's lines stand now, {start, end, isGone}, for the lists, which name those of files
+        the page has no text of; None where they stand as it was made, for one on no lines, one the forge's
+        side placed already (its own threads, isPlaced, isGone), and one on a text not at hand."""
+        if (not comment.get('key') or comment.get('isFile') or any(comment.get(name) for name in ('origin', 'isPlaced', 'isGone'))
+                or not all(isinstance(comment.get(name), int) for name in ('start', 'end'))):
+            return None
+        # One on the accepted text stands on the file as it is, which the page shows (onShownText() in page.js).
+        side = 'disk' if comment.get('side') == 'base' and not comment.get('anchorSide') else comment.get('side')
+        file = read_json(self.record / 'files' / f"{comment['key']}.json")
+        if isinstance(file, dict) and file.get('path'):
+            place = None if file.get('link') else self.places(comment['key'], file).get(side)
+        else:
+            # A file the review has no change in, or no more: as it is on disk, where its comments are on that.
+            place = pathlib.Path(comment['path']) if side == 'disk' and comment.get('path') and not self.source.delivery() else None
+        place_signature = signature(place) if place else '-'
+        if place_signature == '-':
+            return None
+        found = standing_in(str(place), place_signature, *(comment.get(name) for name in found_by))
+        if not found or found == (comment['start'], comment['end'], False):
+            return None
+        return dict(zip(('start', 'end', 'isGone'), found))
 
     def resolve(self, thread_id):
         """Takes a thread off the page; the log keeps what was said in it."""

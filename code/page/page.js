@@ -1507,11 +1507,11 @@ function openOutlined(outlined) {
 // Where a thread stands in its text as that text reads now, as the views find it (standingPlace() in places.js):
 // where the text moved, the copy of its quote it was made on; where its lines were deleted, the line they stood
 // under. Read once per file shown. A thread on another file than the open one (a spec's other file, in its doc)
-// is at its own lines: the open text is not its text.
+// is where the server found it: the open text is not its text.
 let threadsPlaced = { opened: null };
 function placeOfThread(thread) {
   if (thread.key !== state.key) {
-    return { start: thread.start, end: thread.end, isGone: Boolean(thread.isGone) };
+    return listedPlace(thread);
   }
   if (threadsPlaced.opened !== state.opened) {
     threadsPlaced = { opened: state.opened, texts: {}, places: new Map() };
@@ -1522,6 +1522,11 @@ function placeOfThread(thread) {
   }
   return threadsPlaced.places.get(thread.id);
 }
+
+// Where a thread of any file stands now, as the listing says it (standing, by the same rules: Review.standing()
+// in ../review.py), where its lines moved or are gone since it was made: what the lists of threads name, link and
+// order by, the open file's too, so that a row changes with the listing it is drawn from.
+const listedPlace = thread => ({ start: thread.start, end: thread.end, isGone: Boolean(thread.isGone), ...thread.standing });
 
 const threadLines = thread => {
   const { start, end } = placeOfThread(thread);
@@ -1543,7 +1548,7 @@ function chosenOver(file) {
 function steppedPlace() {
   const thread = state.isThreadLeft ? null : state.threads.find(candidate => candidate.id === state.thread && candidate.key === state.key);
   const right = views[state.sourceView]?.right;
-  return thread && { thread, line: thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined };
+  return thread && { thread, line: thread.isFile || thread.side === right ? placeOfThread(thread).start : thread.anchorSide === right ? thread.anchor : undefined };
 }
 
 // Shows the open file in the view (one the switch offers) or, chosen already, back in the source: at the
@@ -1903,7 +1908,7 @@ function open({ key, line }) {
 // that thread (isNestedReply()): left out, but where the list is of every comment (withReplies).
 function orderedThreads(withReplies = false) {
   const rank = new Map(state.files.map((file, index) => [file.key, file.readingOrder ?? index]));
-  return state.threads.filter(thread => withReplies || !isNestedReply(thread, state.threads)).sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || a.start - b.start);
+  return state.threads.filter(thread => withReplies || !isNestedReply(thread, state.threads)).sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || listedPlace(a).start - listedPlace(b).start);
 }
 
 // The forge of the review's change (forges.js): GitHub for a PR's review, Gerrit for a CL's, as the
@@ -1989,7 +1994,7 @@ async function showThread(thread) {
   }
   if (!file) {
     // On a file the review has no change in: the file as it is, at the thread's lines.
-    return thread.path ? openPlain(thread.path, thread.isFile ? undefined : thread.start)
+    return thread.path ? openPlain(thread.path, thread.isFile ? undefined : listedPlace(thread).start)
       : toast('The page no longer lists the file of that thread.');
   }
   const shownView = state.view;
@@ -1997,7 +2002,7 @@ async function showThread(thread) {
   const right = 'disk';
   // Its file comes into sight even when it is the one open, in a folder folded since.
   unfold(file.path);
-  const line = thread.isFile || thread.side === right ? thread.start : thread.anchorSide === right ? thread.anchor : undefined;
+  const line = thread.isFile || thread.side === right ? listedPlace(thread).start : thread.anchorSide === right ? thread.anchor : undefined;
   const over = chosenOver(file);
   if (!over) {
     return show(thread.key, line);
@@ -3818,9 +3823,11 @@ function describe(what) {
   });
 }
 
-// A thread's place in words: an overview item's title, a folder, or its file's name and lines.
+// A thread's place in words: an overview item's title, a folder, or its file's name and the lines it stands at
+// now (listedPlace()).
 function threadWhere(thread) {
-  const lines = thread.start === thread.end ? thread.start : `${thread.start}–${thread.end}`;
+  const { start, end } = listedPlace(thread);
+  const lines = start === end ? start : `${start}–${end}`;
   return thread.item != null ? `Overview: ${thread.item}` : thread.folder != null ? `Folder: ${folderShown(thread.folder)}`
     : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
 }
@@ -3854,7 +3861,8 @@ function commentHref(thread) {
   }
   const root = state.top || workRoot() || '';
   const path = root && thread.path.startsWith(root) ? thread.path.slice(root.length) : thread.path;
-  return `#${encodeURI(path)}${thread.isFile ? '' : `:${thread.start}${thread.end > thread.start ? `-${thread.end}` : ''}`}`;
+  const { start, end } = listedPlace(thread);
+  return `#${encodeURI(path)}${thread.isFile ? '' : `:${start}${end > start ? `-${end}` : ''}`}`;
 }
 
 // A PR review's comments in their own drawer, Comments, the list the strip at the bottom is for another

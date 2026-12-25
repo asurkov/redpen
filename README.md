@@ -468,6 +468,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   several blocks a step lands on the block the thread is on, which is outlined as a commented block is.
   The strip at the bottom lists the threads of every file in that order, a row a way to its thread, the
   one last stepped to marked; a PR's review has no strip, its comments are listed in its Comments drawer.
+  Both name, link and order a thread by the lines it stands at now, not those it was made on: the page has
+  the open file's text alone, so the listing says it of every file's (`standing`, `review.py`
+  `Review.standing()`, by the rules of `places.js` `standingPlace()`: the two change together, which
+  `test_places.py` holds them to), and a draft's **GitHub ↗** goes there too. What a push sends is still
+  the lines the draft was made on.
   While Claude's
   waiting command runs (SKILL.md, "Waiting for comments"), a comment goes to Claude as it is made, and its thread says so
   until the answer comes. Otherwise it goes to Claude when the command next starts, or with the user's

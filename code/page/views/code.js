@@ -158,7 +158,7 @@ export function createCodeView(diffView, shell) {
     // stood at, over the first line shown.
     isThreadBehind(thread) {
       const { right } = shell.sides[state.sourceView];
-      const line = !thread.isFile && thread.side !== right && thread.anchorSide === right ? thread.anchor : thread.start;
+      const line = !thread.isFile && thread.side !== right && thread.anchorSide === right ? thread.anchor : shell.threadLines(thread)[0];
       return line < (diffView.topLine() ?? 0);
     },
     // After Space: on from where the change was, once the editor has the file anew (never waited for long).

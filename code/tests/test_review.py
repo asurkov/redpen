@@ -1394,6 +1394,42 @@ class CommentDelivery(unittest.TestCase):
             made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A', 'nth': nth, 'text': 'And?'})
             self.assertNotIn('nth', made)
 
+    def test_the_listing_says_where_a_comment_stands_now_whose_lines_moved_or_are_gone(self):
+        text = ['one', 'two', 'three', 'four', 'five']
+        write(self.top, {'b.py': '\n'.join(text), 'same.py': 'x\ny\n'})
+        git(self.top, 'add', 'same.py')
+        git(self.top, 'commit', '-qm', 'same')
+        rv = reviewed(self.top)
+        key, same = listed(rv)['b.py']['key'], str(self.top / 'same.py')
+        on = lambda start, end, before, after, **more: rv.comment({'key': key, 'side': 'disk', 'start': start, 'end': end, 'nth': 0,
+                                                                   'quote': '\n'.join(text[start - 1:end]), 'before': before, 'after': after, 'text': '?', **more})['id']
+        first, moved, gone = on(1, 1, '', 'two'), on(3, 4, 'two', 'five'), on(2, 2, 'one', 'three')
+        accepted, whole = on(5, 5, 'four', '', side='base'), on(1, 5, '', '', isFile=True)
+        untouched = rv.comment({'plain': same, 'start': 2, 'end': 2, 'quote': 'y', 'nth': 0, 'before': 'x', 'after': '', 'text': '?'})['id']
+        standing = lambda: {thread['id']: thread.get('standing') for thread in reviewed(self.top).listing()['threads']}
+        self.assertEqual(standing(), dict.fromkeys((first, moved, gone, accepted, whole, untouched)))
+        write(self.top, {'b.py': '\n'.join(['one', 'three', 'four', 'more', 'five'])})
+        # One made on the accepted text stands in the file as it is, as the page shows it.
+        self.assertEqual(standing(), {first: None, moved: {'start': 2, 'end': 3, 'isGone': False}, gone: {'start': 1, 'end': 1, 'isGone': True},
+                                      accepted: None, whole: None, untouched: None})
+        # Each look tells it anew; what a comment was made on, which its session is told, stays.
+        write(self.top, {'b.py': '\n'.join(['zero', *text]), 'same.py': 'w\nx\ny\n'})
+        at = lambda line: {'start': line, 'end': line, 'isGone': False}
+        self.assertEqual(standing(), {first: at(2), moved: {'start': 4, 'end': 5, 'isGone': False}, gone: at(3), accepted: at(6), whole: None, untouched: at(3)})
+        self.assertEqual({thread['id']: thread['start'] for thread in rv.listing()['threads']},
+                         {first: 1, moved: 3, gone: 2, accepted: 5, whole: 1, untouched: 2})
+
+    def test_a_session_s_own_review_says_it_of_its_threads_too(self):
+        top, who = repo({'a.py': 'a\nb\n'}), scratch.session()
+        for text in ('a\nB\n', 'new\na\nB\n'):
+            scratch.hook('pre', who, top, 'Edit', {'file_path': str(top / 'a.py')})
+            write(top, {'a.py': text})
+            scratch.hook('post', who, top, 'Edit', {'file_path': str(top / 'a.py')})
+            rv = review.Review(who)
+            if text.startswith('a'):
+                rv.comment({'key': listed(rv)['a.py']['key'], 'side': 'disk', 'start': 2, 'end': 2, 'quote': 'B', 'text': '?'})
+        self.assertEqual([thread['standing'] for thread in rv.listing()['threads']], [{'start': 3, 'end': 3, 'isGone': False}])
+
     def test_a_comment_keeps_a_long_quote_whole(self):
         quote = '\n'.join(f'<p>Line {n} of a long algorithm.</p>' for n in range(1, 200))
         made = self.rv.comment({'key': self.key, 'side': 'disk', 'start': 1, 'end': 199, 'quote': quote, 'text': 'Why?'})
@@ -2121,6 +2157,14 @@ class Revisions(unittest.TestCase):
         self.assertFalse((self.rv.folder / 'comments.json').exists() and json.loads((self.rv.folder / 'comments.json').read_text()))
         self.rv.uncomment(comment['id'])
         self.assertEqual(self.rv.listing()['threads'], [])
+
+    def test_a_draft_is_listed_and_linked_at_the_lines_it_stands_at_once_the_pr_moved_them(self):
+        key = listed(self.rv)['a.md']['key']
+        self.rv.comment({'key': key, 'side': 'disk', 'start': 2, 'end': 2, 'quote': 'shared', 'nth': 0, 'before': 'A1', 'after': '', 'text': 'Why shared?'})
+        said = lambda rv: [(thread['start'], thread.get('standing'), thread['lineUrl'].rpartition('#diff-')[2][64:]) for thread in rv.listing()['threads']]
+        self.assertEqual(said(self.rv), [(2, None, 'R2')])
+        rv = self.reviewed(self.committed({'a.md': 'A0\nA1\nshared\n'}, on=self.head))
+        self.assertEqual(said(rv), [(2, {'start': 3, 'end': 3, 'isGone': False}, 'R3')])
 
     def test_a_draft_for_github_is_reworded_and_one_pushed_is_a_draft_again(self):
         key = listed(self.rv)['a.md']['key']

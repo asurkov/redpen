@@ -180,6 +180,26 @@ steps.sourceDiff = await press('REWORDED', 'Diff');
 steps.deletedInSource = await said('DELETED');
 """
 
+# The strip's list of threads, of a file that is not open, which the script then writes anew (PLACE, TEXT); a row
+# opens its file at the lines it names.
+strip_steps = r"""
+const whereOf = `[...document.querySelectorAll('#waitingList li .where')].map(where => where.textContent)`;
+await until(`document.querySelectorAll('#waitingList li').length === 2 && document.querySelector('#filePath').textContent.includes('a.py')`, 'the strip with a.py open');
+await evaluate(`(document.getElementById('waitingButton').click(), true)`);
+steps.made = await evaluate(whereOf);
+(await import('node:fs')).writeFileSync(PLACE, TEXT);
+await until(`${whereOf}.join() !== ${JSON.stringify(steps.made.join())}`, 'the strip after the edit');
+steps.moved = await evaluate(whereOf);
+steps.open = await evaluate(`document.querySelector('#filePath').textContent`);
+await evaluate(`([...document.querySelectorAll('#waitingList li')].find(row => row.textContent.includes('SECOND')).querySelector('button.text').click(), true)`);
+await until(`document.querySelector('#filePath').textContent.includes('b.py') && [...document.querySelectorAll('#editor .view-zones .thread')].some(box => {
+  const at = box.getBoundingClientRect();
+  return box.textContent.includes('SECOND') && at.height > 0 && at.top > 0 && at.top < innerHeight;
+})`, 'the thread in sight in its file');
+steps.washed = await evaluate(`[...document.querySelectorAll('#editor .commentedLine')].length`);
+steps.opened = await evaluate(whereOf);
+"""
+
 # A CL's threads in the source: an open one and a resolved one, opened.
 gerrit_steps = r"""
 await until(`Boolean(since('STILL open'))`, 'the open thread drawn');
@@ -272,6 +292,24 @@ class ChangedSinceYourComment(unittest.TestCase):
         self.assertEqual((steps['sourceBefore']['pressed'], steps['sourceBefore']['text']), (['Before'], asked))
         self.assertEqual(steps['sourceDiff']['pressed'], ['Diff'])
         self.assertTrue(steps['sourceDiff']['went'] and steps['sourceDiff']['came'])
+
+    def test_the_list_of_threads_names_the_lines_they_stand_at_now_in_a_file_not_open_too(self):
+        lines = [f'line {n} of b' for n in range(1, 201)]
+        top = repo({'a.py': 'a\n'})
+        write(top, {'a.py': 'A\n', 'b.py': '\n'.join(lines)})
+        rv = reviewed(top)
+        key = listed(rv)['b.py']['key']
+        for n, text in ((150, 'FIRST'), (60, 'SECOND')):
+            rv.comment({'key': key, 'side': 'disk', 'start': n, 'end': n + 1, 'quote': '\n'.join(lines[n - 1:n + 1]), 'nth': 0,
+                        'before': lines[n - 2], 'after': lines[n + 1], 'text': text})
+        # The lines one is on go to the top, and new ones over the other's.
+        now = '\n'.join([*lines[149:151], *(f'new {n}' for n in range(80)), *lines[:149], *lines[151:]])
+        steps = self.stepped(rv.session, strip_steps.replace('PLACE', json.dumps(str(top / 'b.py'))).replace('TEXT', json.dumps(now)))
+        self.assertEqual(steps['made'], ['b.py:60–61', 'b.py:150–151'])
+        # In the order they stand in now, with a.py open all along.
+        self.assertEqual(steps['moved'], ['b.py:1–2', 'b.py:142–143'])
+        self.assertIn('a.py', steps['open'])
+        self.assertEqual((steps['opened'], steps['washed']), (steps['moved'], 2))
 
 
 class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):

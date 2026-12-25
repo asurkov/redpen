@@ -1,8 +1,9 @@
-"""Where the page finds a thread's lines in its text (code/page/places.js's placed()), run in Node; skipped
-where Node is missing."""
+"""Where the page finds a thread's lines in its text (code/page/places.js's placed()), run in Node, and where the
+server finds them (standing_place() in code/review.py), the same; skipped where Node is missing."""
 import json, pathlib, subprocess, tempfile, unittest
 
 import scratch
+from scratch import review
 from test_page_held import node
 
 
@@ -22,7 +23,12 @@ class PlacedThreads(unittest.TestCase):
                               'console.log(JSON.stringify(isGone ? [start, end, true] : [start, end]));\n')
             ran = subprocess.run([node, str(script), json.dumps([thread, lines])], capture_output=True, text=True, timeout=30)
         self.assertEqual(ran.returncode, 0, ran.stderr)
-        return json.loads(ran.stdout)
+        stands = json.loads(ran.stdout)
+        # The server finds the same for the lists of threads, by the same rules in review.py.
+        if by == 'standingPlace' and not thread.get('isGone'):
+            start, end, is_gone = review.standing_place(thread, lines)
+            self.assertEqual([start, end, True] if is_gone else [start, end], stands)
+        return stands
 
     def test_an_outdated_thread_the_server_placed_stays_there_and_another_goes_to_its_quote(self):
         lines = ['a', '    } else {', 'b', 'c', 'case kManifest:', 'd']
@@ -52,6 +58,17 @@ class PlacedThreads(unittest.TestCase):
                                    ('two such pairs', ['over', 'under', 'over', 'under'], [2, 2])):
             with self.subTest(name):
                 self.assertEqual(stands(thread, lines), place)
+
+    def test_of_several_copies_of_its_quote_a_thread_stands_at_the_one_it_was_made_on(self):
+        lines = ['a', '  }', 'b', '  }', '', 'c', '  }', 'd']
+        for name, thread, place in (('the lines around it', {'start': 2, 'quote': '  }', 'nth': 0, 'before': 'c', 'after': 'd'}, [7, 7]),
+                                    ('which copy it was', {'start': 6, 'quote': '  }', 'nth': 1}, [4, 4]),
+                                    ('its own line', {'start': 4, 'quote': '  }'}, [4, 4]),
+                                    ('the nearest, the one above first', {'start': 3, 'quote': '  }', 'nth': 9}, [2, 2]),
+                                    ('several lines', {'start': 1, 'end': 3, 'quote': '\n  }\n\nc', 'before': 'b', 'after': '}'}, [4, 6]),
+                                    ('no copy', {'start': 3, 'quote': 'gone'}, [3, 3])):
+            with self.subTest(name):
+                self.assertEqual(self.placed({'end': thread['start'], **thread}, lines, by='standingPlace'), place)
 
 
 if __name__ == '__main__':
