@@ -247,13 +247,17 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   through the changes, on into the files around it. With text selected, the buttons come to the selection,
   just under where it ends (over where it starts, drawn upwards), as they do in the source, and leave
   the block they stood under till the selection goes (a click elsewhere, Esc); one drawn with the keys
-  brings them too. With text selected in part of what waits (some paragraphs of a section added, say),
-  **Accept** there takes the selected blocks alone (its tooltip says how many), whole blocks however little
-  of them is selected: the lines of the selected blocks alone, with the blank lines beside them, so none stands against its neighbour in the
-  accepted text; the rest of the change stays to review, "Accepted in part", and Revise
-  takes the selected blocks' own lines too. On an accepted change **Unaccept** at a selection takes the
-  selected blocks back alone, with one of the blank lines beside them, so the blocks that stay keep a
-  blank line between them (the server says each block's lines in the accepted text, `accepted_lines()`). Changes in one block of the source go together,
+  brings them too. With text selected in part of what waits,
+  **Accept** there takes the lines of the source that text comes from alone, and says which beside the
+  button ("line 44 of the source"): lines whole, the least the accepted text can hold a change by, so in a
+  paragraph kept on one line, all of it. The rest of its block stays to review, "Accepted in part", the words
+  that wait in the change's colours and those accepted read plain. Where a paragraph was edited, its lines go
+  in as many together as it takes for no word to be lost, or to stand twice, that went from one line to
+  another (`cleanCuts()` in `places.js`); old text shown by itself, a paragraph removed or replaced, goes only where
+  it is selected too, but for a rewritten block's, which goes with all of its new text. What is taken has a blank line between
+  it and the blocks beside it. At a selection with nothing left to accept in it the button is **Unaccept**, which takes the
+  same lines back; with nothing changed on its lines it is off, and says so. A change of a spec's other
+  file is taken in part the same way. **Revise** at a selection is on its lines too, removed words on their old ones. Changes in one block of the source go together,
   and their buttons say so ("with 1 more"); a removed block takes its old lines alone, with the blank
   line after it. A block added or
   removed takes the blank lines beside it, and none of the block next to it: where the source's diff

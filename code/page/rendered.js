@@ -11,7 +11,8 @@ export class RenderedView {
   // frame: the sandboxed frame the doc is shown in. handlers: takeKey, the page's keys, which the
   // frame takes once clicked in; picked(), when another change, or a block shown unchanged, becomes
   // the current one; reviewOf(key), how a change's review is: {isAccepted, isOpen: shown with its diff
-  // though accepted, isPlain: read plain though it is the current one, isStepped: one n and p stop at}.
+  // though accepted, isPlain: read plain though it is the current one, isStepped: one n and p stop at,
+  // waiting: its words still to review, where it is accepted in part (settle())}.
   constructor(frame, handlers) {
     this.frame = frame;
     this.handlers = handlers;
@@ -203,17 +204,37 @@ export class RenderedView {
   // Draws each change as its review has it: one accepted reads as the doc does now (settled: what it
   // removed out of sight, what it added unmarked), its block barred in the margin, unless it is the
   // current one or shown open; one that removed blocks alone is a tick there.
+  // One accepted in part (reviewOf()'s waiting: its runs of words still to review, each {from, to, isRemoved}) has
+  // those words alone in its colours, by the browser's own highlights; without them it is marked whole.
   settle() {
     const doc = this.frame.contentDocument;
+    const win = this.frame.contentWindow;
+    const highlights = win?.CSS?.highlights;
+    const ranges = { waitingAdded: [], waitingRemoved: [] };
     doc?.querySelectorAll('.reviewed').forEach(block => block.classList.remove('reviewed'));
     for (const [index, change] of this.changes.entries()) {
-      const { isAccepted, isOpen, isPlain } = this.handlers.reviewOf(change.key);
+      const { isAccepted, isOpen, isPlain, waiting } = this.handlers.reviewOf(change.key);
+      const isPart = Boolean(highlights && waiting && !isAccepted);
       for (const mark of change.marks) {
         mark.classList.toggle('accepted', isAccepted);
         mark.classList.toggle('settled', isAccepted && !isOpen && (index !== this.current || isPlain));
+        mark.classList.toggle('part', isPart);
         if (isAccepted) {
           blockOf(mark).classList.add('reviewed');
         }
+      }
+      for (const { from, to, isRemoved } of isPart ? waiting : []) {
+        const range = doc.createRange();
+        range.setStart(...from);
+        range.setEnd(...to);
+        ranges[isRemoved ? 'waitingRemoved' : 'waitingAdded'].push(range);
+      }
+    }
+    for (const [name, found] of highlights ? Object.entries(ranges) : []) {
+      if (found.length) {
+        highlights.set(name, new win.Highlight(...found));
+      } else {
+        highlights.delete(name);
       }
     }
   }
@@ -436,6 +457,43 @@ export class RenderedView {
     return selection ? this.shownBlocks().flatMap((block, at) => (selection.containsNode(block, true) ? [at] : [])) : [];
   }
 
+  // The words an element of the doc shows of one of its two texts, the new one or the one before (isOld), in
+  // order: each its text, whether any of it is selected, whether it is marked as removed, and where it
+  // stands (from, to: a text node and a place in it).
+  textWords(element, isOld = false) {
+    const range = this.selection()?.getRangeAt(0);
+    const others = `${isOld ? 'ins, .now, summary' : 'del, .was'}, .talk, .chip, .threads`;
+    const walker = element.ownerDocument.createTreeWalker(element, 5, node => (node.nodeType === 3 ? 1 : node.matches(others) ? 2 : 3));
+    const places = [];
+    let text = '';
+    let box = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const around = node.parentElement.closest('p, li, td, th, dt, dd, pre, div, h1, h2, h3, h4, h5, h6');
+      // Two cells, or two items, are two words though no space is between them.
+      if (box && around !== box) {
+        text += ' ';
+        places.push([node, 0]);
+      }
+      box = around;
+      for (let at = 0; at < node.data.length; at++) {
+        places.push([node, at]);
+      }
+      text += node.data;
+    }
+    const isSelected = ([node, at]) => Boolean(range?.intersectsNode(node))
+      && (node !== range.startContainer || at >= range.startOffset) && (node !== range.endContainer || at < range.endOffset);
+    return [...text.matchAll(/[\p{L}\p{N}_]+/gu)].map(({ 0: word, index }) => {
+      const [node, at] = places[index + word.length - 1];
+      return {
+        text: word,
+        isSelected: Boolean(range) && places.slice(index, index + word.length).some(isSelected),
+        isRemoved: Boolean(node.parentElement.closest('del, .was')),
+        from: places[index],
+        to: [node, at + 1],
+      };
+    });
+  }
+
   // The doc's blocks the text selected in it is in, in order; none with nothing selected.
   selectedItems() {
     const selection = this.selection();
@@ -648,28 +706,31 @@ function blockOf(mark) {
     : mark.closest('.blk, li, p, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt') || mark;
 }
 
-// Where one of the elements reads these words, as text selected in the doc reads (runs of space as one):
-// the range of them there; none where no element has them.
+// Where the doc reads these words, as text selected in it reads, from one of the elements on: the range of
+// them there, into the blocks after it where they go on, space not counted, as between two blocks there may
+// be none; none where they start in no element.
 function wordsRange(elements, shown) {
-  const needle = shown.replace(/\s+/g, ' ').trim();
+  const needle = shown.replace(/\s+/g, '');
   for (const element of needle ? elements : []) {
     const doc = element.ownerDocument;
-    const walker = doc.createTreeWalker(element, 4);
+    const walker = doc.createTreeWalker(doc.querySelector('main') || element, 4,
+      node => (node.parentElement.closest('.chip, .threads, summary') ? 2 : 1));
+    walker.currentNode = element;
     const places = [];
     let text = '';
-    let wasSpace = true;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // How much of the text is the element's own: where the words are to start.
+    let own = 0;
+    for (let node = walker.nextNode(); node && (element.contains(node) || text.length < own + needle.length); node = walker.nextNode()) {
       for (let at = 0; at < node.data.length; at++) {
-        const isSpace = /\s/.test(node.data[at]);
-        if (!isSpace || !wasSpace) {
-          text += isSpace ? ' ' : node.data[at];
+        if (!/\s/.test(node.data[at])) {
+          text += node.data[at];
           places.push([node, at]);
         }
-        wasSpace = isSpace;
       }
+      own = element.contains(node) ? text.length : own;
     }
     const from = text.indexOf(needle);
-    if (from >= 0) {
+    if (from >= 0 && from < own) {
       const range = doc.createRange();
       const [node, at] = places[from + needle.length - 1];
       range.setStart(...places[from]);

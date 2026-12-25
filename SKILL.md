@@ -67,7 +67,8 @@ change to review is in colour and an accepted one reads as the doc does now, fai
 click on it showing its diff again; one edited after you accepted it is to review again and says so,
 with **Show since** for what changed since, alone. Under the current change stand **Accept** and **Revise**
 (with text selected, the buttons come to the selection, and in part of a change **Accept**
-takes the selected blocks alone, whole, and **Unaccept** takes them back); the bar, one row, has the current change's place between its ↑ and ↓ ("2 of 6"), its doc's
+takes the lines of the source that text is on alone, whole lines, and says which, **Unaccept** takes them
+back, and a comment is on them); the bar, one row, has the current change's place between its ↑ and ↓ ("2 of 6"), its doc's
 name says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
 actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
 in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at

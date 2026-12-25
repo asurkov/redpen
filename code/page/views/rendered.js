@@ -11,7 +11,7 @@
 import { RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid } from '../editor.js';
 import { forgeOf } from '../forges.js';
-import { linesTarget, placed, wordsLines } from '../places.js';
+import { linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines } from '../places.js';
 import { byId, span } from '../ui.js';
 import { newUnsentId, unsentList } from '../unsent.js';
 
@@ -45,7 +45,7 @@ let pairs = null;
 // The change that was current as the diff gave way to an end, by its key: current again once back.
 let leftChange = null;
 // A spec's other files the doc's changes are of, each as its own render places them (its /rendered) and with
-// its texts (its /file): {path: {key, path, signature, opened, lines}}; homesOf() reads them. What is done to
+// its texts (its /file): {path: {key, path, signature, opened, lines, blocks}}; homesOf() reads them. What is done to
 // such a change is done in its file, from the doc it shows in, whichever of the spec's files that is by.
 // What was current when the panel of threads under the doc was closed (currentAt()): closed till something
 // else is current, a thread is stepped to, or a comment's icon is clicked; null while it is open.
@@ -362,7 +362,7 @@ async function drawRendered(key, place) {
   }
   homes = await homesOf(diff.lines);
   state.rendered = { key, mode, lines: diff.lines, unrendered: diff.unrendered, unrenderedCount: diff.unrenderedCount, blocks: diff.blocks,
-    otherBlocks: diff.otherBlocks, acceptedLines: diff.acceptedLines };
+    otherBlocks: diff.otherBlocks };
   state.renderedDrawn = '';
   // The doc is drawn anew, and with it what stands in it: the current change's buttons.
   byId('renderedBar').dataset.drawn = '';
@@ -439,7 +439,14 @@ function renderedSpec(pending) {
 function reviewOf(key) {
   const isAccepted = placedOf({ key, placed: state.rendered?.lines?.[key] })?.state === 'accepted';
   const stepped = state.isDocPage ? (areAcceptedOpen ? 'all' : 'pending') : state.view;
-  return { isAccepted, isPlain: key === plainKey, isOpen: stepped !== 'pending', isStepped: stepped === 'all' || !state.rendered?.lines || (stepped === 'accepted') === isAccepted };
+  return { isAccepted, isPlain: key === plainKey, isOpen: stepped !== 'pending', isStepped: stepped === 'all' || !state.rendered?.lines || (stepped === 'accepted') === isAccepted,
+    waiting: waitingRuns(shownChange(key)) };
+}
+
+// A change of the doc by its key, with where the server placed it.
+function shownChange(key) {
+  const change = renderedView.changes.find(candidate => candidate.key === key);
+  return change ? { ...change, placed: state.rendered?.lines?.[key] } : null;
 }
 
 // How many of the doc's changes wait for their review, and how many are accepted.
@@ -506,7 +513,7 @@ function drawRenderedBar() {
   const { changes, current } = renderedView;
   // A poll that found nothing new leaves the buttons alone: one drawn anew under a click loses it.
   const block = renderedView.block ? renderedView.stills().findIndex(still => still.block === renderedView.block) : -1;
-  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, plainKey, state.rendered, homesStamp(), current, block, changes.length, state.agent, state.delivery, selectedLines(),
+  const drawing = JSON.stringify([state.view, state.isDocPage, mode, areAcceptedOpen, plainKey, state.rendered, homesStamp(), current, block, changes.length, state.agent, state.delivery, takenAtSelection(), renderedTarget(),
     renderedView.selectedItems().length > 0]);
   if (drawing !== bar.dataset.drawn) {
     bar.dataset.drawn = drawing;
@@ -648,25 +655,29 @@ function fillChip(chip) {
     return true;
   }
   const isAccepted = placed?.state === 'accepted';
-  const [action, label] = isAccepted ? ['unaccept', 'Unaccept'] : ['accept', 'Accept'];
-  // With text selected in part of it, Accept takes the selected blocks' lines alone, and so does Unaccept:
-  // in the open file's changes.
-  const selected = home ? null : selectedSpans(action);
-  const spans = selected || actedSpans(placed, action);
+  // With text selected in part of it, the buttons take the lines of the source that text comes from alone.
+  const taken = takenAtSelection();
+  const action = taken?.action || (isAccepted ? 'unaccept' : 'accept');
+  const label = action === 'accept' ? 'Accept' : 'Unaccept';
+  const spans = taken?.spans || actedSpans(placed, action);
   // One to review again, something of it accepted before, says why it is back.
   const earlier = { edited: 'Edited since you accepted', part: 'Accepted in part' }[!isAccepted && placed?.earlier];
   if (isAccepted || earlier || mode === 'since') {
     chip.append(span(isAccepted ? 'said accepted' : 'said', isAccepted ? 'Accepted' : earlier || 'Since you accepted'));
   }
-  // At a selection the button is Accept as anywhere, as in the source: it stands at what it takes, and its
-  // tooltip says how much that is, whole blocks however little of them is selected.
-  const count = takenBlocks(action, selected);
+  // At a selection the button is Accept as anywhere, as in the source, and beside it is what it takes: the
+  // lines, whole, which can hold more than the words selected.
+  const takenLines = taken?.spans.length ? takenWords(taken, (home || state).opened) : '';
   const [made, goingOn] = actionPair(chip, label, 'a', actRendered, {
-    title: selected ? `${label} the ${count > 1 ? `${count} blocks` : 'block'} the selection is in, whole, by the lines of the source they come from; the rest of the change is left to review (a)`
-      : `${label} the lines of the source this change comes from (a)`,
+    title: taken && !takenLines ? taken.why
+      : taken ? `${label} ${takenLines}, where the selected text is; the rest of the change ${action === 'accept' ? 'is left to review' : 'stays accepted'} (a)`
+        : `${label} the lines of the source this change comes from (a)`,
     named: label,
-    kind: isAccepted ? '' : 'main',
+    kind: action === 'accept' ? 'main' : '',
   });
+  if (takenLines) {
+    chip.append(span('said', takenLines));
+  }
   made.disabled = goingOn.disabled = !spans.length;
   revise(`${words.title('change')} (r)`, !placed);
   // An accepted change reads plain once accepted, and shows its diff when picked by a click: the way from
@@ -695,7 +706,7 @@ function fillChip(chip) {
   // Changes in one block of the source go together: accepting one accepts its lines, theirs too.
   const meets = (a, b) => a.leftStart < b.leftEnd && b.leftStart < a.leftEnd || a.rightStart < b.rightEnd && b.rightStart < a.rightEnd;
   // Said of the change, not of a selection, whose button counts what it takes.
-  const along = selected ? 0 : renderedView.changes.filter(other => other.key !== change.key
+  const along = taken ? 0 : renderedView.changes.filter(other => other.key !== change.key
     && actedSpans(state.rendered.lines[other.key], action).some(a => spans.some(b => meets(a, b)))).length;
   if (along) {
     chip.append(span('said', `with ${along} more: the same lines of the source`));
@@ -710,73 +721,196 @@ function actedSpans(placed, action) {
 }
 
 // The lines of the text shown that the blocks of the text selected come from, [first, last], as the server
-// placed each block; isAccepted: their lines in the accepted text instead. Null with nothing selected, or
-// where the doc's blocks are not the server's.
-function selectedLines(isAccepted = false) {
+// placed each block. Null with nothing selected, or where the doc's blocks are not the server's.
+function selectedLines() {
   const blocks = state.rendered?.blocks;
   const shown = blocks ? renderedView.shownBlocks() : [];
-  const placed = isAccepted ? state.rendered?.acceptedLines : blocks;
-  if (!blocks || !placed || blocks.length !== shown.length) {
+  if (!blocks || blocks.length !== shown.length) {
     return null;
   }
-  const lines = renderedView.selectedBlocks().map(at => placed[at]).filter(Boolean);
+  const lines = renderedView.selectedBlocks().map(at => blocks[at]).filter(Boolean);
   return lines.length ? [Math.min(...lines.map(([first]) => first)), Math.max(...lines.map(([, last]) => last))] : null;
 }
 
-// What Accept takes of the changes to review with text selected in the doc: the parts of their spans in the
-// lines the selected blocks come from, each with the blank lines beside them that the span has, so none
-// of them stands against its neighbour in the accepted text. A changed line goes with the old line at its
-// place in the span, as in the source (spansWithin() in editor.js), and lines removed alone when the
-// lines on both sides are selected. And what Unaccept takes back of the accepted changes, in the diff: so
-// in the accepted text's lines, with the blank lines after the blocks alone, or else those before them,
-// so the blocks that stay on both sides keep a blank line between them. Null with nothing selected, and
-// where that is all the current change takes anyway.
-function selectedSpans(action) {
-  const isBack = action === 'unaccept';
-  const lines = (isBack ? mode === 'diff' : isMarked()) ? selectedLines(isBack) : null;
-  const text = state.opened?.texts?.[isBack ? 'base' : 'disk']?.text;
-  if (!lines || typeof text !== 'string') {
-    return null;
-  }
-  const file = text.split('\n');
-  const isBlank = line => !(file[line] ?? '').trim();
-  const [start, end] = lines;
-  const within = span => {
-    if (span.rightStart === span.rightEnd) {
-      return start <= span.rightStart && span.rightStart < end ? span : null;
-    }
-    let [first, last] = [Math.max(start - 1, span.rightStart), Math.min(end, span.rightEnd)];
-    if (first >= last) {
-      return null;
-    }
-    const blocksEnd = last;
-    while (last < span.rightEnd && isBlank(last)) {
-      last += 1;
-    }
-    while (first > span.rightStart && isBlank(first - 1) && !(isBack && last > blocksEnd)) {
-      first -= 1;
-    }
-    const leftAt = line => Math.min(span.leftStart + line - span.rightStart, span.leftEnd);
-    return { leftStart: leftAt(first), leftEnd: last === span.rightEnd ? span.leftEnd : leftAt(last), rightStart: first, rightEnd: last };
-  };
-  const whole = new Map(renderedView.changes.flatMap(change => actedSpans(state.rendered.lines?.[change.key], action))
-    .map(span => [JSON.stringify(span), span]));
-  const taken = [...whole.values()].map(within).filter(Boolean);
-  const current = actedSpans(renderedChange()?.placed, action).map(span => JSON.stringify(span));
-  const isAll = taken.length === current.length && taken.every(span => current.includes(JSON.stringify(span)));
-  return taken.length && !isAll ? taken : null;
+// One of a file's texts (opened, as the page has the file) as its lines.
+const linesOf = (opened, name) => (opened.texts[name]?.text || '').split('\n');
+
+// The lines of a text the words selected in the doc come from, [first, last], of the blocks that stand in it
+// (blocks: each of shownBlocks()'s lines there, or null): in each, those of its words selected alone, or all
+// of a block of pictures. Null with none of its words selected.
+function selectedWordsIn(blocks, text) {
+  const shown = renderedView.shownBlocks();
+  const picked = renderedView.selectedBlocks().filter(at => blocks[at]).map(at => {
+    const words = renderedView.textWords(shown[at]);
+    return words.length ? selectedWordLines(words, line => text[line - 1] ?? '', blocks[at][0], blocks[at][1]) : blocks[at];
+  }).filter(Boolean);
+  return picked.length ? [Math.min(...picked.map(([first]) => first)), Math.max(...picked.map(([, last]) => last))] : null;
 }
 
-// How many of the selected blocks the spans an action takes of a selection (selectedSpans()) meet: those
-// it accepts, or takes back, each whole. Their lines are in the file as it is now, or for Unaccept in the
-// accepted text, as the spans' are.
-function takenBlocks(action, spans) {
-  const placed = action === 'unaccept' ? state.rendered?.acceptedLines : state.rendered?.blocks;
-  if (!spans || !placed) {
-    return 0;
+// Whether a change is of whole blocks, added, removed or rewritten, and not of words in one.
+const isOfBlocks = change => change.marks[0].matches('.blk');
+
+// The block of the text shown that a change of words is in, by its place among shownBlocks().
+const blockAt = change => renderedView.shownBlocks().findIndex(block => block.contains(change.marks[0]));
+
+// The words the doc shows of a change's old text, in order: its removed blocks', or its block's as it was,
+// where those removed alone count as selected.
+function oldWords(change) {
+  if (isOfBlocks(change)) {
+    return change.marks.flatMap(mark => renderedView.textWords(mark, true));
   }
-  return renderedView.selectedBlocks().map(at => placed[at]).filter(Boolean)
-    .filter(([first, last]) => spans.some(span => span.rightStart < last && first - 1 < Math.max(span.rightEnd, span.rightStart + 1))).length;
+  const block = renderedView.shownBlocks()[blockAt(change)];
+  return block ? renderedView.textWords(block, true).map(word => ({ ...word, isSelected: word.isSelected && word.isRemoved })) : [];
+}
+
+// What the buttons take with text selected in the doc: {action, spans}. The lines of the source that text
+// comes from, and no more of its blocks (selectedPart() in places.js): Accept, what waits there, and
+// where nothing does, Unaccept, what is accepted there; the other way round on an accepted change. In the
+// file the current change is in, of all its changes the selection is in. No spans where neither has any, and
+// then why.
+// Null with nothing selected, and where that is all the current change takes anyway.
+function takenAtSelection() {
+  const change = renderedChange();
+  const home = homeOf(change);
+  if (!isMarked() || !renderedView.selection() || !change?.placed || (change.placed.elsewhere && !home)) {
+    return null;
+  }
+  const file = home || { opened: state.opened, ...state.rendered };
+  const placed = placedOf(change);
+  const own = placed.state === 'accepted' ? 'unaccept' : 'accept';
+  // Where the text's lines are not known nothing is taken, rather than more than is selected.
+  if (file.blocks?.length !== renderedView.shownBlocks().length) {
+    return { action: own, spans: [], why: 'The lines of the source the selected text is on are not known: v shows the source' };
+  }
+  const other = own === 'accept' ? 'unaccept' : 'accept';
+  for (const action of mode === 'diff' ? [own, other] : [own]) {
+    const spans = selectedSpans(action, file);
+    if (spans.length) {
+      const isAll = action === own && JSON.stringify(spans) === JSON.stringify(orderedSpans(actedSpans(placed, own)));
+      return isAll ? null : { action, spans };
+    }
+  }
+  return { action: own, spans: [], why: 'Nothing changed on the lines of the source the selected text is on' };
+}
+
+// The spans an action takes of a file's changes at the text selected (takenAtSelection()).
+function selectedSpans(action, file) {
+  const isBack = action === 'unaccept';
+  const { blocks } = file;
+  const [orig, base, disk] = ['orig', 'base', 'disk'].map(name => linesOf(file.opened, name));
+  const texts = isBack ? [orig, base] : [base, disk];
+  const allSpans = name => orderedSpans(Object.values(file.lines || {}).flatMap(placed => (placed.elsewhere ? [] : placed[name] || [])));
+  // Lines of the doc's texts, [first, last] from 1, in the action's two texts, [from, to] from 0, to left out:
+  // of the text shown (disk) or of the old one, in the accepted text where that is the one the action has.
+  // Null where it has none of them.
+  const across = (text, map) => lines => {
+    const found = lines ? Array.from({ length: lines[1] - lines[0] + 1 }, (_, at) => lines[0] - 1 + at)
+      .filter(at => text[at]?.trim()).map(at => map[at]).filter(at => at !== null) : [];
+    return found.length ? [Math.min(...found), Math.max(...found) + 1] : null;
+  };
+  const counted = lines => lines && [lines[0] - 1, lines[1]];
+  const newLines = isBack ? across(disk, linesAcross(disk, base, allSpans('accept'), 'right', 'left')) : counted;
+  const oldLines = !isBack && mode === 'diff' ? across(orig, linesAcross(orig, base, allSpans('unaccept'), 'left', 'right')) : counted;
+  const oldText = mode === 'since' ? base : orig;
+  const news = newLines(selectedWordsIn(blocks, disk));
+  const selection = renderedView.selection();
+  const shown = renderedView.shownBlocks();
+  return orderedSpans(renderedView.changes.flatMap(change => {
+    const placed = file.lines?.[change.key];
+    const spans = placed?.elsewhere ? [] : actedSpans(placed, action);
+    const isWhole = isOfBlocks(change);
+    const at = isWhole ? -1 : blockAt(change);
+    const parts = isWhole ? change.marks : [shown[at]].filter(Boolean);
+    if (!spans.length || !parts.some(part => selection.containsNode(part, true))) {
+      return [];
+    }
+    // All of it selected, it is taken whole; so is a rewritten block with all it reads now selected, its old
+    // text folded away over it.
+    const isAllOf = words => words.length > 0 && words.every(word => word.isSelected);
+    const isRead = part => part.dataset.kind === 'rw' && isAllOf(renderedView.textWords(part));
+    const words = parts.flatMap(part => [...(isRead(part) ? [] : renderedView.textWords(part, true)), ...renderedView.textWords(part)]);
+    if (isAllOf(words)) {
+      return spans;
+    }
+    const olds = placed.left ? oldLines(selectedWordLines(oldWords(change), line => oldText[line - 1] ?? '', ...placed.left)) : null;
+    // Lines accepted and edited since are the new text's own, which the doc shows no old text of.
+    const isEdited = span => !isBack && mode === 'diff' && (placed.unaccept || []).some(done =>
+      texts[0].slice(Math.max(done.rightStart, span.leftStart), Math.min(done.rightEnd, span.leftEnd)).some(line => line.trim()));
+    const taken = (someOlds, someNews) => spans.flatMap(span => selectedPart(span, texts, { olds: someOlds, news: someNews }, isWhole && !isEdited(span), isBack));
+    // One on none of its own lines, a paragraph parted in two by a blank line, has nothing to take in part.
+    const mine = isWhole ? shown.flatMap((block, index) => (change.marks.some(mark => mark.contains(block)) ? [blocks[index]] : [])) : [blocks[at]];
+    const own = mine.filter(Boolean);
+    const all = own.length ? [Math.min(...own.map(([first]) => first)), Math.max(...own.map(([, last]) => last))] : null;
+    return taken(oldLines(placed.left), newLines(all)).length ? taken(olds, news) : spans;
+  }));
+}
+
+// The lines the buttons take at a selection, in words: the source's, or the accepted text's for Unaccept; of
+// lines removed alone, how many.
+function takenWords({ action, spans }, opened) {
+  const isBack = action === 'unaccept';
+  const [left, right] = (isBack ? ['orig', 'base'] : ['base', 'disk']).map(name => linesOf(opened, name));
+  const read = (text, start, end) => spans.flatMap(span => Array.from({ length: span[end] - span[start] }, (_, at) => span[start] + at + 1))
+    .filter(line => text[line - 1]?.trim());
+  const lines = read(right, 'rightStart', 'rightEnd');
+  if (lines.length) {
+    const [first, last] = [lines[0], lines.at(-1)];
+    return `${first === last ? `line ${first}` : `lines ${first}–${last}`} of the ${isBack ? 'accepted text' : 'source'}`;
+  }
+  const count = read(left, 'leftStart', 'leftEnd').length;
+  return `${count} removed line${count === 1 ? '' : 's'} of the source`;
+}
+
+// Which of a change's own words still wait for their review where some of its block is accepted: each as
+// textWords() has it, with isWaiting. Null where none of the block is accepted, or none of it waits.
+// Kept by the change's mark till the doc, or where its file is placed, is read anew.
+const partsRead = new WeakMap();
+function partlyAccepted(change) {
+  const placed = homeOf(change)?.placed || change.placed;
+  if (mode !== 'diff' || !change.marks || !placed?.accept?.length || !placed.unaccept?.length) {
+    return null;
+  }
+  const kept = partsRead.get(change.marks[0]);
+  if (kept?.placed === placed) {
+    return kept.words;
+  }
+  const file = homeOf(change) || { opened: state.opened, ...state.rendered };
+  const isOwn = word => change.marks.some(mark => mark.contains(word.from[0]));
+  const isIn = (spans, line, start, end) => spans.some(span => span[start] < line && line <= span[end]);
+  // A word the source has not is taken to be on the line of the one before it, or else of the next.
+  const on = (words, name, lines, isWaiting) => {
+    const text = linesOf(file.opened, name);
+    const found = linesOfWords(words.map(word => word.text), line => text[line - 1] ?? '', ...lines);
+    return words.map((word, at) => ({ ...word, block: words, at,
+      isWaiting: isWaiting(found[at] ?? found.slice(0, at).findLast(Boolean) ?? found.slice(at).find(Boolean) ?? lines[0]) }));
+  };
+  const news = renderedView.shownBlocks().flatMap((block, at) => (
+    file.blocks?.[at] && change.marks.some(mark => mark.contains(block) || block.contains(mark))
+      ? on(renderedView.textWords(block), 'disk', file.blocks[at].slice(0, 2), line => isIn(placed.accept, line, 'rightStart', 'rightEnd')) : []));
+  const olds = placed.left ? on(oldWords(change), 'orig', placed.left, line => !isIn(placed.unaccept, line, 'leftStart', 'leftEnd')) : [];
+  const words = [...olds, ...news].filter(isOwn);
+  partsRead.set(change.marks[0], { placed, words });
+  return words;
+}
+
+// The words of a change accepted in part that wait, for the doc to mark them alone: its runs of them,
+// {from, to, isRemoved}. None where all of its own wait, or where it is not accepted in part.
+function waitingRuns(change) {
+  const words = change && partlyAccepted(change);
+  if (!words?.length || words.every(word => word.isWaiting)) {
+    return null;
+  }
+  const runs = [];
+  let last = null;
+  for (const word of words.filter(candidate => candidate.isWaiting)) {
+    if (last?.block === word.block && last.at + 1 === word.at) {
+      runs.at(-1).to = word.to;
+    } else {
+      runs.push({ from: word.from, to: word.to, isRemoved: word.isRemoved });
+    }
+    last = word;
+  }
+  return runs;
 }
 
 // Whether the doc shows changes marked: in the diff, and in what changed since the accepted text.
@@ -802,7 +936,7 @@ function sinceChange() {
 }
 
 // Accepts the current rendered change, or unaccepts it where it is accepted: on the lines of the source it
-// comes from; isGoingOn, then on to the next change.
+// comes from, or with text selected, on that text's (takenAtSelection()); isGoingOn, then on to the next change.
 function actRendered(isGoingOn = false) {
   const change = renderedChange();
   if (!change || state.isReadOnly) {
@@ -813,27 +947,25 @@ function actRendered(isGoingOn = false) {
     return toast('This change is in another file of the spec: Open shows it there.');
   }
   const placed = home ? home.placed : change.placed;
-  const action = placed?.state === 'accepted' ? 'unaccept' : 'accept';
-  const selected = home ? null : selectedSpans(action);
-  if (selected) {
-    return act(action, selected, isGoingOn);
+  const taken = takenAtSelection();
+  const action = taken?.action || (placed?.state === 'accepted' ? 'unaccept' : 'accept');
+  const spans = taken?.spans || actedSpans(placed, action);
+  if (!spans.length) {
+    return toast(taken ? `${taken.why}.` : 'This change could not be placed in the source: v shows the source.');
   }
   // Accepted, it reads plain at once, though it stays the current one: its diff is what was reviewed.
   plainKey = action === 'accept' ? change.key : null;
-  const spans = actedSpans(placed, action);
-  if (!spans.length) {
-    return toast('This change could not be placed in the source: v shows the source.');
-  }
+  const taking = Object.assign([...spans], { what: taken ? takenWords(taken, (home || state).opened) : 'a change' });
   if (home) {
     // In the spec's other file; the doc stays the open file's, its change in its new state, then on.
-    return act(action, Object.assign([...spans], { what: 'a change' }), false, home).then(async () => {
+    return act(action, taking, false, home).then(async () => {
       await reloadHomes();
       if (isGoingOn && !renderedView.go('next') && state.files.length > 1) {
         await shell.stepNow('next');
       }
     });
   }
-  return act(action, Object.assign([...spans], { what: 'a change' }), isGoingOn);
+  return act(action, taking, isGoingOn);
 }
 
 // Where a rendered change ({key, placed}) of the spec's other file lies in that file, as its own render
@@ -848,9 +980,22 @@ function homeOf(change) {
 }
 
 // How a rendered change ({key, placed}) is placed where it is reviewed: in its own file, the open one or the
-// spec's other one it is of.
+// spec's other one it is of. A change of words in a block accepted in part is accepted, or to review, as the
+// lines its own words are on: the server's state is of all the lines it goes with, other changes' too.
 function placedOf(change) {
-  return homeOf(change)?.placed || change?.placed;
+  const placed = homeOf(change)?.placed || change?.placed;
+  const drawn = placed?.earlier === 'part' && shownChange(change.key);
+  const words = drawn && !isOfBlocks(drawn) ? partlyAccepted(drawn) : null;
+  if (!words?.length) {
+    return placed;
+  }
+  if (words.every(word => word.isWaiting)) {
+    return { ...placed, earlier: null };
+  }
+  const isHeld = !words.some(word => word.isWaiting) && placed.accept.every(span => renderedView.changes.some(other => other.key !== change.key
+    && partlyAccepted(shownChange(other.key))?.some(word => word.isWaiting)
+    && (homeOf(shownChange(other.key))?.placed || shownChange(other.key).placed).accept.some(theirs => JSON.stringify(theirs) === JSON.stringify(span))));
+  return isHeld ? { ...placed, state: 'accepted', earlier: null } : placed;
 }
 
 // What the spec's other files' placements were read from: the doc's bar is drawn anew once they are read anew.
@@ -870,7 +1015,7 @@ async function homesOf(lines) {
     }
     try {
       const [opened, diff] = await Promise.all([asked(`/file/${file.key}`), asked(`/rendered/${file.key}?left=${left}&right=${right}`)]);
-      return diff.lines && !diff.pending ? [path, { key: file.key, path, signature: file.signature, opened, lines: diff.lines }] : null;
+      return diff.lines && !diff.pending ? [path, { key: file.key, path, signature: file.signature, opened, lines: diff.lines, blocks: diff.blocks }] : null;
     } catch {
       return null;
     }
@@ -1105,9 +1250,14 @@ function renderedTarget() {
   if (place) {
     const words = renderedView.selection()?.toString().trim().slice(0, 600);
     const opened = place.home?.opened || state.opened;
-    const text = (opened.texts[shown].text || '').split('\n');
-    const target = on(shown, wordsLines(line => text[line - 1] ?? '', ...place.lines, words), opened);
+    const lines = selectedWordsIn(place.blocks, linesOf(opened, shown));
+    // Words the text shown has none of, removed ones alone: their lines in the text before.
+    const target = lines ? on(shown, lines, opened) : removedTarget(on) || on(shown, place.lines, opened);
     return { ...target, ...(place.home ? { key: place.home.key } : {}), ...(words ? { shown: words } : {}) };
+  }
+  const removed = removedTarget(on);
+  if (removed) {
+    return { ...removed, shown: renderedView.selection().toString().trim().slice(0, 600) };
   }
   // Else those of the changes and blocks they are in.
   const lines = selectedLines();
@@ -1138,10 +1288,31 @@ function renderedTarget() {
   return mine({ ...on('orig', placed.left, home?.opened), anchor, anchorSide: 'disk' });
 }
 
+// What a comment on removed words selected in the doc is on (renderedTarget()'s, on(name, lines, opened)
+// making it): their lines in the file before, at the line of the file as it is now they were before. Null
+// where none are selected, or the doc shows one end of the review alone.
+function removedTarget(on) {
+  for (const change of mode === 'diff' && renderedView.selection() ? renderedView.changes : []) {
+    const home = homeOf({ ...change, placed: state.rendered.lines?.[change.key] });
+    const placed = home ? home.placed : state.rendered.lines?.[change.key];
+    if (!placed?.left || placed.elsewhere) {
+      continue;
+    }
+    const opened = home?.opened || state.opened;
+    const text = linesOf(opened, 'orig');
+    const lines = selectedWordLines(oldWords(change), line => text[line - 1] ?? '', ...placed.left);
+    if (lines) {
+      const anchor = Math.max(1, placed.spans[0]?.rightStart ?? 1);
+      return { ...on('orig', lines, opened), anchor, anchorSide: 'disk', ...(home ? { key: home.key } : {}) };
+    }
+  }
+  return null;
+}
+
 // Where the selected blocks come from, all of one file: their lines there, where the server placed each,
-// [first, last], and that file, the open one (home none) or the spec's other one whose placement the doc
-// has read (homes). Blocks of no file (what ReSpec adds) are passed over. None with nothing selected, or
-// with blocks of two files.
+// [first, last], those of every block of that file (blocks, null for another's), and that file, the open one
+// (home none) or the spec's other one whose placement the doc has read (homes). Blocks of no file (what
+// ReSpec adds) are passed over. None with nothing selected, or with blocks of two files.
 function selectedPlace() {
   const { blocks, otherBlocks } = state.rendered || {};
   if (!blocks || blocks.length !== renderedView.shownBlocks().length) {
@@ -1155,7 +1326,11 @@ function selectedPlace() {
   if (paths.size !== 1 || ([...paths][0] && !home)) {
     return null;
   }
-  return { lines: [Math.min(...placed.map(({ lines }) => lines[0])), Math.max(...placed.map(({ lines }) => lines[1]))], home };
+  return {
+    lines: [Math.min(...placed.map(({ lines }) => lines[0])), Math.max(...placed.map(({ lines }) => lines[1]))],
+    blocks: home ? otherBlocks.map(block => (block?.[4] === home.path ? block : null)) : blocks,
+    home,
+  };
 }
 
 // A block of the doc's lines in the text shown: of one shown unchanged, as the server placed it

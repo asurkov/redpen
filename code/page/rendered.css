@@ -212,6 +212,25 @@ ins.settled img {
   outline: none;
 }
 
+/* A change accepted in part, some lines of its block: what still waits is in its colours, word by word
+   (RenderedView.settle()), and what is accepted reads plain. */
+ins.part,
+del.part,
+ins.part.current,
+del.part.current {
+  background: none;
+  box-shadow: none;
+}
+
+::highlight(waitingAdded) {
+  background-color: var(--added-wash);
+}
+
+::highlight(waitingRemoved) {
+  background-color: var(--removed-wash);
+  color: var(--removed);
+}
+
 .reviewed {
   position: relative;
 }

@@ -4198,11 +4198,6 @@ class Rendered(unittest.TestCase):
         # So is one whose first paragraphs were taken back: they wait among the lines that stay accepted.
         back = grown.replace('\n\n'.join(paragraphs[:2]) + '\n\n', '')
         self.assertEqual([(placed['state'], placed['earlier']) for placed in self.reviewed_of(old, grown, back)['lines'].values()], [('pending', 'part')])
-        # Each block of the file is told its lines in the accepted text: those of the paragraph added since
-        # are not there, the others where the accepted text has them.
-        blocks = {block[2]: lines for block, lines in zip(diff['blocks'], diff['acceptedLines'])}
-        self.assertEqual((blocks['Keys live in the file'], blocks['Rotate them'], blocks['Keep the old one a day']), ([7, 7], [9, 9], None))
-        self.assertNotIn('acceptedLines', self.reviewed_of(accepted, again, None))
         # The accepted text against the file has what changed since alone, each change's own spans what
         # Accept takes of it: the paragraph added since is accepted without the edit of the first line.
         since = self.reviewed_of(accepted, again, None)
@@ -4257,6 +4252,14 @@ class Rendered(unittest.TestCase):
         # Two images changed alike in one doc are two changes, each under a key of its own.
         twice = diff.block_diff(old + old.replace('See', 'Also'), new + new.replace('NEW', 'NEWER').replace('See', 'Also'), 'r')[0]
         self.assertEqual(len(set(re.findall(r'data-k="(\w+)"', twice))), 2)
+
+    def test_words_removed_from_the_start_of_an_item_now_a_paragraph_are_in_the_paragraph(self):
+        diff = review.shared('rendered_diff')
+        page, changes, _ = diff.block_diff('<ul>\n<li>Neither changes with the permission given.</li>\n</ul>',
+                                           '<p>Test: nothing changes with the permission given.</p>', 'r')
+        # Before the paragraph they would be a block of the doc more than the server lists lines of.
+        self.assertEqual(changes, 1)
+        self.assertRegex(page, r'^<p><del class="chg"[^>]*>Neither ?</del><ins ')
 
     def test_each_texts_images_are_its_own(self):
         old, new = b'\x89PNG\r\n\x1a\n' + bytes(16), b'\x89PNG\r\n\x1a\n' + bytes([1]) * 16

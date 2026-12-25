@@ -401,6 +401,10 @@ def block_diff(old, new, gid):
                 body, k, parts = diff(o[1], w[1], f'{gid}-b{len(items)}')
                 owned = own(key for key, _, _ in parts if key)
                 body = re.sub(r'data-k="(\w+)"', lambda m: f'data-k="{owned.get(m.group(1), m.group(1))}"', body)
+                # A block of another kind than it was, a list's item now a paragraph say: words removed from
+                # its start go inside it. Before its tag they would be a block of their own to the page, which
+                # finds the doc's blocks by their place among them.
+                body = re.sub(r'^((?:<del class="chg"[^>]*>.*?</del>\s*)+)(<(?:p|li|d[td]|h[1-6])\b[^>]*>)', r'\2\1', body, flags=re.S)
                 items.append((lst, para(w[1], body)))
                 pieces.append((o[0], w[0], [(owned.get(key), x, y) for key, x, y in parts]))
                 n += k

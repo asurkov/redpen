@@ -3673,26 +3673,14 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
             was[places[1]] = blocks[0][places[0]] if places[0] is not None else None
     shown = [[*place, block_words(diff, block), still[n], was[n][0] if still[n] and was[n] else None] if place else None
              for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]
-    # Each of those blocks' lines in the accepted text, where there is one: what taking back the selected
-    # blocks of an accepted change takes there.
-    held = {} if between is None else {'acceptedLines': accepted_lines(blocks[1], between, texts[1])}
     if elsewhere is not None:
         # The blocks that are not this file's, as shown has this file's: [first line, last, words, shown
         # unchanged, the path of the spec's other file they are of], the lines and the path None for a block
         # of no file (what ReSpec adds of its own).
         rest = [None if place else [*(other[1:] if other else (None, None)), block_words(diff, block), still[n], other[0] if other else None]
                 for n, (place, other, (_, block)) in enumerate(zip(blocks[1], elsewhere[1], diff.split_blocks(raws[1])))]
-        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown, 'otherBlocks': rest, **held}
-    return {'lines': lines, 'unrendered': unrendered, 'blocks': shown, **held}
-
-
-def accepted_lines(blocks, accepted, text):
-    """Where a text's blocks (each its lines there, (first, last) from 1, or None) lie in the accepted
-    text: each [first, last] there, or None for one that text has not."""
-    if accepted == text:
-        return [list(place[:2]) if place else None for place in blocks]
-    ops = difflib.SequenceMatcher(None, accepted.split('\n'), text.split('\n'), autojunk=False).get_opcodes()
-    return [carried(list(place[:2]), ops, True) if place else None for place in blocks]
+        return {'lines': lines, 'unrendered': None, 'unrenderedCount': len(unrendered), 'blocks': shown, 'otherBlocks': rest}
+    return {'lines': lines, 'unrendered': unrendered, 'blocks': shown}
 
 
 def parts_taken(ops, left, right, texts, is_beside_taken, stands=(None, None)):

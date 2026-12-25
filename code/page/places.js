@@ -29,39 +29,242 @@ export function linesTarget(side, start, end, quote, lineAt, count) {
   return { side, start, end, quote, ...copyOf(quote, start, end, lineAt, count) };
 }
 
-// The lines of a text among start..end (lineAt(n), its line n) that hold words selected in its render
-// (selected): from the line of the first of them to that of the last, found by the source's words with its
-// tags left out. A few words at either end that the render adds of its own (a note's title, say) are
-// passed over. [start, end] where they are not found, or where the first of them could be in several places.
-export function wordsLines(lineAt, start, end, selected) {
-  const wordsOf = text => text.match(/[\p{L}\p{N}_]+/gu) || [];
-  const wanted = wordsOf(selected || '');
-  const had = [];
+// A text's words: letters, digits and _, in runs.
+const wordsOf = text => text.match(/[\p{L}\p{N}_]+/gu) || [];
+
+// The words a text's lines start..end read once rendered, their tags left out, each with its line: [word, line].
+function readWords(lineAt, start, end) {
+  const words = [];
   for (let line = start; line <= end; line++) {
-    had.push(...wordsOf(lineAt(line).replace(/<[^>]*>/g, ' ')).map(word => [word, line]));
+    words.push(...wordsOf(lineAt(line).replace(/<[^>]*>/g, ' ')).map(word => [word, line]));
   }
-  const find = (run, from) => {
-    for (let at = from; at + run.length <= had.length; at++) {
-      if (run.every((word, k) => had[at + k][0] === word)) {
-        return at;
+  return words;
+}
+
+// The words two runs of them share, in the order both have them, as many as can be: the places of each,
+// [in a, in b]. Of two that differ over thousands of words, those shared at their starts and ends alone.
+function sharedWords(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) {
+    head += 1;
+  }
+  let tail = 0;
+  while (tail < Math.min(a.length, b.length) - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) {
+    tail += 1;
+  }
+  const pairs = Array.from({ length: head }, (_, at) => [at, at]);
+  const [rows, columns] = [a.length - head - tail, b.length - head - tail];
+  if (rows * columns <= 4e6) {
+    // How many words the two share from each pair of places on.
+    const width = columns + 1;
+    const counts = new Uint16Array((rows + 1) * width);
+    for (let i = rows - 1; i >= 0; i--) {
+      for (let j = columns - 1; j >= 0; j--) {
+        counts[i * width + j] = a[head + i] === b[head + j] ? counts[(i + 1) * width + j + 1] + 1
+          : Math.max(counts[(i + 1) * width + j], counts[i * width + j + 1]);
       }
     }
-    return -1;
+    for (let i = 0, j = 0; i < rows && j < columns;) {
+      if (a[head + i] === b[head + j]) {
+        pairs.push([head + i++, head + j++]);
+      } else if (counts[(i + 1) * width + j] >= counts[i * width + j + 1]) {
+        i += 1;
+      } else {
+        j += 1;
+      }
+    }
+  }
+  for (let at = tail; at > 0; at--) {
+    pairs.push([a.length - at, b.length - at]);
+  }
+  return pairs;
+}
+
+// The line of its source each word of a render comes from (words, in order; start..end, the lines rendered):
+// null for a word the lines do not read, one the render adds of its own.
+export function linesOfWords(words, lineAt, start, end) {
+  const had = readWords(lineAt, start, end);
+  const lines = words.map(() => null);
+  for (const [at, place] of sharedWords(words, had.map(([word]) => word))) {
+    lines[at] = had[place][1];
+  }
+  return lines;
+}
+
+// The lines of its source, [first, last] of start..end, that the words selected of a render come from (words,
+// in order: {text, isSelected}): from its first line where its first word is selected, and to its last
+// where its last one is, so what the render has no word of, a tag on a line of its own, goes with them.
+// Null with none selected.
+export function selectedWordLines(words, lineAt, start, end) {
+  const first = words.findIndex(word => word.isSelected);
+  if (first < 0) {
+    return null;
+  }
+  const last = words.findLastIndex(word => word.isSelected);
+  const lines = linesOfWords(words.map(word => word.text), lineAt, start, end);
+  const isKnown = line => line !== null;
+  const among = lines.slice(first, last + 1).filter(isKnown);
+  return [
+    first === 0 ? start : among[0] ?? lines.slice(0, first).findLast(isKnown) ?? start,
+    last === words.length - 1 ? end : among.at(-1) ?? lines.slice(last + 1).find(isKnown) ?? end,
+  ];
+}
+
+// Where each line of a text stands in another (from, to: their lines), given what changed between the two (spans,
+// whose sides in them are fromSide and toSide, left or right): its place there, from 0, or null for a line
+// the other has not. By the changes rather than by how the lines read, as two can read alike.
+export function linesAcross(from, to, spans, fromSide, toSide) {
+  const kept = (lines, side) => {
+    const changed = new Set(spans.flatMap(span => Array.from({ length: span[`${side}End`] - span[`${side}Start`] }, (_, at) => span[`${side}Start`] + at)));
+    return lines.map((_, at) => at).filter(at => !changed.has(at));
   };
-  const size = Math.min(3, wanted.length);
-  for (let skip = 0; size && skip <= 5 && skip + size <= wanted.length; skip++) {
-    const run = wanted.slice(skip, skip + size);
-    // Words the lines read more than once could be any of them.
-    const found = find(run, 0);
-    const first = found >= 0 && find(run, found + 1) < 0 ? found : -1;
-    for (let back = 0; first >= 0 && back <= 5 && wanted.length - back - size >= skip; back++) {
-      const last = find(wanted.slice(wanted.length - back - size, wanted.length - back), first);
-      if (last >= 0) {
-        return [had[first][1], had[last + size - 1][1]];
-      }
+  const [stays, there] = [kept(from, fromSide), kept(to, toSide)];
+  const across = from.map(() => null);
+  for (const [a, b] of sharedWords(stays.map(at => from[at]), there.map(at => to[at]))) {
+    across[stays[a]] = there[b];
+  }
+  return across;
+}
+
+// The part of a change of the source (span, its lines in two texts, left and right, as spans() in editor.js
+// has them) that an action takes with only some of its lines selected: olds of the left text, news of the right
+// one, each [from, to] counted from 0, to left out, or null. [] where none of the change's lines are. Accept
+// puts the right text's lines in the left one, for the lines there; Unaccept (isBack) the left's in the right.
+//
+// isApart: the doc shows the old text and the new one each by itself, a paragraph removed and one added, so
+// each line is taken alone, the old ones out and the new ones in after them. Else the lines are one block's,
+// edited: a new line goes with the old ones it was made of, and as many lines go together as it takes for no
+// word to be lost, or to stand there twice, where it went from one line to another (cleanCuts()).
+//
+// What the action leaves reads right: lines put in have a blank line between them and another block, and
+// lines taken out leave one there.
+export function selectedPart(span, [left, right], { olds, news }, isApart, isBack) {
+  const { leftStart, leftEnd, rightStart, rightEnd } = span;
+  const within = (lines, start, end) => {
+    const [from, to] = [Math.max(lines?.[0] ?? 0, start), Math.min(lines?.[1] ?? 0, end)];
+    return from < to ? [from, to] : null;
+  };
+  const made = (lefts, rights) => ({ leftStart: lefts[0], leftEnd: lefts[1], rightStart: rights[0], rightEnd: rights[1] });
+  // Lines taken away between two of those selected.
+  if (rightStart === rightEnd && news && news[0] < rightStart && rightStart < news[1]) {
+    return [span];
+  }
+  const [oldLines, newLines] = [within(olds, leftStart, leftEnd), within(news, rightStart, rightEnd)];
+  if (!oldLines && !newLines) {
+    return [];
+  }
+  // The text whose lines are put in, and the one whose lines they are put in for.
+  const from = isBack ? { text: left, lines: oldLines, start: leftStart, end: leftEnd } : { text: right, lines: newLines, start: rightStart, end: rightEnd };
+  const into = isBack ? { text: right, lines: newLines, start: rightStart, end: rightEnd } : { text: left, lines: oldLines, start: leftStart, end: leftEnd };
+  const runs = from.lines ? withBlanksBeside(from.text, from.lines, from.start, from.end) : [];
+  const gone = into.lines && withBlanksLeft(into.text, into.lines, into.start, into.end);
+  if (!isApart && leftStart < leftEnd && rightStart < rightEnd) {
+    const own = runs.find(([start, end]) => start <= from.lines[0] && from.lines[1] <= end) || null;
+    const [lefts, rights] = isBack ? [own, gone] : [gone, own];
+    const cuts = cleanCuts(left.slice(leftStart, leftEnd), right.slice(rightStart, rightEnd));
+    const isOver = (cut, at) => cut !== null && (!rights || rightStart + at <= rights[0]) && (!lefts || leftStart + cut <= lefts[0]);
+    const isUnder = (cut, at) => cut !== null && (!rights || rightStart + at >= rights[1]) && (!lefts || leftStart + cut >= lefts[1]);
+    const [first, last] = [cuts.findLastIndex(isOver), cuts.findIndex(isUnder)];
+    return [made([leftStart + cuts[first], leftStart + cuts[last]], [rightStart + first, rightStart + last])];
+  }
+  const isWhole = lines => lines?.[0] === into.start && lines[1] === into.end;
+  if (into.start < into.end && isWhole(gone) && runs.length === 1 && runs[0][0] === from.start && runs[0][1] === from.end) {
+    return [span];
+  }
+  // What stays of the other text beside the lines put in, which go after the old lines, or before the new ones:
+  // where neither has a blank line there, the one beside the change goes between them.
+  if (runs.length) {
+    const isRead = (text, at) => Boolean(text[at]?.trim());
+    const stays = isBack ? (gone?.[0] === into.start ? gone[1] : into.start) : (gone?.[1] === into.end ? gone[0] : into.end) - 1;
+    const beside = isBack ? from.end : from.start - 1;
+    const isAgainst = into.start <= stays && stays < into.end && isRead(into.text, stays)
+      && isRead(from.text, isBack ? runs.at(-1)[1] - 1 : runs[0][0]);
+    if (isAgainst && beside >= 0 && beside < from.text.length && !isRead(from.text, beside)) {
+      runs[isBack ? 'push' : 'unshift']([beside, beside + 1]);
     }
   }
-  return [start, end];
+  if (isBack) {
+    const after = Math.max(leftEnd, runs.at(-1)?.[1] ?? 0);
+    return [...runs.map(lines => made(lines, [rightStart, rightStart])), ...(gone ? [made([after, after], gone)] : [])];
+  }
+  const before = runs[0]?.[0] ?? rightStart;
+  return [...(gone ? [made(gone, [before, before])] : []), ...runs.map(lines => made([leftEnd, leftEnd], lines))];
+}
+
+// Lines to put in (from..to of a text's lines, within start..end), with the nearest blank lines over and under
+// them, which part them from other blocks: beside them, or past the lines of their block that are not taken.
+// As runs of lines, [[from, to], …].
+function withBlanksBeside(lines, [from, to], start, end) {
+  const isBlank = at => !lines[at].trim();
+  let [low, high] = [from, to];
+  while (low > start && !isBlank(low - 1)) {
+    low -= 1;
+  }
+  while (high < end && !isBlank(high)) {
+    high += 1;
+  }
+  let [over, under] = [low, high];
+  while (over > start && isBlank(over - 1)) {
+    over -= 1;
+  }
+  while (under < end && isBlank(under)) {
+    under += 1;
+  }
+  const runs = [];
+  for (const run of [[over, low], [from, to], [high, under]].filter(([first, last]) => first < last)) {
+    if (runs.at(-1)?.[1] === run[0]) {
+      runs.at(-1)[1] = run[1];
+    } else {
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
+// Lines to take out (from..to of a text's lines, within start..end), with the blank lines after them, or else
+// those before them, where a blank line is left there all the same between what stays.
+function withBlanksLeft(lines, [from, to], start, end) {
+  const isBlank = at => !lines[at]?.trim();
+  let [first, last] = [from, to];
+  while (isBlank(from - 1) && last < end && isBlank(last)) {
+    last += 1;
+  }
+  while (last === to && isBlank(to) && first > start && isBlank(first - 1)) {
+    first -= 1;
+  }
+  return [first, last];
+}
+
+// Where an edited block's lines can be parted, some taken and some not: for each place between two of its new
+// lines (0, before the first), how many of its old lines go with those above it, or null where a word both
+// have would be parted from itself, on this side of the place in one text and on the other in the other. Of
+// several, the nearest to as many as there are new ones; at the end, all of them.
+function cleanCuts(olds, news) {
+  const placedWords = lines => lines.flatMap((line, at) => wordsOf(line).map(word => [word, at]));
+  const [oldWords, newWords] = [placedWords(olds), placedWords(news)];
+  const shared = sharedWords(oldWords.map(([word]) => word), newWords.map(([word]) => word))
+    .map(([a, b]) => ({ old: oldWords[a][1], now: newWords[b][1] }));
+  return Array.from({ length: news.length + 1 }, (_, place) => {
+    const above = shared.findLast(word => word.now < place);
+    const under = shared.find(word => word.now >= place);
+    const [low, high] = [above ? above.old + 1 : 0, under ? under.old : olds.length];
+    return place === news.length ? olds.length : low <= high ? Math.max(low, Math.min(high, place)) : null;
+  });
+}
+
+// Spans of several changes, or several parts of them, as one list the server takes (spliced() in review.py): in
+// the texts' order, each once, and none over another's lines, which are the first one's.
+export function orderedSpans(spans) {
+  const names = ['leftStart', 'leftEnd', 'rightStart', 'rightEnd'];
+  const kept = [];
+  for (const span of [...spans].sort((a, b) => names.map(name => a[name] - b[name]).find(Boolean) || 0)) {
+    const last = kept.at(-1);
+    const isSame = last && names.every(name => last[name] === span[name]);
+    if (!isSame && (!last || (last.leftEnd <= span.leftStart && last.rightEnd <= span.rightStart))) {
+      kept.push(span);
+    }
+  }
+  return kept;
 }
 
 // The first line not blank from line on, going by step (-1 up, 1 down), trimmed; '' past the text's ends.
