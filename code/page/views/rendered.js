@@ -167,7 +167,7 @@ export const renderedFileView = {
 };
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
-// threadBox, threadLines, sinceOf, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
+// threadBox, threadLines, isThreadGone, sinceOf, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
 // drawProgress, open, openPlain}.
 export function createRenderedView(given) {
   shell = given;
@@ -1100,7 +1100,7 @@ function renderedThreads(change) {
       return false;
     }
     if (thread.side === 'disk' || thread.side === 'orig') {
-      return meets(placed[thread.side === 'disk' ? 'right' : 'left'], ...threadLines(thread));
+      return meets(placed[thread.side === 'disk' ? 'right' : 'left'], ...shownLines(thread));
     }
     return thread.anchorSide === 'disk' && (placed.right ? meets(placed.right, thread.anchor, thread.anchor)
       : Boolean(placed.spans?.some(part => Math.max(1, part.rightStart) === thread.anchor)));
@@ -1147,6 +1147,20 @@ function threadBlocks(thread) {
   return blocks.map((block, at) => (path && otherBlocks?.[at]?.[4] === path ? otherBlocks[at] : null));
 }
 
+// The lines a thread stands at in the doc: its own (threadLines()), or, of deleted ones, where the line they
+// stood under is one the doc shows nothing of (a closing `</ol>`), the last line of the block over it; with
+// none over it, the first of the doc's.
+function shownLines(thread) {
+  const [start, end] = threadLines(thread);
+  const blocks = shell.isThreadGone(thread) && thread.side === shownSide() ? (threadBlocks(thread) || []).filter(Boolean) : [];
+  if (!blocks.length || blocks.some(block => block[0] <= end && start <= block[1])) {
+    return [start, end];
+  }
+  const over = blocks.map(block => block[1]).filter(last => last < start);
+  const line = over.length ? Math.max(...over) : Math.min(...blocks.map(block => block[0]));
+  return [line, line];
+}
+
 // Every block of the doc as the server has it, a spec's blocks of its other files and of none among the
 // open file's: what a block is found by in the doc, its words and whether it shows unchanged.
 function docBlocks() {
@@ -1167,7 +1181,7 @@ function threadSpots() {
     if (thread.isFile || thread.side !== shownSide() || onChanges.has(thread)) {
       continue;
     }
-    const [start, end] = threadLines(thread);
+    const [start, end] = shownLines(thread);
     // Of the blocks of its file: the open one's, or the spec's other file's.
     const at = threadBlocks(thread).findIndex(block => block?.[3] && block[0] <= end && start <= block[1]);
     if (at < 0) {
@@ -1212,7 +1226,7 @@ function threadBlock(thread) {
   if (!blocks || blocks.length !== shown.length || thread.isFile || thread.side !== shownSide()) {
     return null;
   }
-  const [start, end] = threadLines(thread);
+  const [start, end] = shownLines(thread);
   return shown[threadBlocks(thread).findIndex(block => block && block[0] <= end && start <= block[1])] || null;
 }
 
@@ -1235,6 +1249,7 @@ function threadMarks() {
     id: thread.id,
     shown: thread.shown,
     elements,
+    isGone: shell.isThreadGone(thread),
     isCurrent: thread.id === state.thread,
     isAnswered: lastSaid(thread).by === 'claude',
   }));

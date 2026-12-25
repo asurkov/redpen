@@ -2034,7 +2034,8 @@ class GitHub:
         """Where a GitHub line comment is in the review's texts: its file, its side (the head's text, disk,
         for GitHub's right side; the base's, orig, for its left), its lines, and the lines it quotes, the
         last of its diff hunk on that side; an outdated one (no line in GitHub's head now) by its old lines,
-        said to be gone (isGone) where they were deleted, and with none, on the whole file."""
+        or where they were deleted, said to be gone (isGone), on the line they stood under; and with none, on
+        the whole file."""
         record = self.source.review.record
         path = str(pathlib.Path(self.of['repo']) / comment['path'])
         side = 'orig' if comment.get('side') == 'LEFT' else 'disk'
@@ -2051,13 +2052,17 @@ class GitHub:
                  if side == 'orig' and end else {'side': side, 'start': start, 'end': end})
         is_outdated = comment.get('line') is None
         # An outdated one's lines, which GitHub says no more of: whether they were deleted, nothing put in their
-        # place, as the file at the commit they were on tells, where the clone has it.
+        # place, as the file at the commit they were on tells, where the clone has it. It is then on the line they
+        # stood under, as one of Gerrit's is; lines that read elsewhere now were moved, and it goes with them.
         made_on = comment.get('original_commit_id')
         then = (text_at(self.of['repo'], made_on, comment['path'], self.of['head'])
                 if is_outdated and side == 'disk' and end and re.fullmatch(r'[0-9a-f]{40}', made_on or '') else None)
-        is_gone = then is not None and were_deleted(then, redpen.read_bytes(record / 'head' / k) or b'', start, end)
-        return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': is_outdated,
-                **({'isGone': True} if is_gone else {})}
+        if then is not None:
+            now = redpen.read_bytes(record / 'head' / k) or b''
+            over = deleted_under(then, now, start, end)
+            if over is not None and ' '.join(quote.split()) not in ' '.join(now.decode('utf-8', 'replace').split()):
+                place = {'side': side, 'start': max(1, over), 'end': max(1, over), 'isGone': True}
+        return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': is_outdated}
 
 
 class Gerrit:
@@ -2440,22 +2445,36 @@ def text_at(top, commit, name, head):
 
 
 @functools.lru_cache(maxsize=256)
-def were_deleted(then, now, start, end):
-    """Whether lines start..end of a text were deleted from it, nothing put in their place, in the text now;
-    both as bytes. Where a deletion begins is the diff's choice among equal lines (of two notes one after the
-    other, the first one's "<p>" or the second's), so the lines may be in it as it stands or moved along those."""
+def deleted_under(then, now, start, end):
+    """The line of the text now under which lines start..end of a text then were deleted, nothing put in their
+    place: the nearest over them that is not blank, 0 over the first; None where they were not. Both texts as
+    bytes. Where a deletion begins is the diff's choice among equal lines (of two notes one after the other, the
+    first one's "<p>" or the second's), so the lines may be in it as it stands or moved along those: then it is
+    taken to begin where an element or a block does, at the line indented the least that closes none, and of
+    those at the first, not within what follows."""
     a, b = (text.decode('utf-8', 'replace').split('\n') for text in (then, now))
-    for _, a0, a1, b0, b1 in redpen.changes_between(a, b):
-        if b0 != b1 or end - start + 1 > a1 - a0:
+    changes = redpen.changes_between(a, b)
+    for at, (_, a0, a1, b0, b1) in enumerate(changes):
+        if b0 != b1:
             continue
+        floor = changes[at - 1][2] if at else 0
+        ceiling = changes[at + 1][1] if at + 1 < len(changes) else len(a)
         up = down = 0
-        while a0 - up > 0 and a[a0 - up - 1] == a[a1 - up - 1]:
+        while a0 - up > floor and a[a0 - up - 1] == a[a1 - up - 1]:
             up += 1
-        while a1 + down < len(a) and a[a0 + down] == a[a1 + down]:
+        while a1 + down < ceiling and a[a0 + down] == a[a1 + down]:
             down += 1
-        if a0 - up < start and end <= a1 + down:
-            return True
-    return False
+
+        def begins(shift):
+            line = next((line for line in a[a0 + shift:a1 + shift] if line.strip()), '')
+            return line.lstrip().startswith(('</', '}', ')', ']')), len(line) - len(line.lstrip()), shift
+        shifts = [shift for shift in range(-up, down + 1) if a0 + shift < start and end <= a1 + shift]
+        if shifts:
+            over = b0 + min(shifts, key=begins)
+            while over and not b[over - 1].strip():
+                over -= 1
+            return over
+    return None
 
 
 # What a work tree's CL review's view since the latest patch set adds to its record's name (since_review()).

@@ -1879,8 +1879,11 @@ class Revisions(unittest.TestCase):
         self.assertEqual({thread['id']: thread.get('isGone') for thread in threads if thread['id'].startswith('gh-')},
                          # Reworded, still there, or on a commit the clone has not: nothing is said.
                          {'gh-21': True, 'gh-22': True, 'gh-23': None, 'gh-24': None, 'gh-25': None})
+        # On the line they stood under, l5, not at the other note, which begins as the first did; the others on their own.
+        self.assertEqual({thread['id']: (thread['start'], thread['end']) for thread in threads if thread['id'].startswith('gh-')},
+                         {'gh-21': (5, 5), 'gh-22': (5, 5), 'gh-23': (16, 16), 'gh-24': (9, 11), 'gh-25': (7, 7)})
         # The reply drafted to one, on the same lines, says so too.
-        self.assertEqual([thread.get('isGone') for thread in threads if thread.get('replyTo')], [True])
+        self.assertEqual([(thread.get('isGone'), thread['start'], thread['end']) for thread in threads if thread.get('replyTo')], [(True, 5, 5)])
         # A commit the clone has not is asked of git once.
         with git_asked() as asked:
             rv.listing()

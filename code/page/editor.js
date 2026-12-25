@@ -1,7 +1,7 @@
 // The diff editor: one file's two texts inline, a bar of buttons under each change, the comment
 // button and box, and under a commented line its thread: the comments and Claude's answers.
 import { forgeOf, forges, placeOf } from './forges.js';
-import { linesTarget, placed } from './places.js';
+import { linesTarget, placed, standingPlace } from './places.js';
 import { RemovedSearch } from './search.js';
 import { CodeStrip } from './strip.js';
 import { actOnClick, heldButton, outside } from './ui.js';
@@ -691,7 +691,8 @@ export class DiffView {
         range: new monaco.Range(lines.start, 1, lines.end, 1),
         options: {
           isWholeLine: true,
-          className: `${kind}Line`,
+          // The line over deleted ones has the thread under it, and nothing said of its own text.
+          className: lines.isGone ? undefined : `${kind}Line`,
           linesDecorationsClassName: `${kind}Edge`,
           overviewRuler: { color: rulerColor(kind), position: monaco.editor.OverviewRulerLane.Center },
         },
@@ -807,8 +808,8 @@ export class DiffView {
   }
 
   // Where a thread stands in the text shown: its lines there, moved with the first line it quotes
-  // when the text changed above them; for removed lines, the line they stood after. Nothing for a
-  // thread on another text.
+  // when the text changed above them; for removed lines, and for lines deleted since (isGone), the line they
+  // stood after. Nothing for a thread on another text.
   placeOf(thread, model) {
     const count = model.getLineCount();
     const within = line => Math.max(1, Math.min(line, count));
@@ -823,8 +824,8 @@ export class DiffView {
     if (!(thread.start >= 1)) {
       return null;
     }
-    const { start, end } = placed(thread, line => model.getLineContent(line), count);
-    return { start: within(start), end: within(end) };
+    const { start, end, isGone } = standingPlace(thread, line => model.getLineContent(line), count);
+    return { start: within(start), end: within(end), isGone };
   }
 
   // A thread's zone: its box (threadBoxOf()).

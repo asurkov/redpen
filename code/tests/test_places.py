@@ -8,17 +8,18 @@ from test_page_held import node
 
 @unittest.skipUnless(node, 'needs Node')
 class PlacedThreads(unittest.TestCase):
-    def placed(self, thread, lines):
-        """[start, end] of a thread in a text of these lines."""
+    def placed(self, thread, lines, by='placed'):
+        """[start, end] of a thread in a text of these lines, and True after them where its own are gone
+        (standingPlace() alone says so)."""
         with tempfile.TemporaryDirectory(dir=scratch.home) as folder:
             # Named .mjs, as Node takes a module's name.
             module = pathlib.Path(folder) / 'places.mjs'
             module.write_bytes((scratch.code / 'page/places.js').read_bytes())
             script = pathlib.Path(folder) / 'run.mjs'
-            script.write_text("import { placed } from './places.mjs';\n"
+            script.write_text(f"import {{ {by} }} from './places.mjs';\n"
                               'const [thread, lines] = JSON.parse(process.argv[2]);\n'
-                              "const { start, end } = placed(thread, line => lines[line - 1] ?? '', lines.length);\n"
-                              'console.log(JSON.stringify([start, end]));\n')
+                              f"const {{ start, end, isGone }} = {by}(thread, line => lines[line - 1] ?? '', lines.length);\n"
+                              'console.log(JSON.stringify(isGone ? [start, end, true] : [start, end]));\n')
             ran = subprocess.run([node, str(script), json.dumps([thread, lines])], capture_output=True, text=True, timeout=30)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return json.loads(ran.stdout)
@@ -29,6 +30,28 @@ class PlacedThreads(unittest.TestCase):
         self.assertEqual(self.placed({**thread, 'isPlaced': True}, lines), [5, 5])
         # An outdated one of GitHub's has its old number alone, so it is found by its quote.
         self.assertEqual(self.placed(thread, lines), [2, 2])
+
+    def test_a_thread_whose_lines_were_deleted_stands_where_they_stood_and_not_at_lines_that_begin_as_they_did(self):
+        stands = lambda thread, lines: self.placed(thread, lines, by='standingPlace')
+        note = {'start': 4, 'end': 6, 'quote': '<p>\nfirst\n</p>', 'before': 'over', 'after': 'under'}
+        now = ['a', 'b', 'over', '', 'under', '<p>', 'second', '</p>']
+        self.assertEqual(stands(note, now), [3, 3, True])
+        # Said by the server, which has the text they were in: on the line it gives.
+        self.assertEqual(stands({'start': 2, 'end': 2, 'quote': note['quote'], 'isGone': True}, now), [2, 2, True])
+        # At the top of the text, on its first line.
+        self.assertEqual(stands({**note, 'start': 1, 'end': 3, 'before': ''}, ['under', 'z']), [1, 1, True])
+        # A comment not sent yet is not a thread: its box stays with its quote.
+        self.assertEqual(self.placed(note, now), [6, 8])
+
+    def test_a_thread_stands_at_its_quote_where_its_lines_were_not_deleted_or_that_cannot_be_told(self):
+        stands = lambda thread, lines: self.placed(thread, lines, by='standingPlace')
+        thread = {'start': 2, 'end': 2, 'quote': 'said', 'before': 'over', 'after': 'under'}
+        for name, lines, place in (('still there', ['x', 'over', 'said', 'under'], [3, 3]),
+                                   ('rewritten', ['over', 'said anew', 'under'], [2, 2]),
+                                   ('moved', ['over', 'under', 'x', 'said'], [4, 4]),
+                                   ('two such pairs', ['over', 'under', 'over', 'under'], [2, 2])):
+            with self.subTest(name):
+                self.assertEqual(stands(thread, lines), place)
 
 
 if __name__ == '__main__':

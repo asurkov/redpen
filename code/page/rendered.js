@@ -514,17 +514,18 @@ export class RenderedView {
     }
   }
 
-  // Marks the doc's threads (marks, each {id, elements, shown, isCurrent, isAnswered}): the commented words
+  // Marks the doc's threads (marks, each {id, elements, shown, isGone, isCurrent, isAnswered}): the commented words
   // underlined, a comment's icon after them. The words are those selected when the comment was made
   // (shown), where one of its elements still reads them. A thread with none, an older one or one whose
   // words were since rewritten, has its icon alone, after its elements' text, which no line is drawn under:
   // a paragraph underlined whole is hard to read. The thread stepped to is washed, its words or all of its
-  // elements' text. A click on either is a click in the block, which shows the thread. A poll that found
-  // nothing new leaves them alone.
+  // elements' text. One whose words were deleted (isGone) has its icon alone too, after the text they stood
+  // under, which is never washed: nothing was said of it. A click on either is a click in the block, which
+  // shows the thread. A poll that found nothing new leaves them alone.
   markThreads(marks) {
     const doc = this.frame.contentDocument;
     const win = this.frame.contentWindow;
-    const drawing = JSON.stringify(marks.map(mark => [mark.id, mark.shown, mark.isCurrent, mark.isAnswered, mark.elements.length]));
+    const drawing = JSON.stringify(marks.map(mark => [mark.id, mark.shown, mark.isGone, mark.isCurrent, mark.isAnswered, mark.elements.length]));
     if (!doc?.body || drawing === this.threadsDrawn) {
       return;
     }
@@ -539,7 +540,7 @@ export class RenderedView {
     doc.documentElement.classList.toggle('plainThreads', !highlights);
     const ranges = { commented: [], commentedCurrent: [], commentedWhole: [] };
     for (const mark of marks) {
-      const found = mark.shown ? wordsRange(mark.elements, mark.shown) : null;
+      const found = mark.shown && !mark.isGone ? wordsRange(mark.elements, mark.shown) : null;
       const spans = found ? [found] : mark.elements.map(element => {
         const range = doc.createRange();
         range.selectNodeContents(element);
@@ -547,7 +548,7 @@ export class RenderedView {
       });
       if (found) {
         ranges[mark.isCurrent ? 'commentedCurrent' : 'commented'].push(found);
-      } else if (mark.isCurrent) {
+      } else if (mark.isCurrent && !mark.isGone) {
         ranges.commentedWhole.push(...spans);
       }
       const icon = doc.createElement('span');

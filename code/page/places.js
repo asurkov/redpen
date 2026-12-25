@@ -307,6 +307,67 @@ export function placed(thread, lineAt, count) {
   return { start: line, end: thread.end + line - thread.start };
 }
 
+// What stands now between the lines that stood over and under a thread's own when it was made (before, after), in a
+// text of these lines, each trimmed: {over, from, to}, the line over it and its first and last, less the blank ones
+// at its ends, from past to where the two meet. Of several copies of the line over it, the one nearest to over the
+// line first; null where either is not there.
+export function between(thread, first, trimmed) {
+  if (typeof thread.before !== 'string' || typeof thread.after !== 'string') {
+    return null;
+  }
+  // Line numbers from 1: 0 over the first line, one past the last under it.
+  const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
+  const reading = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
+  // One the server placed on that line itself, its own being gone, has it there, not at a nearer `}`.
+  const over = thread.before === '' ? 0 : thread.isPlaced && trimmed[first - 1] === thread.before ? first
+    : nearest(reading(thread.before), first - 1);
+  // The line under it nearest to where the quote ends, not the first such after over: a line as common as
+  // `</p>` stands inside a long quote too, and would cut it short.
+  const under = over === null ? null : thread.after === ''
+    ? trimmed.length + 1 : nearest(reading(thread.after).filter(line => line > over), over + thread.end - thread.start + 2);
+  if (under === null) {
+    return null;
+  }
+  let [from, to] = [over + 1, under - 1];
+  while (from <= to && !trimmed[from - 1]) {
+    from += 1;
+  }
+  while (to >= from && !trimmed[to - 1]) {
+    to -= 1;
+  }
+  return { over, from, to };
+}
+
+// The line a thread's lines were deleted under, nothing put in their place: where the lines that stood over and
+// under them meet now, and nowhere else (of lines as common as `</li>` and `<li>`, another such pair may), its
+// quote nowhere in the text, or it was moved. Null where they were not, and where it cannot be told.
+function deletedUnder(thread, lineAt, count) {
+  // On removed lines whose removal was accepted: gone as the change had it (sinceOf() in page.js).
+  if (thread.anchorSide || !thread.quote?.trim() || typeof thread.before !== 'string') {
+    return null;
+  }
+  const trimmed = Array.from({ length: count }, (_, at) => lineAt(at + 1).trim());
+  const found = between(thread, thread.start, trimmed);
+  if (!found || found.from <= found.to) {
+    return null;
+  }
+  const read = ['', ...trimmed.filter(Boolean), ''];
+  const isOnly = read.filter((line, at) => line === thread.before && read[at + 1] === thread.after).length === 1;
+  const plain = text => text.replace(/\s+/g, ' ').trim();
+  return isOnly && !plain(trimmed.join(' ')).includes(plain(thread.quote)) ? found.over : null;
+}
+
+// Where a thread stands in its text as it reads now, of count lines: {start, end, isGone}, its lines there
+// (placed()), or, where they were deleted (isGone), the line they stood under, not at another that reads as its
+// quote's first: the server says so of a thread on GitHub (its isGone), whose lines around it does not have.
+export function standingPlace(thread, lineAt, count) {
+  if (thread.isGone) {
+    return { start: thread.start, end: thread.end, isGone: true };
+  }
+  const over = deletedUnder(thread, lineAt, count);
+  return over === null ? { ...placed(thread, lineAt, count), isGone: false } : { start: Math.max(1, over), end: Math.max(1, over), isGone: true };
+}
+
 // The words of a Markdown heading as GitHub makes an id of them: its marks taken off (a link's address,
 // emphasis, code's ticks, tags), in small letters, no punctuation but - and _, its spaces hyphens.
 const headingId = words => words

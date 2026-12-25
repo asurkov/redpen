@@ -2,7 +2,7 @@
 import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, modeButtons, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
-import { headingLine, placed } from './places.js';
+import { between, headingLine, standingPlace } from './places.js';
 import { actOnClick, byId, copied, outside, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
@@ -1504,25 +1504,33 @@ function openOutlined(outlined) {
   return choose(file.path, () => show(file.key, { outlined, line: outlined.side === 'disk' && outlined.start ? outlined.start : undefined }), true);
 }
 
-// A thread's lines in its text as that text reads now, as the views find them (placed() in places.js):
-// where the text moved, the copy of its quote it was made on. Read once per file shown. A thread on
-// another file than the open one (a spec's other file, in its doc) is at its own lines: the open text is
-// not its text.
+// Where a thread stands in its text as that text reads now, as the views find it (standingPlace() in places.js):
+// where the text moved, the copy of its quote it was made on; where its lines were deleted, the line they stood
+// under. Read once per file shown. A thread on another file than the open one (a spec's other file, in its doc)
+// is at its own lines: the open text is not its text.
 let threadsPlaced = { opened: null };
-function threadLines(thread) {
+function placeOfThread(thread) {
   if (thread.key !== state.key) {
-    return [thread.start, thread.end];
+    return { start: thread.start, end: thread.end, isGone: Boolean(thread.isGone) };
   }
   if (threadsPlaced.opened !== state.opened) {
-    threadsPlaced = { opened: state.opened, texts: {}, lines: new Map() };
+    threadsPlaced = { opened: state.opened, texts: {}, places: new Map() };
   }
-  if (!threadsPlaced.lines.has(thread.id)) {
+  if (!threadsPlaced.places.has(thread.id)) {
     const text = threadsPlaced.texts[thread.side] ??= (state.opened?.texts[thread.side]?.text ?? '').split('\n');
-    const { start, end } = placed(thread, line => text[line - 1] ?? '', text.length);
-    threadsPlaced.lines.set(thread.id, [start, end]);
+    threadsPlaced.places.set(thread.id, standingPlace(thread, line => text[line - 1] ?? '', text.length));
   }
-  return threadsPlaced.lines.get(thread.id);
+  return threadsPlaced.places.get(thread.id);
 }
+
+const threadLines = thread => {
+  const { start, end } = placeOfThread(thread);
+  return [start, end];
+};
+
+// Whether a thread's lines were deleted, nothing put in their place: the line it stands at is then the one over
+// them, which nothing was said of.
+const isThreadGone = thread => placeOfThread(thread).isGone;
 
 // The view the file bar's switch offers that the user chose and the file is of the kind for (the rendered
 // view for Markdown and specs): the file shows in it where its text shows. None for the source.
@@ -3407,9 +3415,8 @@ function pageThread(thread, writing, on) {
 
 // What became of the lines a thread quotes: {was, now, lines, isInPlace, isGone}, the quote and the lines that stand
 // in its place in the open file now (lines, the first and the last; isInPlace, whether those around them say so),
-// where they read otherwise; now is '' where they were deleted and nothing was put there (isGone), as those around
-// them, which meet now, or the server, which has the text they were in (the thread's isGone), say: what stands at
-// their number then is other text, moved up. Null where they read the same, and where it cannot be told
+// where they read otherwise; now is '' where they were deleted and nothing was put there (isGone, isThreadGone()):
+// what stands at their number then is other text, moved up. Null where they read the same, and where it cannot be told
 // (a thread on a whole file, a folder or an overview item, on another file than the open one, on the text
 // before, which does not change). Its place is between the lines that stood over and under it when it was
 // made (before, after), which hold when its own lines were rewritten; else its lines as placed.
@@ -3425,46 +3432,19 @@ function sinceOf(thread) {
   if (thread.anchorSide && !plain(text).includes(plain(thread.quote))) {
     return null;
   }
-  const lines = text.split('\n');
-  const trimmed = lines.map(line => line.trim());
   let [first, last] = threadLines(thread);
-  let isInPlace = false;
-  let isGone = Boolean(thread.isGone);
-  if (typeof thread.before === 'string' && typeof thread.after === 'string') {
-    // Line numbers from 1: 0 over the first line, one past the last under it.
-    const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
-    const places = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
-    // One the server placed on that line itself, its own being gone, has it there, not at a nearer `}`.
-    const over = thread.before === '' ? 0 : thread.isPlaced && trimmed[first - 1] === thread.before ? first
-      : nearest(places(thread.before), first - 1);
-    // The line under it nearest to where the quote ends, not the first such after over: a line as common as
-    // `</p>` stands inside a long quote too, and would cut it short.
-    const under = over === null ? null : thread.after === ''
-      ? lines.length + 1 : nearest(places(thread.after).filter(line => line > over), over + thread.end - thread.start + 2);
-    // Between the two, less the blank lines at its ends; not a stretch far longer than what was quoted.
-    let [from, to] = under === null ? [1, 0] : [over + 1, under - 1];
-    while (from <= to && !trimmed[from - 1]) {
-      from += 1;
-    }
-    while (to >= from && !trimmed[to - 1]) {
-      to -= 1;
-    }
-    if (from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10) {
-      [first, last] = [from, to];
-      isInPlace = true;
-    } else if (under !== null && from > to) {
-      // The two meet, and nowhere else: of lines as common as `</li>` and `<li>`, another such pair may.
-      const read = ['', ...trimmed.filter(Boolean), ''];
-      isGone = read.filter((line, at) => line === thread.before && read[at + 1] === thread.after).length === 1;
-    }
+  if (isThreadGone(thread)) {
+    return { was: thread.quote, now: '', lines: [first, last], isInPlace: false, isGone: true };
+  }
+  const lines = text.split('\n');
+  const found = between(thread, first, lines.map(line => line.trim()));
+  // Not a stretch far longer than what was quoted.
+  const isInPlace = Boolean(found) && found.from <= found.to && found.to - found.from < 3 * (thread.end - thread.start + 1) + 10;
+  if (isInPlace) {
+    [first, last] = [found.from, found.to];
   }
   const now = lines.slice(first - 1, last).join('\n');
-  if (plain(now).includes(plain(thread.quote))) {
-    return null;
-  }
-  // Lines that stand elsewhere now were moved, not deleted.
-  isGone = isGone && !plain(text).includes(plain(thread.quote));
-  return { was: thread.quote, now: isGone ? '' : now, lines: [first, last], isInPlace, isGone };
+  return plain(now).includes(plain(thread.quote)) ? null : { was: thread.quote, now, lines: [first, last], isInPlace, isGone: false };
 }
 
 // What the page calls a comment, by the review's delivery (commentWords() in editor.js): Comment, a PR
@@ -4510,7 +4490,7 @@ async function main() {
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, sinceOf, shortened, workRoot,
+    state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, isThreadGone, sinceOf, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy, unsentWhere,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
