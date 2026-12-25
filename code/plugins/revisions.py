@@ -1525,9 +1525,9 @@ class Source:
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             where.update({name: True for name in ('isPlaced', 'isGone') if answered and answered.get(name)})
             form = self.pushed_form(c)
-            # Why a push left it, or would, its lines being gone: said before one is made, and no more once
-            # they are back. One pushed already is on the forge where it was put, and is only reworded there.
-            left = None if c.get('left') == self.gone_why() and not form.get('why') else c.get('left')
+            # Why a push left it, or would, having no lines to put it on: said before one is made, and no more
+            # once it has them. One pushed already is on the forge where it was put, and is only reworded there.
+            left = None if c.get('left') in self.unplaced_whys().values() and not form.get('why') else c.get('left')
             if form.get('why') and not c.get('pushed'):
                 left = form['why']
             out.append({**where, 'id': c['id'], 'goesTo': self.forge.name, 'lineUrl': self.line_url(c), 'canAsk': can_ask,
@@ -1630,16 +1630,24 @@ class Source:
         standing = None if self.of.get('tree') or comment.get('replyTo') else self.review.standing(comment)
         return {**comment, **standing} if standing else comment
 
-    def gone_why(self):
-        """Why a push leaves a draft whose lines were deleted since: on no other line is it what was said."""
-        return f'its lines are gone from the {self.forge.change} since: delete it, or draft it on other lines'
+    def unplaced_whys(self):
+        """Why a push leaves a draft that has no lines to be put on: they were deleted since, or rewritten so
+        that nothing tells where they are. On any other line it would be said of other text."""
+        otherwise = 'delete it, or draft it on other lines'
+        return {'isGone': f'its lines are gone from the {self.forge.change} since: {otherwise}',
+                'isUntold': f'its lines were rewritten in the {self.forge.change} since, and nothing tells where they are now: {otherwise}'}
+
+    def unplaced_why(self, comment):
+        """That of a draft on the lines it stands at now (stood()); None of one that has them."""
+        return next((why for name, why in self.unplaced_whys().items() if comment.get(name)), None)
 
     def pushed_form(self, comment):
         """A draft as a push takes it (base/github.py's push()), and as it is said where it is: on its lines
         as they stand now (stood(); side L, the base's; R, the head's) where the forge takes a comment there
         (its takes(): GitHub, in one of the diff's hunks alone; Gerrit, on any line of the change's files and
         on a whole file), and in the thread it answers, of either's; else, and on an item of the overview or a
-        folder, by its place for the review's text. One whose lines are gone is on none, and says so (why)."""
+        folder, by its place for the review's text. One whose lines are gone, or rewritten so that nothing
+        tells where they are, is on none, and says so (why)."""
         comment = self.stood(comment)
         repo = self.of['repo']
         relative = os.path.relpath(comment['path'], repo) if comment.get('path') else None
@@ -1647,21 +1655,22 @@ class Source:
         start, end = comment.get('start'), comment.get('end')
         has_lines = bool(relative) and not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
         is_on_file = bool(relative) and comment.get('item') is None and comment.get('folder') is None
-        is_gone = has_lines and bool(comment.get('isGone')) and not comment.get('replyTo')
+        why = self.unplaced_why(comment) if has_lines and not comment.get('replyTo') else None
         # A reply is in its thread, wherever that is.
-        is_placed = is_on_file and not is_gone and (
+        is_placed = is_on_file and not why and (
             bool(comment.get('replyTo')) or self.forge.takes(relative, side, *((start, end) if has_lines else (None, None))))
         lines = '' if not has_lines else f':{start}' if start == end else f':{start}-{end}'
         where = (f"Overview: {comment['item']}" if comment.get('item') is not None
                  else os.path.relpath(comment['folder'].rstrip('/'), repo) + '/' if comment.get('folder') is not None
-                 else f"{relative}{lines}{' (base)' if has_lines and side == 'L' else ''}{', its lines gone since' if is_gone else ''}")
+                 else f"{relative}{lines}{' (base)' if has_lines and side == 'L' else ''}"
+                      + ('' if not why else ', its lines gone since' if comment.get('isGone') else ', its lines rewritten since'))
         if comment.get('replyTo'):
             settles = {True: ', resolving it', False: ', reopening it'}.get(comment.get('settles'), '')
             where = f"{where}, a reply in its thread on {self.forge.name}{settles}"
         return {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed'), 'side': side,
                 'path': relative if is_placed else None, 'line': start if is_placed and has_lines else None,
                 'end': end if is_placed and has_lines and end > start else None, 'where': where, 'quote': comment.get('quote'),
-                **({'why': self.gone_why()} if is_gone else {}),
+                **({'why': why} if why else {}),
                 # The thread a reply answers, as the forge names it for a push; None where it has not named it.
                 **({'replyTo': self.forge.thread_ref(comment['replyTo'])} if comment.get('replyTo') else {})}
 
@@ -1682,7 +1691,8 @@ class Source:
         comment = self.stood(comment)
         relative = os.path.relpath(comment['path'], self.of['repo'])
         start, end = comment.get('start'), comment.get('end')
-        has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
+        # The file alone where nothing tells which lines: those of its numbers have other text.
+        has_lines = not comment.get('isFile') and not comment.get('isUntold') and isinstance(start, int) and isinstance(end, int)
         lines = ('R', start, end) if has_lines else ()
         if has_lines and comment.get('side') == 'orig':
             there = on_head(self.hunks(relative), start, end)
@@ -2150,7 +2160,8 @@ class Gerrit:
         thread is, on the thread's patch set, under the thread's last comment, and leaves the thread
         resolved or not as it was unless it settles it; another is on its lines in the latest patch set, as
         they stand there now (Source.stood()), which the review's head must be. One on no file of the CL, one
-        made on a work tree's lines, which no patch set has, and one whose lines are gone is left, saying why."""
+        made on a work tree's lines, which no patch set has, and one that has no lines there now
+        (Source.unplaced_why()) is left, saying why."""
         form = {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed')}
         if comment.get('replyTo'):
             said = (self.source.forge_cache().get('data') or {}).get('comments') or []
@@ -2169,8 +2180,9 @@ class Gerrit:
         if revision and revision != self.of['head']:
             return {**form, 'why': f'the review is not of patch set {self.patch_set()}: run it again, then push'}
         comment = self.source.stood(comment)
-        if comment.get('isGone'):
-            return {**form, 'why': self.source.gone_why()}
+        why = self.source.unplaced_why(comment)
+        if why:
+            return {**form, 'why': why}
         start, end = comment.get('start'), comment.get('end')
         has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
         side = 'orig' if comment.get('side') == 'orig' else 'disk'

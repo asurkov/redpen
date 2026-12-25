@@ -2192,7 +2192,8 @@ class Revisions(unittest.TestCase):
         self.assertEqual(whose(), [None])
 
     def drafted(self, name, text):
-        return self.rv.comment({'key': listed(self.rv)[name]['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': name, 'text': text})
+        key = listed(self.rv)[name]['key']
+        return self.rv.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'quote': self.rv.lines_of(key)['disk'][0], 'text': text})
 
     def test_a_prs_review_has_a_text_that_claude_writes_and_the_user_edits(self):
         text = lambda: self.rv.outline_shown()['review']
@@ -2358,6 +2359,41 @@ class Revisions(unittest.TestCase):
         back = self.reviewed(self.committed({'b.md': 'zero\none\ntwo\nthree\nfour\nfive\nsix\n'}, on=self.moved_head))
         self.assertNotIn('left', threads(back)[gone]['entries'][0])
         self.assertEqual(back.source.pushed_form(back.source.drafts()['comments'][2])['line'], 7)
+
+    def test_a_push_puts_a_draft_on_the_lines_its_own_were_rewritten_as_and_leaves_one_where_nothing_tells(self):
+        lines = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+        made = self.committed({'b.md': '\n'.join(lines) + '\n'}, on=self.head)
+        rv = self.reviewed(made)
+        key = listed(rv)['b.md']['key']
+        moved, ranged, last = [rv.comment({'key': key, 'side': 'disk', 'start': start, 'end': end, 'quote': '\n'.join(lines[start - 1:end]), 'nth': 0,
+                                           'before': lines[start - 2], 'after': (lines + [''])[end], 'text': text})['id']
+                               for start, end, text in ((2, 2, 'Why two?'), (4, 5, 'Both?'), (8, 8, 'Why eight?'))]
+        # The lines of the last one were rewritten with the one over them, those of the others alone.
+        rv = self.reviewed(self.committed({'b.md': 'zero\none\n2\nthree\n4\n5\nsix\n7\n8\n'}, on=made))
+        why ='its lines were rewritten in the PR since, and nothing tells where they are now: delete it, or draft it on other lines'
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        self.assertEqual([(threads[id].get('standing'), threads[id]['entries'][0].get('left')) for id in (moved, ranged, last)],
+                         [({'start': 3, 'end': 3, 'isGone': False}, None), ({'start': 5, 'end': 6, 'isGone': False}, None),
+                          ({'start': 8, 'end': 8, 'isGone': False, 'isUntold': True}, why)])
+        # Its link goes to the file: other text has its number.
+        self.assertRegex(threads[last]['lineUrl'], r'#diff-[0-9a-f]{64}$')
+        self.assertEqual([said.split('](')[0] for said in rv.source.drafts_text()['text'].split('\n\n---\n\n')],
+                         ['**[b.md:3', '**[b.md:5-6', '**[b.md:8, its lines rewritten since'])
+        # Into the pending review there is, one by one, several lines as a range.
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        added = {'data': {'addPullRequestReviewThread': {'thread': {'comments': {'nodes': [{'fullDatabaseId': '601'}]}}}}}
+        patches = self.stand_in({('GET', reviews): [{'id': 50, 'node_id': 'R50', 'state': 'PENDING', 'commit_id': rv.source.of['head'], 'body': ''}],
+                                 ('GET', f'{reviews}/50/comments'): [], ('POST', '/graphql'): added})
+        with patches[0], patches[1]:
+            got = rv.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['left'], got['error']), (2, [why], None))
+        self.assertEqual([data['variables'] for method, _, data in self.calls if method == 'POST'],
+                         [{'r': 'R50', 'p': 'b.md', 'l': 3, 's': 'RIGHT', 'b': 'Why two?'},
+                          {'r': 'R50', 'p': 'b.md', 'f': 5, 'fs': 'RIGHT', 'l': 6, 's': 'RIGHT', 'b': 'Both?'}])
+        # What GitHub is asked names each of those, and takes one line's without a start.
+        asked = next(data['query'] for method, _, data in self.calls if method == 'POST')
+        for name in ('$f:Int,', '$fs:DiffSide,', 'startLine:$f', 'startSide:$fs', 'line:$l', 'side:$s'):
+            self.assertIn(name, asked)
 
     def test_a_draft_your_pending_review_has_stays_there_once_its_lines_are_gone(self):
         rv, (moved, ranged, gone) = self.drafted_then_moved()

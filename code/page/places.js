@@ -278,11 +278,19 @@ function nearestRead(line, step, lineAt, count) {
   return '';
 }
 
+// How much of the line over a thread's own and of the one under them it keeps, at most: Review.comment() in ../review.py.
+const keptOfLine = 400;
+
+// Whether a line, trimmed, is the one kept so (before or after: see copyOf()): a paragraph on one long line is
+// kept cut, and is told by its beginning.
+const isKeptLine = (line, kept) => line === kept || (kept.length >= keptOfLine && line.startsWith(kept));
+
 // A thread's lines in its text as it reads now, of count lines ({start, end}): at the copy of its quote it
 // was made on. Of the copies, those whose lines around still read as they did then (before, after: see
 // copyOf()) are the likeliest, the more of them the likelier; among those, the one it was made on (nth),
-// its own lines, else the nearest, the one above where two are as near. With no copy, its own lines. So
-// too for one the server placed (isPlaced), whose lines are gone: what reads as its quote is another line.
+// its own lines, else the nearest, the one above where two are as near. With no copy, the lines it was
+// rewritten as (rewrittenPlace()), or its own where that cannot be told. Its own too for one the server
+// placed (isPlaced), whose lines are gone: what reads as its quote is another line.
 export function placed(thread, lineAt, count) {
   if (thread.isPlaced) {
     return { start: thread.start, end: thread.end };
@@ -294,18 +302,27 @@ export function placed(thread, lineAt, count) {
       reads.push(line);
     }
   }
+  if (!reads.length) {
+    return rewrittenPlace(thread, lineAt, count) || { start: thread.start, end: thread.end };
+  }
   const span = thread.end - thread.start;
-  const around = line => (thread.before != null && nearestRead(line - 1, -1, lineAt, count) === thread.before)
-    + (thread.after != null && nearestRead(line + span + 1, 1, lineAt, count) === thread.after);
+  const around = line => (thread.before != null && isKeptLine(nearestRead(line - 1, -1, lineAt, count), thread.before))
+    + (thread.after != null && isKeptLine(nearestRead(line + span + 1, 1, lineAt, count), thread.after));
   const best = Math.max(...reads.map(around));
   const likeliest = reads.filter(line => around(line) === best);
   const nearest = likeliest.reduce((near, line) => (Math.abs(line - thread.start) < Math.abs(near - thread.start) ? line : near), likeliest[0]);
-  const line = !reads.length ? thread.start
-    : likeliest.length === 1 ? likeliest[0]
-      : likeliest.includes(reads[thread.nth]) ? reads[thread.nth]
-        : likeliest.includes(thread.start) ? thread.start : nearest;
+  const line = likeliest.length === 1 ? likeliest[0]
+    : likeliest.includes(reads[thread.nth]) ? reads[thread.nth]
+      : likeliest.includes(thread.start) ? thread.start : nearest;
   return { start: line, end: thread.end + line - thread.start };
 }
+
+// Of these line numbers, the nearest to one, the first of two as near; null of none.
+const nearestLine = (lines, to) => lines.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
+
+// The lines of a text, each trimmed, that are the one a thread keeps as over or under its own (kept), from 1: past,
+// the text's end on that side, where it keeps none, its own having been the text's first or last.
+const keptLines = (kept, past, trimmed) => (kept === '' ? [past] : trimmed.flatMap((line, at) => (isKeptLine(line, kept) ? [at + 1] : [])));
 
 // What stands now between the lines that stood over and under a thread's own when it was made (before, after), in a
 // text of these lines, each trimmed: {over, from, to}, the line over it and its first and last, less the blank ones
@@ -315,16 +332,18 @@ export function between(thread, first, trimmed) {
   if (typeof thread.before !== 'string' || typeof thread.after !== 'string') {
     return null;
   }
-  // Line numbers from 1: 0 over the first line, one past the last under it.
-  const nearest = (found, to) => found.reduce((near, line) => (near === null || Math.abs(line - to) < Math.abs(near - to) ? line : near), null);
-  const reading = wanted => trimmed.flatMap((line, at) => (line === wanted ? [at + 1] : []));
   // One the server placed on that line itself, its own being gone, has it there, not at a nearer `}`.
-  const over = thread.before === '' ? 0 : thread.isPlaced && trimmed[first - 1] === thread.before ? first
-    : nearest(reading(thread.before), first - 1);
+  const over = thread.isPlaced && thread.before !== '' && isKeptLine(trimmed[first - 1] ?? '', thread.before) ? first
+    : nearestLine(keptLines(thread.before, 0, trimmed), first - 1);
+  return over === null ? null : stretchUnder(thread, over, trimmed);
+}
+
+// What stands now from under a line that reads as the one over a thread's own (over) to the one that stood under
+// them, as between() says it; null where none does.
+function stretchUnder(thread, over, trimmed) {
   // The line under it nearest to where the quote ends, not the first such after over: a line as common as
   // `</p>` stands inside a long quote too, and would cut it short.
-  const under = over === null ? null : thread.after === ''
-    ? trimmed.length + 1 : nearest(reading(thread.after).filter(line => line > over), over + thread.end - thread.start + 2);
+  const under = nearestLine(keptLines(thread.after, trimmed.length + 1, trimmed).filter(line => line > over), over + thread.end - thread.start + 2);
   if (under === null) {
     return null;
   }
@@ -336,6 +355,34 @@ export function between(thread, first, trimmed) {
     to -= 1;
   }
   return { over, from, to };
+}
+
+// Whether what stands between those lines now (between()) may be what a thread's own were made into: something is
+// there, and not a stretch far longer than they were.
+export const isRewrite = (thread, { from, to }) => from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10;
+
+// The lines a thread's own were rewritten as, {start, end}, its quote's first line read nowhere: what stands between
+// the lines that stood over and under them. Of several such stretches, the one that has the most of its words in
+// common with the quote, then the nearest. Null where that cannot be told: it has not half of them in common, and
+// the lines around it are not the only ones to read so, as `<p>` and `</p>` stand around any paragraph.
+function rewrittenPlace(thread, lineAt, count) {
+  // On removed lines: what stands in their place is no rewrite of them (sinceOf() in page.js).
+  if (thread.anchorSide || !thread.quote?.trim() || typeof thread.before !== 'string' || typeof thread.after !== 'string') {
+    return null;
+  }
+  const trimmed = Array.from({ length: count }, (_, at) => lineAt(at + 1).trim());
+  const quoted = new Set(wordsOf(thread.quote));
+  const alikeness = ({ from, to }) => {
+    const words = new Set(wordsOf(trimmed.slice(from - 1, to).join('\n')));
+    return 2 * [...words].filter(word => quoted.has(word)).length / Math.max(1, words.size + quoted.size);
+  };
+  const overs = keptLines(thread.before, 0, trimmed);
+  const [best] = overs.map(over => stretchUnder(thread, over, trimmed))
+    .filter(found => found && isRewrite(thread, found))
+    .map(found => ({ ...found, alike: alikeness(found), away: Math.abs(found.from - thread.start) }))
+    .sort((a, b) => b.alike - a.alike || a.away - b.away || a.from - b.from);
+  const isOnly = overs.length === 1 && keptLines(thread.after, count + 1, trimmed).length === 1;
+  return best && (isOnly || best.alike >= 0.5) ? { start: best.from, end: best.to } : null;
 }
 
 // The line a thread's lines were deleted under, nothing put in their place: where the lines that stood over and
@@ -352,7 +399,7 @@ function deletedUnder(thread, lineAt, count) {
     return null;
   }
   const read = ['', ...trimmed.filter(Boolean), ''];
-  const isOnly = read.filter((line, at) => line === thread.before && read[at + 1] === thread.after).length === 1;
+  const isOnly = read.filter((line, at) => at + 1 < read.length && isKeptLine(line, thread.before) && isKeptLine(read[at + 1], thread.after)).length === 1;
   const plain = text => text.replace(/\s+/g, ' ').trim();
   return isOnly && !plain(trimmed.join(' ')).includes(plain(thread.quote)) ? found.over : null;
 }

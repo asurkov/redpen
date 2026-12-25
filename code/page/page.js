@@ -2,7 +2,7 @@
 import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, modeButtons, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
-import { between, headingLine, standingPlace } from './places.js';
+import { between, headingLine, isRewrite, standingPlace } from './places.js';
 import { actOnClick, byId, copied, outside, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
 import { createCodeView } from './views/code.js';
@@ -3445,8 +3445,7 @@ function sinceOf(thread) {
   }
   const lines = text.split('\n');
   const found = between(thread, first, lines.map(line => line.trim()));
-  // Not a stretch far longer than what was quoted.
-  const isInPlace = Boolean(found) && found.from <= found.to && found.to - found.from < 3 * (thread.end - thread.start + 1) + 10;
+  const isInPlace = Boolean(found) && isRewrite(thread, found);
   if (isInPlace) {
     [first, last] = [found.from, found.to];
   }

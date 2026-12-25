@@ -167,8 +167,10 @@ def short(q):
 
 
 # Adds a thread to a pending review, which GitHub's REST API cannot do: it only makes a review with its comments.
-THREAD = ('mutation($r:ID!,$p:String!,$l:Int!,$s:DiffSide!,$b:String!){addPullRequestReviewThread(input:'
-          '{pullRequestReviewId:$r,path:$p,line:$l,side:$s,body:$b}){thread{comments(first:1){nodes{fullDatabaseId}}}}}')
+# Its line is the last of several, their first one the start's; one line's names no start (f and fs not given).
+THREAD = ('mutation($r:ID!,$p:String!,$f:Int,$fs:DiffSide,$l:Int!,$s:DiffSide!,$b:String!){addPullRequestReviewThread(input:'
+          '{pullRequestReviewId:$r,path:$p,startLine:$f,startSide:$fs,line:$l,side:$s,body:$b})'
+          '{thread{comments(first:1){nodes{fullDatabaseId}}}}}')
 
 
 # Adds a reply in a thread of the PR's to a pending review.
@@ -271,8 +273,9 @@ def push(slug, n, head, cs, last, dry=False, body=''):
                 ask('PATCH', f'/repos/{slug}/pulls/comments/{c["pushed"]["id"]}', {'body': c['body']})
                 out['pushed'][c['id']] = {**c['pushed'], 'body': c['body']}
             for c in adds:
-                t = ask('POST', '/graphql', {'query': THREAD, 'variables': {'r': pending['node_id'], 'p': c['path'], 'l': c['line'],
-                                                                            's': side[c['side']], 'b': c['body']}})
+                t = ask('POST', '/graphql', {'query': THREAD, 'variables': {
+                    'r': pending['node_id'], 'p': c['path'], 'l': c.get('end') or c['line'], 's': side[c['side']], 'b': c['body'],
+                    **({'f': c['line'], 'fs': side[c['side']]} if c.get('end') else {})}})
                 out['pushed'][c['id']] = {'review': pending['id'], 'body': c['body'], 'id': int(
                     t['data']['addPullRequestReviewThread']['thread']['comments']['nodes'][0]['fullDatabaseId'])}
             for c in replies:

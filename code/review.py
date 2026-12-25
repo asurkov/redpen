@@ -122,6 +122,9 @@ shown_bytes = 16 << 20
 # A comment's quote is kept whole up to this, a quarter of what the page may post: the agent is told the lines
 # it quotes, and a draft pushes them.
 quoted_at_most = 1 << 18
+# How much of the line over a comment's own, and of the one under them, is kept with it, to find them again by
+# (keptOfLine in page/places.js).
+kept_of_line = 400
 # The files the page also shows rendered, their changes marked block by block: Markdown, and the
 # .html files of a ReSpec spec (spec_index()), which the page renders in a frame (rendered_spec()).
 rendered_endings = ('.md',)
@@ -577,22 +580,25 @@ def located(lines, block):
 
 
 def standing_place(comment, lines):
-    """Where a comment's lines stand in its text as it reads now (lines): (start, end, is_gone), at the copy
-    of its quote it was made on, or, where they were deleted, on the line they stood under. The page finds
-    the same for the file it shows (standingPlace() in page/places.js, whose rules these are, and which says
-    why): the two change together."""
+    """Where a comment's lines stand in its text as it reads now (lines): (start, end, is_gone, is_untold), at
+    the copy of its quote it was made on; where they were rewritten, between the lines that stood over and
+    under them; or, where they were deleted, on the line they stood under. The page finds the same for the
+    file it shows (standingPlace() in page/places.js, whose rules these are, and which says why): the two
+    change together. is_untold says that its quote reads nowhere and nothing tells where its lines are: they
+    are its own numbers then, which other text may have now."""
     start, end = comment['start'], comment['end']
     over = line_deleted_under(comment, lines)
     if over is not None:
-        return max(1, over), max(1, over), True
+        return max(1, over), max(1, over), True, False
     quoted = next((line.strip() for line in (comment.get('quote') or '').split('\n') if line.strip()), None)
     reads = [n for n, line in enumerate(lines, 1) if quoted in line] if quoted else []
     if not reads:
-        return start, end, False
+        rewritten = rewritten_place(comment, lines)
+        return (*rewritten, False, False) if rewritten else (start, end, False, quoted is not None)
     read = lambda numbers: next((lines[n - 1].strip() for n in numbers if lines[n - 1].strip()), '')
     before, after = comment.get('before'), comment.get('after')
-    around = lambda n: ((before is not None and read(range(n - 1, 0, -1)) == before)
-                        + (after is not None and read(range(n + end - start + 1, len(lines) + 1)) == after))
+    around = lambda n: ((before is not None and is_kept_line(read(range(n - 1, 0, -1)), before))
+                        + (after is not None and is_kept_line(read(range(n + end - start + 1, len(lines) + 1)), after)))
     alike = {n: around(n) for n in reads}
     best = max(alike.values())
     likeliest = [n for n in reads if alike[n] == best]
@@ -600,25 +606,78 @@ def standing_place(comment, lines):
     made_on = reads[nth] if nth is not None and nth < len(reads) else None
     line = (likeliest[0] if len(likeliest) == 1 else made_on if made_on in likeliest else start if start in likeliest
             else min(likeliest, key=lambda n: abs(n - start)))
-    return line, end + line - start, False
+    return line, end + line - start, False, False
+
+
+def is_kept_line(line, kept):
+    """Whether a line, trimmed, is the one a comment keeps as over or under its own, cut at kept_of_line
+    (isKeptLine() in page/places.js)."""
+    return line == kept or len(kept) >= kept_of_line and line.startswith(kept)
+
+
+def kept_lines(kept, past, read):
+    """The lines of a text, each trimmed (read), that are the one a comment keeps as over or under its own,
+    from 1; past, the text's end on that side, where it keeps none (keptLines() in page/places.js)."""
+    return [past] if kept == '' else [n for n, line in enumerate(read, 1) if is_kept_line(line, kept)]
+
+
+def stretch_under(comment, over, read):
+    """What stands now from under a line that reads as the one over a comment's lines (over) to the one that
+    stood under them: (its first line, its last), less the blank ones at its ends, the first past the last
+    where the two meet; None where none does (stretchUnder() in page/places.js)."""
+    under = min((n for n in kept_lines(comment['after'], len(read) + 1, read) if n > over),
+                key=lambda n: abs(n - (over + comment['end'] - comment['start'] + 2)), default=None)
+    if under is None:
+        return None
+    first, last = over + 1, under - 1
+    while first <= last and not read[first - 1]:
+        first += 1
+    while last >= first and not read[last - 1]:
+        last -= 1
+    return first, last
+
+
+def is_findable(comment):
+    """Whether a comment keeps the lines that stood over and under its own, which tell what became of them:
+    not one on removed lines, in whose place no rewrite of them stands."""
+    return (not comment.get('anchorSide') and bool((comment.get('quote') or '').strip())
+            and isinstance(comment.get('before'), str) and isinstance(comment.get('after'), str))
+
+
+def rewritten_place(comment, lines):
+    """The lines a comment's own were rewritten as, (start, end), its quote's first line read nowhere; None
+    where that cannot be told (rewrittenPlace() in page/places.js)."""
+    if not is_findable(comment):
+        return None
+    read = [line.strip() for line in lines]
+    words_of = lambda text: set(re.findall(r'\w+', text))
+    quoted, start = words_of(comment['quote']), comment['start']
+    overs, found = kept_lines(comment['before'], 0, read), []
+    for over in overs:
+        first, last = stretch_under(comment, over, read) or (1, 0)
+        if not first <= last < first + 3 * (comment['end'] - start + 1) + 10:
+            continue
+        words = words_of('\n'.join(read[first - 1:last]))
+        alike = 2 * len(words & quoted) / max(1, len(words) + len(quoted))
+        found.append((-alike, abs(first - start), first, last))
+    best = min(found, default=None)
+    is_only = len(overs) == len(kept_lines(comment['after'], len(read) + 1, read)) == 1
+    return best[2:] if best and (is_only or best[0] <= -0.5) else None
 
 
 def line_deleted_under(comment, lines):
     """The line a comment's lines were deleted under, nothing put in their place, 0 over the first; None
     where they were not, and where it cannot be told (deletedUnder() in page/places.js)."""
-    before, after, quote = comment.get('before'), comment.get('after'), comment.get('quote') or ''
-    if comment.get('anchorSide') or not quote.strip() or before is None or after is None:
+    if not is_findable(comment):
         return None
-    read = [line.strip() for line in lines]
-    nearest = lambda numbers, to: min(numbers, key=lambda n: abs(n - to), default=None)
-    over = 0 if before == '' else nearest([n for n, line in enumerate(read, 1) if line == before], comment['start'] - 1)
-    under = (None if over is None else len(read) + 1 if after == '' else
-             nearest([n for n, line in enumerate(read, 1) if line == after and n > over], over + comment['end'] - comment['start'] + 2))
-    if under is None or any(read[over:under - 1]):
+    read, before, after = [line.strip() for line in lines], comment['before'], comment['after']
+    over = min(kept_lines(before, 0, read), key=lambda n: abs(n - (comment['start'] - 1)), default=None)
+    first, last = (None if over is None else stretch_under(comment, over, read)) or (0, 0)
+    if first <= last:
         return None
     told = ['', *filter(None, read), '']
-    is_only = sum(pair == (before, after) for pair in zip(told, told[1:])) == 1
-    return over if is_only and ' '.join(quote.split()) not in ' '.join(' '.join(read).split()) else None
+    is_only = sum(is_kept_line(above, before) and is_kept_line(below, after) for above, below in zip(told, told[1:])) == 1
+    return over if is_only and ' '.join(comment['quote'].split()) not in ' '.join(' '.join(read).split()) else None
 
 
 # What a comment's lines are found by in its text, once that moved.
@@ -1581,7 +1640,7 @@ class Review:
         # from one added since.
         for name in ('before', 'after'):
             if isinstance(body.get(name), str):
-                comment[name] = body[name][:400]
+                comment[name] = body[name][:kept_of_line]
         # The words selected in a rendered doc, where the comment was made on a selection there: its lines
         # are those of whole blocks, and the doc underlines these words alone.
         if isinstance(body.get('shown'), str) and body['shown'].strip():
@@ -1808,8 +1867,9 @@ class Review:
 
     def standing(self, comment):
         """Where a comment's lines stand now, {start, end, isGone}, for the lists, which name those of files
-        the page has no text of; None where they stand as it was made, for one on no lines, one the forge's
-        side placed already (its own threads, isPlaced, isGone), and one on a text not at hand."""
+        the page has no text of, with isUntold where nothing tells (standing_place()); None where they stand
+        as it was made, for one on no lines, one the forge's side placed already (its own threads, isPlaced,
+        isGone), and one on a text not at hand."""
         if (not comment.get('key') or comment.get('isFile') or any(comment.get(name) for name in ('origin', 'isPlaced', 'isGone'))
                 or not all(isinstance(comment.get(name), int) for name in ('start', 'end'))):
             return None
@@ -1825,9 +1885,10 @@ class Review:
         if place_signature == '-':
             return None
         found = standing_in(str(place), place_signature, *(comment.get(name) for name in found_by))
-        if not found or found == (comment['start'], comment['end'], False):
+        if not found or found == (comment['start'], comment['end'], False, False):
             return None
-        return dict(zip(('start', 'end', 'isGone'), found))
+        *place, is_untold = found
+        return {**dict(zip(('start', 'end', 'isGone'), place)), **({'isUntold': True} if is_untold else {})}
 
     def resolve(self, thread_id):
         """Takes a thread off the page; the log keeps what was said in it."""

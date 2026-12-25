@@ -26,9 +26,32 @@ class PlacedThreads(unittest.TestCase):
         stands = json.loads(ran.stdout)
         # The server finds the same for the lists of threads, by the same rules in review.py.
         if by == 'standingPlace' and not thread.get('isGone'):
-            start, end, is_gone = review.standing_place(thread, lines)
+            start, end, is_gone, _ = review.standing_place(thread, lines)
             self.assertEqual([start, end, True] if is_gone else [start, end], stands)
         return stands
+
+    def test_a_thread_whose_lines_were_rewritten_stands_between_the_lines_around_them_or_that_cannot_be_told(self):
+        note = {'start': 2, 'end': 2, 'quote': 'The wallet keeps the key pair.', 'before': '<p>', 'after': '</p>'}
+        rewritten = 'A wallet always keeps the pair.'
+        long = 'over ' * 100
+        for name, thread, lines, place, is_untold in (
+                ('between lines the text has once', {**note, 'before': 'over', 'after': 'under'}, ['x', 'y', 'over', '', 'Unlike it.', '', 'under'], [5, 5], False),
+                ('of several such, the most alike', note, ['<p>', 'Another one.', '</p>', '<p>', rewritten, '</p>'], [5, 5], False),
+                ('more lines than there were', note, ['<p>', 'Another one.', '</p>', '<p>', 'A wallet keeps', 'the pair.', '</p>'], [5, 6], False),
+                ('fewer', {**note, 'end': 3, 'quote': 'The wallet keeps\nthe key pair.'}, ['a', '<p>', rewritten, '</p>', '<p>', 'b', '</p>'], [3, 3], False),
+                ('at the ends of the text', {**note, 'before': '', 'after': ''}, ['Unlike it.', 'Nor this.'], [1, 2], False),
+                # Kept with a comment, a long line is cut.
+                ('a long line around', {**note, 'before': long[:400], 'after': 'under'}, ['x', 'y', long + 'more', 'Unlike it.', 'under'], [4, 4], False),
+                ('several, none alike', note, ['<p>', 'Another one.', '</p>', '<p>', 'Unlike it.', '</p>'], [2, 2], True),
+                ('the lines around rewritten too', note, ['<div>', rewritten, '</div>', 'z'], [2, 2], True),
+                ('far more than there was', {**note, 'before': 'over', 'after': 'under'}, ['over', *['z'] * 14, 'under'], [2, 2], True),
+                ('no lines around kept', {'start': 2, 'end': 2, 'quote': 'gone'}, ['a', 'b', 'c'], [2, 2], True),
+                ('on removed lines', {**note, 'anchorSide': 'disk'}, ['x', '<p>', rewritten, '</p>'], [2, 2], True),
+                ('no quote', {'start': 2, 'end': 2, 'quote': ''}, ['a', 'b', 'c'], [2, 2], False),
+                ('read as it was', note, ['x', note['quote'], 'y'], [2, 2], False)):
+            with self.subTest(name):
+                self.assertEqual(self.placed(thread, lines, by='standingPlace'), place)
+                self.assertEqual(review.standing_place(thread, lines)[3], is_untold)
 
     def test_an_outdated_thread_the_server_placed_stays_there_and_another_goes_to_its_quote(self):
         lines = ['a', '    } else {', 'b', 'c', 'case kManifest:', 'd']
