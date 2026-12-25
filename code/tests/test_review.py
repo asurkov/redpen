@@ -2395,6 +2395,30 @@ class Revisions(unittest.TestCase):
         for name in ('$f:Int,', '$fs:DiffSide,', 'startLine:$f', 'startSide:$fs', 'line:$l', 'side:$s'):
             self.assertIn(name, asked)
 
+    def test_a_push_puts_a_draft_on_removed_lines_on_the_bases_and_leaves_one_on_lines_the_base_never_had(self):
+        self.base = self.committed({'b.md': 'one\ntwo\nthree\nfour\nfive\n'}, on=self.base)
+        rv = self.reviewed(self.committed({'b.md': 'zero\nnought\none\ntwo\nthree\nfour\nfive\n', 'new.md': 'x\ny\nz\n'}, on=self.base))
+        accept_all = lambda: [rv.apply(file['key'], 'accept', None, scratch.expected(rv, file['key'], 'accept'))
+                              for name, file in listed(rv).items() if name in ('b.md', 'new.md')]
+        accept_all()
+        # The PR then takes away two of the base's lines, and one of its own in each file, all accepted before.
+        rv = self.reviewed(self.committed({'b.md': 'zero\none\ntwo\nfive\n', 'new.md': 'x\nz\n'}, on=rv.source.of['head']))
+        # Made where only what is to review shows, against the accepted text, whose numbers they have.
+        for name, start, end, quote, before, after, anchor in (('b.md', 5, 6, 'three\nfour', 'two', 'five', 3), ('b.md', 2, 2, 'nought', 'zero', 'one', 1),
+                                                               ('new.md', 2, 2, 'y', 'x', 'z', 1)):
+            rv.comment({'key': listed(rv)[name]['key'], 'side': 'base', 'start': start, 'end': end, 'quote': quote, 'nth': 0,
+                        'before': before, 'after': after, 'anchor': anchor, 'anchorSide': 'disk', 'text': f'Why no {quote.split()[0]}?'})
+        why = 'its lines are gone from the PR since: delete it, or draft it on other lines'
+        pushed = lambda: [tuple(rv.source.pushed_form(c).get(name) for name in ('side', 'path', 'line', 'end', 'where', 'why')) for c in rv.source.drafts()['comments']]
+        placed = [('L', 'b.md', 3, 4, 'b.md:3-4 (base)', None), ('R', None, None, None, 'b.md:1, its lines gone since', why),
+                  ('R', None, None, None, 'new.md:1, its lines gone since', why)]
+        self.assertEqual(pushed(), placed)
+        urls = [thread['lineUrl'] for thread in rv.listing()['threads']]
+        self.assertEqual([url[-5:] if url.endswith('L4') else url[-2:] for url in urls], ['L3-L4', 'R1', 'R1'])
+        # Their removal accepted, the text they were made on has them no more: they are where they were.
+        accept_all()
+        self.assertEqual((pushed(), [thread['entries'][0].get('left') for thread in rv.listing()['threads']]), (placed, [None, why, why]))
+
     def test_a_draft_your_pending_review_has_stays_there_once_its_lines_are_gone(self):
         rv, (moved, ranged, gone) = self.drafted_then_moved()
         drafts = rv.source.drafts()

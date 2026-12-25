@@ -19,15 +19,15 @@ class PlacedThreads(unittest.TestCase):
             script = pathlib.Path(folder) / 'run.mjs'
             script.write_text(f"import {{ {by} }} from './places.mjs';\n"
                               'const [thread, lines] = JSON.parse(process.argv[2]);\n'
-                              f"const {{ start, end, isGone }} = {by}(thread, line => lines[line - 1] ?? '', lines.length);\n"
-                              'console.log(JSON.stringify(isGone ? [start, end, true] : [start, end]));\n')
+                              f"const {{ start, end, isGone, isUntold }} = {by}(thread, line => lines[line - 1] ?? '', lines.length);\n"
+                              'console.log(JSON.stringify([isGone ? [start, end, true] : [start, end], Boolean(isUntold)]));\n')
             ran = subprocess.run([node, str(script), json.dumps([thread, lines])], capture_output=True, text=True, timeout=30)
         self.assertEqual(ran.returncode, 0, ran.stderr)
-        stands = json.loads(ran.stdout)
+        stands, is_untold = json.loads(ran.stdout)
         # The server finds the same for the lists of threads, by the same rules in review.py.
         if by == 'standingPlace' and not thread.get('isGone'):
-            start, end, is_gone, _ = review.standing_place(thread, lines)
-            self.assertEqual([start, end, True] if is_gone else [start, end], stands)
+            start, end, is_gone, *told = review.standing_place(thread, lines)
+            self.assertEqual(([start, end, True] if is_gone else [start, end], told), (stands, [is_untold]))
         return stands
 
     def test_a_thread_whose_lines_were_rewritten_stands_between_the_lines_around_them_or_that_cannot_be_told(self):

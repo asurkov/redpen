@@ -289,8 +289,8 @@ const isKeptLine = (line, kept) => line === kept || (kept.length >= keptOfLine &
 // was made on. Of the copies, those whose lines around still read as they did then (before, after: see
 // copyOf()) are the likeliest, the more of them the likelier; among those, the one it was made on (nth),
 // its own lines, else the nearest, the one above where two are as near. With no copy, the lines it was
-// rewritten as (rewrittenPlace()), or its own where that cannot be told. Its own too for one the server
-// placed (isPlaced), whose lines are gone: what reads as its quote is another line.
+// rewritten as (rewrittenPlace()), or its own where that cannot be told (isUntold), which other text may have
+// now. Its own too for one the server placed (isPlaced), whose lines are gone: what reads as its quote is another line.
 export function placed(thread, lineAt, count) {
   if (thread.isPlaced) {
     return { start: thread.start, end: thread.end };
@@ -303,7 +303,7 @@ export function placed(thread, lineAt, count) {
     }
   }
   if (!reads.length) {
-    return rewrittenPlace(thread, lineAt, count) || { start: thread.start, end: thread.end };
+    return rewrittenPlace(thread, lineAt, count) || { start: thread.start, end: thread.end, isUntold: Boolean(quoted) };
   }
   const span = thread.end - thread.start;
   const around = line => (thread.before != null && isKeptLine(nearestRead(line - 1, -1, lineAt, count), thread.before))
@@ -405,7 +405,7 @@ function deletedUnder(thread, lineAt, count) {
 }
 
 // Where a thread stands in its text as it reads now, of count lines: {start, end, isGone}, its lines there
-// (placed()), or, where they were deleted (isGone), the line they stood under, not at another that reads as its
+// (placed(), with isUntold where nothing tells them), or, where they were deleted (isGone), the line they stood under, not at another that reads as its
 // quote's first: the server says so of a thread on GitHub (its isGone), whose lines around it does not have.
 export function standingPlace(thread, lineAt, count) {
   if (thread.isGone) {

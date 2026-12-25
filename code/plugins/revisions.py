@@ -1627,8 +1627,26 @@ class Source:
         """A draft on the lines its text stands at now (Review.standing()), as the page shows it and a push
         sends it: the change may have moved them since it was made. As it was made where it is a reply, which
         is in its thread, and in a work tree's review, whose text is not the one on the forge."""
-        standing = None if self.of.get('tree') or comment.get('replyTo') else self.review.standing(comment)
-        return {**comment, **standing} if standing else comment
+        if self.of.get('tree') or comment.get('replyTo'):
+            return comment
+        if comment.get('side') == 'base' and comment.get('anchorSide'):
+            return self.stood_on_base(comment)
+        return {**comment, **(self.review.standing(comment) or {})}
+
+    def stood_on_base(self, comment):
+        """A draft on lines a change takes away from the accepted text, which is what the changes to review
+        show against, as on those lines of the change's base, the one text the forge has them in: their
+        numbers differ once a change over them is accepted. The base has no such lines where the change itself
+        had put them in before it took them away, as in a file it adds: they are gone, and it is at the head's
+        line they stood after."""
+        on_base = {**comment, 'side': 'orig', 'anchorSide': None}
+        on_base.update(self.review.standing(on_base) or {})
+        file = redpen.read_json(self.review.record / 'files' / f"{comment['key']}.json", {})
+        is_added = bool(file.get('new')) and not self.review.move_of(comment['key'])
+        if not is_added and not self.unplaced_why(on_base):
+            return on_base
+        line = comment.get('anchor') or 1
+        return {**comment, 'side': 'disk', 'start': line, 'end': line, 'isGone': True}
 
     def unplaced_whys(self):
         """Why a push leaves a draft that has no lines to be put on: they were deleted since, or rewritten so

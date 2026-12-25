@@ -1537,6 +1537,10 @@ const threadLines = thread => {
 // them, which nothing was said of.
 const isThreadGone = thread => placeOfThread(thread).isGone;
 
+// Whether they were rewritten so that nothing tells where they are: the lines of its number are other text's. Not of
+// lines a change took away, which the text no longer holds once that is accepted.
+const isThreadUntold = thread => Boolean(placeOfThread(thread).isUntold) && !thread.anchorSide;
+
 // The view the file bar's switch offers that the user chose and the file is of the kind for (the rendered
 // view for Markdown and specs): the file shows in it where its text shows. None for the source.
 function chosenOver(file) {
@@ -4499,7 +4503,7 @@ async function main() {
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
-    state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, isThreadGone, sinceOf, shortened, workRoot,
+    state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, isThreadGone, isThreadUntold, sinceOf, shortened, workRoot,
     takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy, unsentWhere,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
