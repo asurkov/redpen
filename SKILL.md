@@ -307,7 +307,8 @@ page **PR #N ↗** in its bar and in **⋯**), and each change its lines among t
 `GITHUB_TOKEN`, **Resolve**; the user's comments are
 asks of the session that made the review (**Ask Claude**, above) or drafts for GitHub, which reach no
 session: **Push N to GitHub** sends them as the user's pending review, a reply into its thread,
-never submitted, which they submit on GitHub. Without `GITHUB_TOKEN` in the server's environment the
+never submitted, which they submit on GitHub; each goes to the lines its text stands at now, and one whose
+lines the PR has deleted since is held back, its box open and saying so. Without `GITHUB_TOKEN` in the server's environment the
 page offers **Copy N drafts** instead (**Copy text + N drafts** once the review has a text): the review's
 text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
 PR, to post there by hand. The bar's **‹ N comments ›** is one control: **‹** **›** (`Shift+t`

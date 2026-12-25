@@ -299,8 +299,9 @@ def push(host, n, cs, dry=False):
     with the change's other comments, until you send them there (Reply). cs [{id, body, pushed, why, and
     Gerrit's own of a draft: path, patchSet, side, line, range, replyTo, unresolved}]: pushed, what an
     earlier push made of it, {review: the draft's id on Gerrit, body, patchSet}; why, said of one that
-    cannot go (the caller's to tell), which is left. One new to Gerrit is added (PUT
-    .../revisions/<patch set>/drafts), one there and edited here since is rewritten, unless edited on
+    cannot go (the caller's to tell), which is left unless it is there. One new to Gerrit is added (PUT
+    .../revisions/<patch set>/drafts), one there and edited here since is rewritten where it is there, on
+    the lines of the patch set it was put on, unless edited on
     Gerrit since, which is left as it reads there; one deleted there is added anew. With dry, only what
     it would do. Returns {plan: [{id, act, why}], pushed: {comment id: pushed}, error}, act one of add,
     update, same and leave."""
@@ -308,7 +309,7 @@ def push(host, n, cs, dry=False):
     out = {'plan': [], 'pushed': {}, 'error': None}
     try:
         key = token(host)
-        there = {d['id']: d.get('message') or '' for said in (asked(host, f'/changes/{n}/drafts', token=key) or {}).values() for d in said}
+        there = {d['id']: {**d, 'path': path} for path, said in (asked(host, f'/changes/{n}/drafts', token=key) or {}).items() for d in said}
     except Refused as e:
         return {**out, 'error': str(e)}
 
@@ -316,15 +317,22 @@ def push(host, n, cs, dry=False):
         return {'path': c['path'], 'message': c['body'], 'unresolved': bool(c.get('unresolved')),
                 **({'side': 'PARENT'} if c.get('side') == 'PARENT' else {}),
                 **{name: c[said] for name, said in (('line', 'line'), ('range', 'range'), ('in_reply_to', 'replyTo')) if c.get(said)}}
+
+    def reworded(c):
+        # Gerrit takes a draft whole: with its place as it is there, whose lines are its own patch set's, not
+        # those the draft stands at here since.
+        was = there[c['pushed']['review']]
+        return {'message': c['body'], 'unresolved': bool(c.get('unresolved', was.get('unresolved'))),
+                **{name: was[name] for name in ('path', 'side', 'line', 'range', 'in_reply_to') if was.get(name)}}
     steps = []
     for c in cs:
         p = c.get('pushed') or {}
         act, why = 'add', None
-        if c.get('why'):
-            act, why = 'leave', c['why']
-        elif p.get('review') in there:
-            act, why = (('same', None) if c['body'] == p.get('body') else ('update', None) if norm(there[p['review']]) == norm(p.get('body'))
+        if p.get('review') in there:
+            act, why = (('same', None) if c['body'] == p.get('body') else ('update', None) if norm(there[p['review']].get('message')) == norm(p.get('body'))
                         else ('leave', 'edited on Gerrit since it was pushed: left as it reads there'))
+        elif c.get('why'):
+            act, why = 'leave', c['why']
         out['plan'].append({'id': c['id'], 'act': act, 'why': why})
         steps.append((c, act))
     if dry:
@@ -336,7 +344,7 @@ def push(host, n, cs, dry=False):
                 out['pushed'][c['id']] = {'review': made['id'], 'body': c['body'], 'patchSet': c['patchSet']}
             elif act == 'update':
                 at = c['pushed'].get('patchSet') or c['patchSet']
-                asked(host, f"/changes/{n}/revisions/{at}/drafts/{c['pushed']['review']}", method='PUT', data=draft(c), token=key)
+                asked(host, f"/changes/{n}/revisions/{at}/drafts/{c['pushed']['review']}", method='PUT', data=reworded(c), token=key)
                 out['pushed'][c['id']] = {**c['pushed'], 'body': c['body']}
     except Refused as e:
         out['error'] = str(e)

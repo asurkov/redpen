@@ -6,12 +6,12 @@ other. So for a review of the work tree, and for a Gerrit CL's threads, a resolv
 Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own WebSocket);
 skipped where either is missing. The Gerrit is a stand-in of test_page_answered's.
 """
-import json, os, pathlib, subprocess, sys, tempfile, unittest
+import json, os, pathlib, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 import scratch
 import test_page_answered
-from scratch import listed, repo, review, reviewed, write
+from scratch import git, listed, repo, review, reviewed, write
 from test_page_held import answered, chrome, free_port, node
 
 # What every script of steps starts with: the page driven, and since(text), what the fold of the thread whose box
@@ -200,6 +200,16 @@ steps.washed = await evaluate(`[...document.querySelectorAll('#editor .commented
 steps.opened = await evaluate(whereOf);
 """
 
+# A PR's two drafts, ready to push: each box, whether it is folded into its one line, and why no push takes it.
+draft_steps = r"""
+const boxed = text => `(() => {
+  const box = [...document.querySelectorAll('#editor .view-zones .thread')].find(node => node.textContent.includes(${JSON.stringify(text)}));
+  return box && { isFolded: Boolean(box.querySelector(':scope > .readyFold')), left: box.querySelector('.left')?.textContent || null };
+})()`;
+steps.moved = await until(boxed('MOVED'), 'the draft whose line moved');
+steps.gone = await until(boxed('GONE'), 'the draft whose line is gone');
+"""
+
 # A CL's threads in the source: an open one and a resolved one, opened.
 gerrit_steps = r"""
 await until(`Boolean(since('STILL open'))`, 'the open thread drawn');
@@ -310,6 +320,26 @@ class ChangedSinceYourComment(unittest.TestCase):
         self.assertEqual(steps['moved'], ['b.py:1–2', 'b.py:142–143'])
         self.assertIn('a.py', steps['open'])
         self.assertEqual((steps['opened'], steps['washed']), (steps['moved'], 2))
+
+    def test_a_pr_s_draft_whose_line_is_gone_stays_open_and_says_that_no_push_takes_it(self):
+        top = repo({'a.py': 'a\n'})
+        base = git(top, 'rev-parse', 'HEAD').strip()
+
+        def reviewed_at(text):
+            write(top, {'a.py': text})
+            git(top, 'commit', '-qam', 'pr')
+            rv = review.Review(review.KINDS['revisions'].revisions_review(str(top), base, git(top, 'rev-parse', 'HEAD').strip(), 'me/docs#7', ''))
+            # GitHub was asked just now: the page asks nothing of it.
+            write(rv.folder, {'github.json': json.dumps({'data': {'review': [], 'issue': [], 'reviews': []}, 'checked': time.time()})})
+            return rv
+        rv = reviewed_at('a\nb\nc\nd\n')
+        key = listed(rv)['a.py']['key']
+        for n, quote, before, after, text in ((2, 'b', 'a', 'c', 'MOVED'), (4, 'd', 'c', '', 'GONE')):
+            rv.comment({'key': key, 'side': 'disk', 'start': n, 'end': n, 'quote': quote, 'nth': 0, 'before': before, 'after': after, 'text': text})
+        steps = self.stepped(reviewed_at('new\na\nb\nc\n').session, draft_steps)
+        self.assertEqual(steps['moved'], {'isFolded': True, 'left': None})
+        self.assertEqual(steps['gone'], {'isFolded': False,
+                                         'left': 'Not pushed: its lines are gone from the PR since: delete it, or draft it on other lines'})
 
 
 class ChangedSinceTheComment(test_page_answered.AnsweredInTheBrowser):

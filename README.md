@@ -471,8 +471,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   Both name, link and order a thread by the lines it stands at now, not those it was made on: the page has
   the open file's text alone, so the listing says it of every file's (`standing`, `review.py`
   `Review.standing()`, by the rules of `places.js` `standingPlace()`: the two change together, which
-  `test_places.py` holds them to), and a draft's **GitHub ↗** goes there too. What a push sends is still
-  the lines the draft was made on.
+  `test_places.py` holds them to), and a draft's **GitHub ↗** and a push go there too (`Source.stood()`).
   While Claude's
   waiting command runs (SKILL.md, "Waiting for comments"), a comment goes to Claude as it is made, and its thread says so
   until the answer comes. Otherwise it goes to Claude when the command next starts, or with the user's
@@ -796,8 +795,11 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   overview item's, a folder's) in the review's text by their place. A comment on lines no hunk of the
   diff has says so before it is made and after: its box ("…in the review's text: no hunk of the PR's diff
   has these lines"), which then has no Suggest, and its draft; so does one on a whole file, a folder or
-  an item of the overview ("…it is on no lines of the PR's diff"). A draft has **Edit** as a comment
-  not sent has, also once pushed: reworded, it is a draft again, which the next push updates in your
+  an item of the overview ("…it is on no lines of the PR's diff"). Its lines are those its text stands at
+  now, where the PR moved them since it was made; one whose lines are gone is held back rather than put on
+  others, and with it a Submit: its box stays open and says so before a push does ("Not pushed: its lines
+  are gone from the PR since…"), till it is deleted or its lines are back. One your pending review has
+  already stays where it is there. A draft has **Edit** as a comment not sent has, also once pushed: reworded, it is a draft again, which the next push updates in your
   pending review. A draft edited on GitHub since, or
   under a review you submitted, is left, and the toast says why. Submit the review on GitHub, or from the Review drawer (below); its
   comments then show as GitHub's threads. A ```` ```suggestion ```` block, a draft's or GitHub's, shows
@@ -865,8 +867,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   own), ready to post or pending on the forge, with no word said of it since, folds to one line: nothing is
   left to do with it here, where it leaves with the review's others ("Your draft for GitHub · Not pushed yet ·
   8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDone` in `threadBox()`). What stays
-  open is what waits on you: Claude's draft to accept, a thread to answer, a word to read. Stepped to, it
-  stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
+  open is what waits on you: Claude's draft to accept, a thread to answer, a word to read, a draft no push
+  takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
   it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
   leave: a push, a submit and a copy take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those),
   nor has it a Copy of its own. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
@@ -1012,12 +1014,12 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and
   POST `/github-submit` is refused. A reply is put under its thread's last comment, on the thread's
   patch set and line, and leaves the thread resolved or not as it was unless it settles it
-  (`Gerrit.pushed_input()`); another draft is on its lines in the latest patch set, which the review's
-  head must be (the change's `revision`). What a push made of a draft is kept with it (`pushed`: the
-  draft's id on Gerrit, its text, its patch set): reworded here, it is rewritten there, unless edited
-  there since; once it is one of the CL's comments (`Gerrit.review_states()`), it is Gerrit's thread
+  (`Gerrit.pushed_input()`); another draft is on the lines its text stands at in the latest patch set,
+  which the review's head must be (the change's `revision`). What a push made of a draft is kept with it
+  (`pushed`: the draft's id on Gerrit, its text, its patch set): reworded here, it is rewritten there, on
+  the lines Gerrit has it on, unless edited there since; once it is one of the CL's comments (`Gerrit.review_states()`), it is Gerrit's thread
   and no draft here. Left, each saying why: a draft made on a work tree's lines (`onTree`), one on no
-  file, and the review's text. The credential is depot_tools' (`git-credential-luci get`, found on the
+  file, one whose lines are gone, and the review's text. The credential is depot_tools' (`git-credential-luci get`, found on the
   server's PATH or your own shell's), asked at each push and never kept, and asked only for a
   `*.googlesource.com` host, so its token goes to no other; `REDPEN_GERRIT_TOKEN` in the server's
   environment stands in for it. The listing's `canPush` says whether there is one: where not, the page

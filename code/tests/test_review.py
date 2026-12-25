@@ -2320,6 +2320,67 @@ class Revisions(unittest.TestCase):
                                                      'checked': time.time()})})
         self.assertEqual(rv.listing()['threads'], [])
 
+    def drafted_then_moved(self):
+        """Three drafts on b.md at one head of the PR, (the review at the next one, their ids): the next moved the
+        lines of two, one line's and two lines', and took the third's away."""
+        lines = ['one', 'two', 'three', 'four', 'five', 'six']
+        made = self.committed({'b.md': '\n'.join(lines) + '\n'}, on=self.head)
+        rv = self.reviewed(made)
+        key = listed(rv)['b.md']['key']
+        ids = [rv.comment({'key': key, 'side': 'disk', 'start': start, 'end': end, 'quote': '\n'.join(lines[start - 1:end]), 'nth': 0,
+                           'before': lines[start - 2], 'after': (lines + [''])[end], 'text': text})['id']
+               for start, end, text in ((2, 2, 'Why two?'), (3, 4, 'Both?'), (6, 6, 'Why six?'))]
+        self.moved_head = self.committed({'b.md': 'zero\none\ntwo\nthree\nfour\nfive\n'}, on=made)
+        return self.reviewed(self.moved_head), ids
+
+    def test_a_push_puts_a_draft_where_its_text_stands_now_and_leaves_one_whose_lines_are_gone(self):
+        rv, (moved, ranged, gone) = self.drafted_then_moved()
+        why = 'its lines are gone from the PR since: delete it, or draft it on other lines'
+        threads = lambda rv: {thread['id']: thread for thread in rv.listing()['threads']}
+        # Said before a push, and not that it would go into the review's text.
+        self.assertEqual([(threads(rv)[id]['entries'][0].get('left'), threads(rv)[id].get('inText')) for id in (moved, ranged, gone)],
+                         [(None, None), (None, None), (why, None)])
+        # Copied, it goes with the others: the user posts those by hand, and reads where it was.
+        self.assertEqual([said.split('](')[0] for said in rv.source.drafts_text()['text'].split('\n\n---\n\n')],
+                         ['**[b.md:3', '**[b.md:4-5', '**[b.md:6, its lines gone since'])
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        patches = self.stand_in({('GET', reviews): [], ('POST', reviews): {'id': 50, 'node_id': 'R50'},
+                                 ('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'b.md', 'body': 'Why two?'}, {'id': 502, 'path': 'b.md', 'body': 'Both?'}]})
+        with patches[0], patches[1]:
+            got = rv.source.submit('COMMENT', threading.Lock())
+        # Nothing is submitted without it.
+        self.assertEqual((got['submitted'], got['pushed'], got['left'], got['error']), (False, 2, [why], None))
+        self.assertEqual([data for method, _, data in self.calls if method == 'POST'], [{'commit_id': self.moved_head, 'comments': [
+            {'path': 'b.md', 'line': 3, 'side': 'RIGHT', 'body': 'Why two?'},
+            {'path': 'b.md', 'line': 5, 'side': 'RIGHT', 'body': 'Both?', 'start_line': 4, 'start_side': 'RIGHT'}]}])
+        self.assertEqual((rv.listing()['toPush'], threads(rv)[gone]['entries'][0]['left']), (1, why))
+        # Its lines back, it is a draft as any other.
+        back = self.reviewed(self.committed({'b.md': 'zero\none\ntwo\nthree\nfour\nfive\nsix\n'}, on=self.moved_head))
+        self.assertNotIn('left', threads(back)[gone]['entries'][0])
+        self.assertEqual(back.source.pushed_form(back.source.drafts()['comments'][2])['line'], 7)
+
+    def test_a_draft_your_pending_review_has_stays_there_once_its_lines_are_gone(self):
+        rv, (moved, ranged, gone) = self.drafted_then_moved()
+        drafts = rv.source.drafts()
+        there = {moved: {'review': 50, 'id': 501, 'body': 'Why two?'}, ranged: {'review': 50, 'body': 'Both?'}, gone: {'review': 50, 'id': 503, 'body': 'Why six?'}}
+        for c in drafts['comments']:
+            c['pushed'] = there[c['id']]
+        rv.source.keep_drafts({**drafts, 'last': {'review': 50, 'body': '**b.md:3-4**\n\nBoth?'}})
+        rv.source.edit_comment(gone, 'Why six lines?')
+        # The lines of the one in the review's text are gone too now.
+        last = self.reviewed(self.committed({'b.md': 'zero\none\ntwo\nfive\n'}, on=self.moved_head))
+        self.assertEqual([thread['entries'][0].get('left') for thread in last.listing()['threads']], [None, None, None])
+        reviews = '/repos/me/docs/pulls/7/reviews'
+        pending = {'id': 50, 'node_id': 'R50', 'state': 'PENDING', 'commit_id': self.moved_head, 'body': '**b.md:3-4**\n\nBoth?'}
+        patches = self.stand_in({('GET', reviews): [pending], ('PATCH', '/repos/me/docs/pulls/comments/503'): {}, ('PUT', f'{reviews}/50'): {},
+                                 ('GET', f'{reviews}/50/comments'): [{'id': 501, 'path': 'b.md', 'body': 'Why two?'}, {'id': 503, 'path': 'b.md', 'body': 'Why six?'}]})
+        with patches[0], patches[1]:
+            got = last.source.push(threading.Lock())
+        self.assertEqual((got['pushed'], got['left'], got['error']), (3, [], None))
+        # Reworded where it is, and nowhere a second time.
+        self.assertEqual([(method, data) for method, _, data in self.calls if method != 'GET'],
+                         [('PATCH', {'body': 'Why six lines?'}), ('PUT', {'body': '**b.md:3, its lines gone since**\n\n> three four\n\nBoth?'})])
+
     def test_the_drafts_copy_as_markdown_in_reading_order_each_linked_to_its_lines_in_the_pr(self):
         files = listed(self.rv)
         on_b = self.rv.comment({'key': files['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why upper case?'})
@@ -3603,6 +3664,35 @@ class GerritChange(unittest.TestCase):
         told['data']['comments'].append({**told['data']['comments'][0], 'id': kept[whole['id']]['review'], 'path': 'b.cc', 'text': 'Why this file?', 'replies': None})
         write(self.rv.folder, {'gerrit.json': json.dumps(told)})
         self.assertNotIn(whole['id'], [thread['id'] for thread in self.rv.listing()['threads']])
+
+    def test_a_push_to_gerrit_goes_to_the_lines_the_text_stands_at_and_rewords_a_draft_where_it_is(self):
+        def uploaded(text):
+            git(self.top, 'checkout', '-q', 'cl')
+            write(self.top, {'a.cc': text})
+            git(self.top, 'commit', '-qam', 'Next patch set')
+            self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+            git(self.top, 'checkout', '-q', self.base)
+            return self.reviewed(base=self.base)
+        key = listed(self.rv)['a.cc']['key']
+        self.rv.comment({'key': key, 'side': 'disk', 'start': 2, 'end': 3, 'quote': 'TWO\nnew', 'nth': 0, 'before': 'one', 'after': 'three', 'text': 'Both?'})
+        self.rv.comment({'key': key, 'side': 'disk', 'start': 5, 'end': 5, 'quote': 'four', 'nth': 0, 'before': 'three', 'after': '', 'text': 'Why four?'})
+        puts, there = [], {}
+        asked = lambda host, path, is_json=True, method='GET', data=None, token=None: (puts.append((path, data)) or {'id': 'd1'}) if method == 'PUT' else there
+
+        def pushed(rv):
+            del puts[:]
+            with mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'}), mock.patch.object(self.gerrit, 'asked', asked):
+                return rv.source.push(threading.Lock())
+        got = pushed(uploaded('zero\none\nTWO\nnew\nthree\n'))
+        self.assertEqual((got['pushed'], got['left']), (1, ['its lines are gone from the CL since: delete it, or draft it on other lines']))
+        place = {'line': 4, 'range': {'start_line': 3, 'start_character': 0, 'end_line': 4, 'end_character': 3}}
+        self.assertEqual(puts, [('/changes/77/revisions/3/drafts', {'path': 'a.cc', 'message': 'Both?', 'unresolved': True, **place})])
+        # Moved again by a later patch set, and reworded here: the draft there is on its own patch set's lines.
+        there['a.cc'] = [{'id': 'd1', 'patch_set': 3, 'message': 'Both?', 'unresolved': True, **place}]
+        rv = uploaded('zero\nzero\none\nTWO\nnew\nthree\n')
+        rv.source.edit_comment(rv.source.drafts()['comments'][0]['id'], 'Both of them?')
+        self.assertEqual((pushed(rv)['pushed'], puts),
+                         (1, [('/changes/77/revisions/3/drafts/d1', {'path': 'a.cc', 'message': 'Both of them?', 'unresolved': True, **place})]))
 
     def test_a_draft_posted_or_overtaken_on_gerrit_is_not_pushed_there_again(self):
         source = self.rv.source

@@ -179,10 +179,11 @@ REPLY = ('mutation($r:ID!,$t:ID!,$b:String!){addPullRequestReviewThreadReply(inp
 def push(slug, n, head, cs, last, dry=False, body=''):
     """Your comments cs as your pending review on the PR slug#n, whose head the page shows is head, never
     submitted: you submit it on GitHub. With dry, only what it would do, after reading your pending review.
-    cs [{id, body, path, line, end, side, where, quote, pushed}]: where it is in the PR's files (side L or R),
+    cs [{id, body, path, line, end, side, where, quote, pushed, why}]: where it is in the PR's files (side L or R),
     from line to end where it spans several,
     or for one without a line where it is in the docs and its quote, and pushed what an earlier push made
-    of it, {review, id, body}; last what it made the review, {review, body}. One that answers a thread of
+    of it, {review, id, body}; why, said of one that cannot go (the caller's to tell), which is left unless
+    your pending review has it; last what an earlier push made the review, {review, body}. One that answers a thread of
     the PR's has replyTo, GitHub's id of that thread, and goes into it, whatever its lines; with none
     (GitHub was last asked with no token, and named no thread), it is left until the page asked again.
 
@@ -210,16 +211,21 @@ def push(slug, n, head, cs, last, dry=False, body=''):
         p = c.get('pushed') or {}
         act, why = 'add', None
         is_reply = 'replyTo' in c
+        is_there = bool(pending) and p.get('review') == pending['id']
         if states.get(p.get('review'), 'PENDING') != 'PENDING':
             act, why = 'leave', 'in a review you submitted on GitHub: edit it there'
         elif is_reply and not c['replyTo']:
             act, why = 'leave', 'GitHub has not named its thread yet: reload the page, then push again'
+        elif is_there and p.get('id') in there:
+            # On the line it was put on, wherever its lines are here since: not in the review's text beside that.
+            act, why = (('same', None) if c['body'] == p['body'] else ('update', None) if norm(there[p['id']]) == norm(p['body'])
+                        else ('leave', 'edited on GitHub since it was pushed: left as it reads there'))
+        elif c.get('why') and not (is_there and 'id' not in p):
+            # One the review's text has already (it was given no id) stays there, by its place.
+            act, why = 'leave', c['why']
         elif not is_reply and (not c.get('path') or not c.get('line')):
             texts.append(c)
             continue
-        elif pending and p.get('review') == pending['id'] and p.get('id') in there:
-            act, why = (('same', None) if c['body'] == p['body'] else ('update', None) if norm(there[p['id']]) == norm(p['body'])
-                        else ('leave', 'edited on GitHub since it was pushed: left as it reads there'))
         elif pending and pending.get('commit_id') != head and not is_reply:
             act, why = 'leave', (f'your pending review is on {pending["commit_id"][:7]}, this page on {head[:7]}: '
                                  'submit or discard it on GitHub, then push again')

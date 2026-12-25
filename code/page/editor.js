@@ -1502,10 +1502,11 @@ export function threadBox(thread, writing, on) {
   // is: whose, its state and its first words, Copy & open on it. Stepped to, it stays folded, as a resolved thread
   // does: ‹ › land on its line, which says what it is; a click opens it. A word said of it since, a reply being
   // written in it or the draft reworded shows it open again. What stays open is what waits on the user here:
-  // the agent's draft to accept, a thread to answer, a word to read.
+  // the agent's draft to accept, a thread to answer, a word to read, a draft no push takes, which says why
+  // (leftWhy()).
   const ready = !isSettled && !writing && forge && thread?.goesTo && !thread.origin ? thread.entries[0] : null;
   const isDone = Boolean(ready && (isReadyDraft(thread, forge) || (ready.state === 'pushed' && !ready.draftedBy)) && draftEdit.id !== ready.id
-    && (thread.asked || []).every(entry => !(entry.time > (ready.accepted || ready.time))));
+    && !ready.left && (thread.asked || []).every(entry => !(entry.time > (ready.accepted || ready.time))));
   let draftInto = box;
   if (isDone) {
     const fold = box.appendChild(document.createElement('details'));
