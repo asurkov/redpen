@@ -519,8 +519,9 @@ export class RenderedView {
   // (shown), where one of its elements still reads them. A thread with none, an older one or one whose
   // words were since rewritten, has its icon alone, after its elements' text, which no line is drawn under:
   // a paragraph underlined whole is hard to read. The thread stepped to is washed, its words or all of its
-  // elements' text. One whose words were deleted (isGone) has its icon alone too, after the text they stood
-  // under, which is never washed: nothing was said of it. A click on either is a click in the block, which
+  // elements' text. One whose words were deleted, or rewritten so that nothing tells where they are (isGone), has
+  // its icon alone too, after the text they stood under or that has their number now, which is never washed:
+  // nothing was said of it. A click on either is a click in the block, which
   // shows the thread. A poll that found nothing new leaves them alone.
   markThreads(marks) {
     const doc = this.frame.contentDocument;

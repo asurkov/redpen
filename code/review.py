@@ -3768,7 +3768,8 @@ def quoted(h, session, key, body):
     lines around them are still the ones the quote was between (isInPlace), or they read like it. Else what was
     quoted is gone and they are only what stands there now, and the quote, part of a sentence maybe, would read
     as words of theirs: it is a block of its own, at the text's end. So it is where the lines were deleted with
-    nothing in their place (isGone), and after is '' then, whatever stands at their number now."""
+    nothing in their place, or nothing tells what they were rewritten as (isGone, of both), and after is ''
+    then, whatever stands at their number now."""
     side, first, last, was = (body.get(name) for name in ('side', 'first', 'last', 'was'))
     if side not in sides or type(first) is not int or type(last) is not int or not 1 <= first <= last or not isinstance(was, str):
         raise Refusal(400, 'No such lines.')

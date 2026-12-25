@@ -9,9 +9,9 @@ from test_page_held import node
 
 @unittest.skipUnless(node, 'needs Node')
 class PlacedThreads(unittest.TestCase):
-    def placed(self, thread, lines, by='placed'):
-        """[start, end] of a thread in a text of these lines, and True after them where its own are gone
-        (standingPlace() alone says so)."""
+    def found(self, thread, lines, by):
+        """What by, a function of places.js, says of a thread in a text of these lines: [start, end], and True
+        after them where its own are gone; whether nothing tells where they are; and whether it is astray then."""
         with tempfile.TemporaryDirectory(dir=scratch.home) as folder:
             # Named .mjs, as Node takes a module's name.
             module = pathlib.Path(folder) / 'places.mjs'
@@ -19,11 +19,16 @@ class PlacedThreads(unittest.TestCase):
             script = pathlib.Path(folder) / 'run.mjs'
             script.write_text(f"import {{ {by} }} from './places.mjs';\n"
                               'const [thread, lines] = JSON.parse(process.argv[2]);\n'
-                              f"const {{ start, end, isGone, isUntold }} = {by}(thread, line => lines[line - 1] ?? '', lines.length);\n"
-                              'console.log(JSON.stringify([isGone ? [start, end, true] : [start, end], Boolean(isUntold)]));\n')
+                              f"const {{ start, end, isGone, isUntold, isAstray }} = {by}(thread, line => lines[line - 1] ?? '', lines.length);\n"
+                              'console.log(JSON.stringify([isGone ? [start, end, true] : [start, end], Boolean(isUntold), Boolean(isAstray)]));\n')
             ran = subprocess.run([node, str(script), json.dumps([thread, lines])], capture_output=True, text=True, timeout=30)
         self.assertEqual(ran.returncode, 0, ran.stderr)
-        stands, is_untold = json.loads(ran.stdout)
+        return json.loads(ran.stdout)
+
+    def placed(self, thread, lines, by='placed'):
+        """[start, end] of a thread in a text of these lines, and True after them where its own are gone
+        (standingPlace() alone says so)."""
+        stands, is_untold, _ = self.found(thread, lines, by)
         # The server finds the same for the lists of threads, by the same rules in review.py.
         if by == 'standingPlace' and not thread.get('isGone'):
             start, end, is_gone, *told = review.standing_place(thread, lines)
@@ -52,6 +57,20 @@ class PlacedThreads(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.placed(thread, lines, by='standingPlace'), place)
                 self.assertEqual(review.standing_place(thread, lines)[3], is_untold)
+
+    def test_a_thread_nothing_tells_the_place_of_is_astray_but_where_its_number_has_lines_that_read_like_its_own(self):
+        note = {'start': 2, 'end': 2, 'quote': 'The wallet keeps the key pair.', 'before': '<p>', 'after': '</p>'}
+        for name, thread, lines, is_astray in (
+                ('other text', note, ['a', 'Unlike it.', 'b'], True),
+                ('a blank line', note, ['a', '', 'b'], True),
+                ('past the end of the text', {**note, 'start': 9, 'end': 9}, ['a', 'b'], True),
+                ('running past it', {**note, 'end': 9}, ['a', 'Unlike it.'], True),
+                ('lines that read like its own', note, ['a', 'A wallet always keeps the pair.', 'b'], False),
+                ('told', note, ['<p>', 'Unlike it.', '</p>'], False),
+                ('deleted', note, ['<p>', '</p>'], False),
+                ('on removed lines', {**note, 'anchorSide': 'disk'}, ['a', 'Unlike it.', 'b'], False)):
+            with self.subTest(name):
+                self.assertEqual(self.found(thread, lines, by='standingPlace')[2], is_astray)
 
     def test_an_outdated_thread_the_server_placed_stays_there_and_another_goes_to_its_quote(self):
         lines = ['a', '    } else {', 'b', 'c', 'case kManifest:', 'd']

@@ -157,8 +157,12 @@ for (const [name, text] of [['several', 'SEVERAL'], ['words', 'WORDS']]) {
   await stepTo(text);
   steps[`${name}After`] = await press(text, 'After');
 }
-await stepTo('UNTOLD');
-steps.untold = await said('UNTOLD');
+await stepTo('UNTOLD', 'doc');
+steps.untoldDiff = await said('UNTOLD');
+steps.untoldBefore = await press('UNTOLD', 'Before');
+steps.untold = await press('UNTOLD', 'After');
+await stepTo('ALIKE', 'doc');
+steps.alike = await press('ALIKE', 'After');
 await stepTo('REWORDED', 'doc');
 // Its line closes the fold and opens it, its switch as it was.
 const toggle = `(foldOf('REWORDED').querySelector('summary > span').click(), true)`;
@@ -180,6 +184,8 @@ steps.inSource = await said('REWORDED');
 steps.sourceBefore = await press('REWORDED', 'Before');
 steps.sourceDiff = await press('REWORDED', 'Diff');
 steps.deletedInSource = await said('DELETED');
+steps.untoldInSource = await said('UNTOLD');
+steps.wrapped = await evaluate(`[...document.querySelectorAll('#editor .view-zones .thread')].filter(box => box.textContent.includes('WRAPPED')).map(box => Boolean(box.querySelector('.since')))`);
 """
 
 # The strip's list of threads, of a file that is not open, which the script then writes anew (PLACE, TEXT); a row
@@ -258,7 +264,7 @@ class ChangedSinceYourComment(unittest.TestCase):
         top = repo({'c.md': '# Doc\n\nFirst.\n\nLast.\n'})
         asked = 'The **old note** says what disconnecting does.'
         deleted = 'A note that is **deleted** whole.'
-        write(top, {'c.md': f'# Doc\n\nFirst.\n\n{asked}\n\nMiddle.\n\nA line that goes.\n\nLast one.\n\n{deleted}\n\nUnder it, moved up.\n\nEnd.\n\nTwo lines\nof one note.\n\nEnd two.\n\nSome words picked here.\n\nEnd three.\n\nTwo lines\nof another note.\n\nOver it.\n\nThe key is kept\nand used again.\n\nBelow it.\n'})
+        write(top, {'c.md': f'# Doc\n\nFirst.\n\n{asked}\n\nMiddle.\n\nA line that goes.\n\nLast one.\n\n{deleted}\n\nUnder it, moved up.\n\nEnd.\n\nTwo lines\nof one note.\n\nEnd two.\n\nSome words picked here.\n\nEnd three.\n\nTwo lines\nof another note.\n\nOver it.\n\nThe key is kept\nand used again.\n\nBelow it.\n\nIt is held by the wallet.\n\nPast it.\n\nA note to be\nbroken anew.\n\nEnd four.\n'})
         rv = reviewed(top)
         key = listed(rv)['c.md']['key']
         rv.comment({'key': key, 'side': 'disk', 'start': 5, 'end': 5, 'quote': asked, 'text': 'REWORDED it is', 'before': 'First.', 'after': 'Middle.'})
@@ -268,10 +274,13 @@ class ChangedSinceYourComment(unittest.TestCase):
         rv.comment({'key': key, 'side': 'disk', 'start': 24, 'end': 24, 'quote': 'Some words picked here.', 'text': 'WORDS of one', 'before': 'End two.', 'after': 'End three.',
                     'shown': 'words picked'})
         rv.comment({'key': key, 'side': 'disk', 'start': 33, 'end': 34, 'quote': 'The key is kept\nand used again.', 'text': 'UNTOLD place', 'before': 'Over it.', 'after': 'Below it.'})
+        rv.comment({'key': key, 'side': 'disk', 'start': 38, 'end': 38, 'quote': 'It is held by the wallet.', 'text': 'ALIKE still', 'before': 'Below it.', 'after': 'Past it.'})
+        rv.comment({'key': key, 'side': 'disk', 'start': 42, 'end': 43, 'quote': 'A note to be\nbroken anew.', 'text': 'WRAPPED anew', 'before': 'Past it.', 'after': 'End four.'})
         # The agent's answer: another note in its place, nothing in the second's, and the others deleted, the
         # line under each now at its number, and a note that begins as one of them did left further down. The
-        # last one's lines were rewritten with those around them, and its numbers are another text's.
-        write(top, {'c.md': '# Doc\n\nFirst.\n\nA **new note** is about keys left over from earlier.\n\nMiddle.\n\n\n\nLast one.\n\nUnder it, moved up.\n\nEnd.\n\nEnd two.\n\nEnd three.\n\nTwo lines\nof another note.\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n\n\nNothing alike\nstands here.\n'})
+        # next two's lines were rewritten with those around them: the one's numbers are another text's, the
+        # other's has what reads like its own. The last one's words are there, broken into other lines.
+        write(top, {'c.md': '# Doc\n\nFirst.\n\nA **new note** is about keys left over from earlier.\n\nMiddle.\n\n\n\nLast one.\n\nUnder it, moved up.\n\nEnd.\n\nEnd two.\n\nEnd three.\n\nTwo lines\nof another note.\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n\n\nNothing alike\nstands here.\n\nFive.\n\nIt was held by the wallet.\n\nSix.\n\nSeven.\n\nA note\nto be broken anew.\n'})
         steps = self.stepped(rv.session, doc_steps)
         now, was = 'A new note is about keys left over from earlier.', 'The old note says what disconnecting does.'
         first = steps['first']
@@ -286,19 +295,33 @@ class ChangedSinceYourComment(unittest.TestCase):
         # A thread's switch is its own.
         self.assertEqual(steps['other']['pressed'], ['Diff'])
         gone = 'The lines are gone, with nothing in their place'
-        self.assertEqual(steps['blank']['text'], gone)
+        # A blank line at its number, and no lines around it kept: that it was deleted is not told either.
+        untold = 'The lines were rewritten, and nothing tells where they are now'
+        self.assertEqual(steps['blank']['text'], untold)
+        # Of one nothing tells the place of, what it was on, rendered, and not the text that has its numbers.
+        kept = 'The key is kept and used again.'
+        self.assertEqual([(steps[name]['kind'], steps[name]['text']) for name in ('untoldBefore', 'untold')], [('doc', kept), ('text none', untold)])
+        self.assertIn(kept, steps['untoldDiff']['text'])
+        self.assertNotIn('Nothing alike', steps['untoldDiff']['text'])
+        self.assertEqual((steps['untoldDiff']['came'], steps['untoldInSource']['text']), ([], untold))
+        # But where that text reads like it, it was rewritten there.
+        self.assertEqual(steps['alike']['text'], 'It was held by the wallet.')
+        # Words that are all there did not change.
+        self.assertEqual(steps['wrapped'], [False])
         # Deleted, not what moved up to their number: in the doc and in the source.
         self.assertEqual((steps['deletedBefore']['text'], steps['deletedBefore']['strong']), ('A note that is deleted whole.', ['deleted']))
         self.assertNotIn('moved up', steps['deletedDiff']['text'])
         self.assertEqual((steps['deletedAfter']['text'], steps['deletedInSource']['text']), (gone, gone))
         # The thread names no line then, which would be another text's.
-        self.assertEqual([steps[name]['place'] for name in ('first', 'blank', 'deletedAfter', 'severalAfter', 'wordsAfter', 'untold')],
-                         ['On line 5', 'On a line now gone', 'On a line now gone', 'On lines now gone', 'On “words picked”, now gone', 'On lines rewritten since'])
+        self.assertEqual([steps[name]['place'] for name in ('first', 'blank', 'deletedAfter', 'severalAfter', 'wordsAfter', 'untold', 'alike')],
+                         ['On line 5', 'On a line rewritten since', 'On a line now gone', 'On lines now gone', 'On “words picked”, now gone',
+                          'On lines rewritten since', 'On a line rewritten since'])
         # It stands under what they stood under, which is not marked as commented; one whose lines are there is.
-        self.assertEqual([(steps[name]['over'], steps[name]['washed']) for name in ('deletedAfter', 'severalAfter', 'wordsAfter', 'opened')],
-                         [('Last one.', []), ('End.', []), ('End two.', []), (now, [now])])
-        # The reworded one's, the emptied one's, and the two of the numbers of the one nothing tells the place of.
-        self.assertEqual(steps['inSource']['washedLines'], 4)
+        self.assertEqual([(steps[name]['over'], steps[name]['washed']) for name in ('deletedAfter', 'severalAfter', 'wordsAfter', 'untold', 'alike', 'opened')],
+                         [('Last one.', []), ('End.', []), ('End two.', []), ('Nothing alike stands here.', []),
+                          ('It was held by the wallet.', ['It was held by the wallet.']), (now, [now])])
+        # The reworded one's, and that of the one whose number has what reads like it.
+        self.assertEqual(steps['inSource']['washedLines'], 2)
         self.assertEqual((steps['closed']['isOpen'], steps['closed']['isSwitchShown']), (False, False))
         self.assertEqual((steps['opened']['isOpen'], steps['opened']['pressed']), (True, ['After']))
         self.assertTrue(steps['narrow']['isSwitchWithin'] and steps['narrow']['isShownWithin'], steps['narrow'])

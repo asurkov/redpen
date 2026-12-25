@@ -691,8 +691,9 @@ export class DiffView {
         range: new monaco.Range(lines.start, 1, lines.end, 1),
         options: {
           isWholeLine: true,
-          // The line over deleted ones has the thread under it, and nothing said of its own text.
-          className: lines.isGone ? undefined : `${kind}Line`,
+          // The line over deleted ones has the thread under it, and nothing said of its own text; nor was anything
+          // of the text at the number of lines that nothing tells the place of.
+          className: lines.isGone || lines.isAstray ? undefined : `${kind}Line`,
           linesDecorationsClassName: `${kind}Edge`,
           overviewRuler: { color: rulerColor(kind), position: monaco.editor.OverviewRulerLane.Center },
         },
@@ -809,7 +810,8 @@ export class DiffView {
 
   // Where a thread stands in the text shown: its lines there, moved with the first line it quotes
   // when the text changed above them; for removed lines, and for lines deleted since (isGone), the line they
-  // stood after. Nothing for a thread on another text.
+  // stood after; for lines rewritten so that nothing tells where they are (isAstray), those at their number.
+  // Nothing for a thread on another text.
   placeOf(thread, model) {
     const count = model.getLineCount();
     const within = line => Math.max(1, Math.min(line, count));
@@ -824,8 +826,8 @@ export class DiffView {
     if (!(thread.start >= 1)) {
       return null;
     }
-    const { start, end, isGone } = standingPlace(thread, line => model.getLineContent(line), count);
-    return { start: within(start), end: within(end), isGone };
+    const { start, end, isGone, isAstray } = standingPlace(thread, line => model.getLineContent(line), count);
+    return { start: within(start), end: within(end), isGone, isAstray };
   }
 
   // A thread's zone: its box (threadBoxOf()).
@@ -1966,8 +1968,9 @@ const sinceTitles = {
 // the button pressed keeps the focus. In a rendered doc the lines stand as the doc shows them, not as its source:
 // render, {views, made}, views having an element for each way of showing them ({before, diff, after}), null till
 // the server has rendered them, which made waits for. Till then, and where a way has none (the lines render as
-// nothing, or it cannot be told what as), the source's lines stand.
-function sinceFold(thread, { was, now }, render) {
+// nothing, or it cannot be told what as), the source's lines stand. Where nothing tells what they were rewritten
+// as (isAstray), Diff has them struck out alone, as deleted ones, and After says so.
+function sinceFold(thread, { was, now, isAstray }, render) {
   const fold = document.createElement('details');
   fold.className = 'since';
   fold.open = true;
@@ -1976,7 +1979,7 @@ function sinceFold(thread, { was, now }, render) {
   const names = Object.keys(modeNames);
   const chosen = () => sinceModes.get(thread.id) || 'diff';
   const drawn = () => render?.views?.[chosen()]?.cloneNode(true)
-    || (chosen() === 'diff' ? wordsDiff(was, now) : plainLines(chosen() === 'before' ? was : now));
+    || (chosen() === 'diff' ? wordsDiff(was, now) : plainLines(chosen() === 'before' ? was : now, isAstray));
   const modes = summary.appendChild(document.createElement('span'));
   modes.className = 'modes';
   const buttons = modeButtons(modes, names.map(name => ({
@@ -1998,12 +2001,14 @@ function sinceFold(thread, { was, now }, render) {
   return fold;
 }
 
-// Lines of the source as they read; that they are gone, where there are none or they were left blank.
-function plainLines(text) {
+// Lines of the source as they read; where there are none or they were left blank, that they are gone, or that
+// nothing tells where they are (isAstray).
+function plainLines(text, isAstray) {
   const shown = document.createElement('div');
   shown.className = 'text';
   shown.classList.toggle('none', !text.trim());
-  shown.textContent = text.trim() ? text : 'The lines are gone, with nothing in their place';
+  shown.textContent = text.trim() ? text
+    : isAstray ? 'The lines were rewritten, and nothing tells where they are now' : 'The lines are gone, with nothing in their place';
   return shown;
 }
 

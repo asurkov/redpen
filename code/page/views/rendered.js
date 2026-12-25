@@ -167,8 +167,8 @@ export const renderedFileView = {
 };
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
-// threadBox, threadLines, isThreadGone, isThreadUntold, sinceOf, shortened, workRoot, takeKey, stepNow, keepChoice, toggleView, drawDocCounts,
-// drawProgress, open, openPlain}.
+// threadBox, threadLines, isThreadGone, isThreadUntold, isThreadAstray, sinceOf, shortened, workRoot, takeKey,
+// stepNow, keepChoice, toggleView, drawDocCounts, drawProgress, open, openPlain}.
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
@@ -439,8 +439,9 @@ const quotedRenders = new Map();
 // The lines a thread quotes, as they were and as they are (since, the page's sinceOf()), as the doc shows them,
 // for the thread's fold (sinceFold() in editor.js): {views, made}, views null till they are rendered, or for good
 // where it cannot be told what they render as. One that failed is asked for again as its thread is next drawn.
-function quotedRender({ key, side }, { was, lines: [first, last], isInPlace, isGone }) {
-  const asking = { side, sha: state.opened.texts[side].sha, first, last, was, isInPlace, isGone };
+// Rewritten so that nothing tells as what (isAstray), they are to the server as gone: there is no text after.
+function quotedRender({ key, side }, { was, lines: [first, last], isInPlace, isGone, isAstray }) {
+  const asking = { side, sha: state.opened.texts[side].sha, first, last, was, isInPlace, isGone: isGone || isAstray };
   const name = JSON.stringify([key, asking]);
   if (!quotedRenders.has(name)) {
     const render = { views: null };
@@ -1232,7 +1233,8 @@ function threadBlock(thread) {
 
 // What the doc marks of each of its threads (RenderedView.markThreads()): the block its lines start in, or
 // its change's marks where they are in none, with the words that were selected when it was made (shown),
-// which are underlined alone where the doc still has them there; the thread stepped to, and one answered.
+// which are underlined alone where the doc still has them there; whether that text is none of its own (isGone:
+// its lines were deleted, or nothing tells where they are); the thread stepped to, and one answered.
 function threadMarks() {
   const lines = state.rendered?.lines;
   const marks = [];
@@ -1249,7 +1251,7 @@ function threadMarks() {
     id: thread.id,
     shown: thread.shown,
     elements,
-    isGone: shell.isThreadGone(thread),
+    isGone: shell.isThreadGone(thread) || shell.isThreadAstray(thread),
     isCurrent: thread.id === state.thread,
     isAnswered: lastSaid(thread).by === 'claude',
   }));
@@ -1577,7 +1579,7 @@ function drawRenderedThreads(isForced = false) {
       // those rewritten so that nothing tells where they are: the one it is placed at is another text's. A thread
       // on a spec's other file has no fold.
       const since = shell.sinceOf(thread);
-      const isGone = since ? !since.now.trim() : shell.isThreadGone(thread);
+      const isGone = since ? !since.now.trim() && !since.isAstray : shell.isThreadGone(thread);
       const became = isGone ? 'now gone' : shell.isThreadUntold(thread) ? 'rewritten since' : '';
       const on = words ? `On “${words}”${became && `, ${became}`}`
         : became ? `On ${thread.quote?.trim().includes('\n') ? 'lines' : 'a line'} ${became}`

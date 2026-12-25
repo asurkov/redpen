@@ -361,6 +361,14 @@ function stretchUnder(thread, over, trimmed) {
 // there, and not a stretch far longer than they were.
 export const isRewrite = (thread, { from, to }) => from <= to && to - from < 3 * (thread.end - thread.start + 1) + 10;
 
+// How much of their words two texts have in common, each word counted once: from 0, none, to 1, all. From half on,
+// the one may be the other rewritten.
+function alikeness(...texts) {
+  const [quoted, words] = texts.map(text => new Set(wordsOf(text)));
+  return 2 * [...words].filter(word => quoted.has(word)).length / Math.max(1, words.size + quoted.size);
+}
+const rewriteAlikeness = 0.5;
+
 // The lines a thread's own were rewritten as, {start, end}, its quote's first line read nowhere: what stands between
 // the lines that stood over and under them. Of several such stretches, the one that has the most of its words in
 // common with the quote, then the nearest. Null where that cannot be told: it has not half of them in common, and
@@ -371,18 +379,24 @@ function rewrittenPlace(thread, lineAt, count) {
     return null;
   }
   const trimmed = Array.from({ length: count }, (_, at) => lineAt(at + 1).trim());
-  const quoted = new Set(wordsOf(thread.quote));
-  const alikeness = ({ from, to }) => {
-    const words = new Set(wordsOf(trimmed.slice(from - 1, to).join('\n')));
-    return 2 * [...words].filter(word => quoted.has(word)).length / Math.max(1, words.size + quoted.size);
-  };
   const overs = keptLines(thread.before, 0, trimmed);
   const [best] = overs.map(over => stretchUnder(thread, over, trimmed))
     .filter(found => found && isRewrite(thread, found))
-    .map(found => ({ ...found, alike: alikeness(found), away: Math.abs(found.from - thread.start) }))
+    .map(found => ({ ...found, alike: alikeness(thread.quote, trimmed.slice(found.from - 1, found.to).join('\n')), away: Math.abs(found.from - thread.start) }))
     .sort((a, b) => b.alike - a.alike || a.away - b.away || a.from - b.from);
   const isOnly = overs.length === 1 && keptLines(thread.after, count + 1, trimmed).length === 1;
-  return best && (isOnly || best.alike >= 0.5) ? { start: best.from, end: best.to } : null;
+  return best && (isOnly || best.alike >= rewriteAlikeness) ? { start: best.from, end: best.to } : null;
+}
+
+// Whether a thread is astray at its place (placed()): nothing tells where its lines are, and what its number has
+// now is not them, but other text, a blank line, or nothing, the text being shorter. Lines that read like them are
+// likely them, rewritten where they stood with those around them: too little to post a draft on, enough to show.
+function isStrayed(thread, { start, end, isUntold }, lineAt, count) {
+  if (!isUntold || thread.anchorSide) {
+    return false;
+  }
+  const lines = Array.from({ length: Math.max(0, Math.min(end, count) - start + 1) }, (_, at) => lineAt(start + at));
+  return alikeness(thread.quote, lines.join('\n')) < rewriteAlikeness;
 }
 
 // The line a thread's lines were deleted under, nothing put in their place: where the lines that stood over and
@@ -405,14 +419,19 @@ function deletedUnder(thread, lineAt, count) {
 }
 
 // Where a thread stands in its text as it reads now, of count lines: {start, end, isGone}, its lines there
-// (placed(), with isUntold where nothing tells them), or, where they were deleted (isGone), the line they stood under, not at another that reads as its
+// (placed(), with isUntold where nothing tells them, and isAstray where its number has other text than them:
+// isStrayed()), or, where they were deleted (isGone), the line they stood under, not at another that reads as its
 // quote's first: the server says so of a thread on GitHub (its isGone), whose lines around it does not have.
 export function standingPlace(thread, lineAt, count) {
   if (thread.isGone) {
     return { start: thread.start, end: thread.end, isGone: true };
   }
   const over = deletedUnder(thread, lineAt, count);
-  return over === null ? { ...placed(thread, lineAt, count), isGone: false } : { start: Math.max(1, over), end: Math.max(1, over), isGone: true };
+  if (over !== null) {
+    return { start: Math.max(1, over), end: Math.max(1, over), isGone: true };
+  }
+  const place = placed(thread, lineAt, count);
+  return { ...place, isGone: false, isAstray: isStrayed(thread, place, lineAt, count) };
 }
 
 // The words of a Markdown heading as GitHub makes an id of them: its marks taken off (a link's address,
