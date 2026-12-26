@@ -104,7 +104,7 @@ await evaluate(`(() => {
     return button ? { label: button.textContent, isOff: button.disabled, title: button.title, said: [...chip.querySelectorAll('.said')].map(node => node.textContent) } : null;
   };
   window.waiting = () => ({ added: marked('waitingAdded'), removed: marked('waitingRemoved') });
-  window.commented = () => ['commented', 'commentedCurrent', 'commentedWhole'].map(marked);
+  window.commented = () => [['needs', 'waits', 'done'].map(marked).filter(Boolean).join(' | '), marked('commentedCurrent'), marked('commentedWhole')];
   window.press = () => [...doc().querySelectorAll('.chip.floating button')].find(button => /^(Una|A)ccept$/.test(button.textContent)).click();
   window.clear = () => doc().defaultView.getSelection().removeAllRanges();
 })()`);

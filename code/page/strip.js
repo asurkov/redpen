@@ -127,7 +127,7 @@ export class CodeStrip {
     const lines = (start, end) => ({ top: this.editor.getTopForLineNumber(start), bottom: this.editor.getTopForLineNumber(end) + lineHeight });
     const cursor = this.editor.getPosition();
     if (cursor) {
-      fill(lines(cursor.lineNumber, cursor.lineNumber), 'redpen.answered', [1, scrollbarWidth - 1]);
+      fill(lines(cursor.lineNumber, cursor.lineNumber), 'redpen.done', [1, scrollbarWidth - 1]);
     }
     for (const { range, options: { overviewRuler: { color, position } } } of this.decorations) {
       // Gone since they were read, as while the file is typed in: the cursor moves before they are read anew.

@@ -49,7 +49,7 @@
   margin: 3px 0 5px 14px;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--amber);
+  border-left: 3px solid var(--hue, var(--waits));
   border-radius: 6px;
   background: var(--panel);
   color: var(--ink);
@@ -65,67 +65,60 @@
   width: auto;
 }
 
-.thread.answered {
-  border-left-color: var(--dim);
+/* A comment by whose turn it is (threadTurn() in editor.js), in its box, its row in the Comments drawer (page.css),
+   its lines' margin and its icon in a doc (rendered.css): the user's, warm, on a ground of its own; on its way,
+   slate; over, grey. What it is, a draft or a thread on GitHub, is said in words. */
+[data-turn='needs'] {
+  --hue: var(--needs);
 }
 
-/* A PR review's comment, its kind by its colour (threadKind() in editor.js), as in the Comments drawer
-   (page.css): your draft for GitHub, the agent's draft not accepted yet, a discussion with the agent, which
-   stays here, and a thread on GitHub. On the thread's edge, on a draft's title, and on a discussion's rule
-   and the words that name it. */
-:root {
-  --mine: var(--changed);
-  --drafted: var(--accent);
-  --talk: var(--amber);
-  --theirs: var(--added);
+[data-turn='waits'] {
+  --hue: var(--waits);
 }
 
-.thread[data-kind] {
-  border-left-color: var(--hue);
-}
-
-.thread[data-kind='mine'] {
-  --hue: var(--mine);
-}
-
-.thread[data-kind='drafted'] {
-  --hue: var(--drafted);
-}
-
-.thread[data-kind='talk'] {
-  --hue: var(--talk);
-}
-
-.thread[data-kind='theirs'] {
-  --hue: var(--theirs);
-}
-
-/* A thread resolved on its forge (a CL's on Gerrit, which shows those too): quieter than an open one, and one
-   line until opened (threadBox()'s fold), who began it and its first words. */
-.thread.settled {
+[data-turn='done'] {
   --hue: var(--dim);
 }
 
-/* One still to resolve there (isOpenThread()): on Gerrit's warm ground, its state in the foot ("unresolved")
-   in that colour, so what waits on the user stands out from what is done. */
-.thread.open {
-  background: var(--open-wash);
+.thread[data-turn='needs'] {
+  background: var(--needs-wash);
 }
 
-.thread.open .remote .state {
-  color: var(--open);
-  font-weight: 600;
+.thread[data-turn='done'] {
+  border-left-width: 1px;
+  padding-left: 11px;
 }
 
-/* One whose reply the agent drafted, for the user to accept (hasUnacceptedReply): on a ground of the drafts'
-   colour, its edge too, over an open one's, as it is the user's turn and not the forge's. */
-.thread.toAccept {
-  --hue: var(--drafted);
-  background: color-mix(in srgb, var(--drafted) 10%, var(--panel));
+/* Its next step in a word or two (turnChip()), told without the colour too: filled where it waits on the user,
+   outlined where it is on its way, plain where it is over. */
+.turn {
+  flex: none;
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: 600 11px/16px system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.turn.needs {
+  background: var(--needs);
+  color: var(--ground);
+}
+
+.turn.waits {
+  border-color: var(--waits);
+  color: var(--waits);
+}
+
+.turn.done {
+  padding: 0;
+  color: var(--dim);
 }
 
 /* The line of a thread folded whole; the folds it holds once open have lines of their own. */
-.thread :is(.settledFold, .readyFold) > summary {
+.thread :is(.settledFold, .readyFold, .earlierFold) > summary {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -137,53 +130,40 @@
 }
 
 /* Its words cut to the line; its fold's mark drawn, a flex summary having none. */
-.thread :is(.settledFold, .readyFold) > summary > span {
+.thread :is(.settledFold, .readyFold, .earlierFold) > summary > span {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.thread :is(.settledFold, .readyFold, .since) > summary::before {
+.thread :is(.settledFold, .readyFold, .earlierFold, .since) > summary::before {
   content: '▸';
 }
 
-.thread :is(.settledFold, .readyFold, .since)[open] > summary::before {
+.thread :is(.settledFold, .readyFold, .earlierFold, .since)[open] > summary::before {
   content: '▾';
 }
 
-/* Its draft's Copy & open, while the draft is folded with it; your draft's own, while it is folded. */
-.thread :is(.settledFold, .readyFold)[open] > summary > button {
+/* Your draft's chip and its Copy & open, while the draft is folded: open, its card has them. */
+.thread .readyFold[open] > summary :is(.turn, button) {
   display: none;
 }
 
-.thread :is(.settledFold, .readyFold) .folded {
+.thread :is(.settledFold, .readyFold, .earlierFold) > .folded {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-top: 6px;
 }
 
-.thread[data-kind].current {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue) 55%, transparent);
-}
-
-.thread[data-kind] .draftCard .head b {
-  color: var(--hue);
-}
-
-.thread[data-kind] .discussion {
-  border-left-color: color-mix(in srgb, var(--talk) 45%, transparent);
-}
-
 .thread .caption .talkWord {
-  color: var(--talk);
   font-weight: 600;
 }
 
 /* The thread stepped to. */
 .thread.current {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue, var(--waits)) 55%, transparent);
 }
 
 /* What was said: paragraphs, lists and code from its Markdown. */
@@ -403,16 +383,6 @@
   margin: 0 -9px;
   padding: 5px 9px 0;
   border-top: 1px solid var(--line);
-}
-
-/* What becomes of the draft (a push sends it to GitHub): its state in a word or two, said quietly at the
-   foot's left, a hint whose longer words show on hover; the foot's buttons after it, on one row with it. */
-.thread .foot .status {
-  flex: 1 1 auto;
-  font-size: 11px;
-  font-style: italic;
-  white-space: nowrap;
-  cursor: help;
 }
 
 /* What was said of a draft with the agent, under it: set in behind a rule, as what hangs from the draft, under

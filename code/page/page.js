@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, isNestedReply, isOpenThread, isReadyDraft, isSettledThread, lastSaid, loaded, marked, modeButtons, openSettled, settlesWords, threadBox, threadKind, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, draftEdit, draftTitle, isNestedReply, loaded, marked, modeButtons, openFolded, threadBox, threadTurn, turnChip, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf, forges } from './forges.js';
 import { between, headingLine, isRewrite, standingPlace } from './places.js';
@@ -1998,11 +1998,17 @@ function open({ key, line }) {
 // The threads in the order a reader meets them: the files as the server orders them for reading (a file's
 // readingOrder: the tree's order, a spec's files in the order the spec includes them), a file's by their
 // lines; those on no file of the list last. A draft of a reply is its thread's, stepped to and counted as
-// that thread (isNestedReply()): left out, but where the list is of every comment (withReplies).
+// that thread (isNestedReply()): left out, but where the list is of every comment (withReplies), right after it.
 function orderedThreads(withReplies = false) {
   const rank = new Map(state.files.map((file, index) => [file.key, file.readingOrder ?? index]));
-  return state.threads.filter(thread => withReplies || !isNestedReply(thread, state.threads)).sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || listedPlace(a).start - listedPlace(b).start);
+  const threads = state.threads.filter(thread => !isNestedReply(thread, state.threads))
+    .sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity) || listedPlace(a).start - listedPlace(b).start);
+  return withReplies ? threads.flatMap(thread => [thread, ...state.threads.filter(other => other.replyTo === thread.id)]) : threads;
 }
+
+// Whose turn a thread is and its next step (threadTurn() in editor.js), its draft of a reply told with it.
+const turnOf = thread => threadTurn(thread, replyDraftOf(thread), state.agent);
+const replyDraftOf = thread => (thread.replied ? state.threads.find(other => other.id === thread.replied) : undefined);
 
 // The forge of the review's change (forges.js): GitHub for a PR's review, Gerrit for a CL's, as the
 // review's delivery says; GitHub's words in a review of neither, which shows none of them. What is said
@@ -2036,11 +2042,11 @@ function toggleThreadsList() {
 async function showThread(thread) {
   // A draft of a reply shows in its thread, which is stepped to, opened for it where folded.
   if (isNestedReply(thread, state.threads)) {
-    openSettled(thread.replyTo);
+    openFolded(thread.replyTo);
     // Drawn anew, though nothing of the threads changed: the fold opens.
     diffView.threadsDrawn = null;
     state.renderedDrawn = null;
-    thread =state.threads.find(other => other.id === thread.replyTo);
+    thread = state.threads.find(other => other.id === thread.replyTo);
   }
   const file = state.files.find(candidate => candidate.key === thread.key);
   state.thread = thread.id;
@@ -2419,20 +2425,18 @@ function acceptAll() {
   });
 }
 
-// Whether the page still looks for changed files; and the threads, with how many Claude answered last
-// and how many wait for its answer. How far the review is the tabs say, Pending against All: a count
+// Whether the page still looks for changed files; and the threads, with how many are at each step
+// (threadTurn()). How far the review is the tabs say, Pending against All: a count
 // of the reviewed files here as well said it twice, and read as a place for review comments.
 function drawProgress() {
   byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
-  const answered = state.threads.filter(thread => lastSaid(thread).by === 'claude').length;
-  const count = orderedThreads().length;
+  const threads = orderedThreads();
+  const count = threads.length;
   // Comments written and not sent, in a PR's review: its Comments drawer lists them (elsewhere the strip does).
   const unsent = state.isPrReview ? unsentList().length : 0;
   // Shown with no thread too where some are resolved on the forge: Resolved · N, at its end, brings them back;
   // and where some are not sent, which the Comments drawer it opens lists.
   byId('threadSteps').hidden = !count && !unsent && !state.allThreads.some(thread => thread.isResolved);
-  // A draft for GitHub waits for no answer here, but what was asked of the agent under it does.
-  const awaited = state.threads.filter(thread => lastSaid(thread).by === 'user' && !(thread.goesTo && !thread.asked?.length)).length;
   // One control, ‹ and › round a way to the threads' list (toggleThreadsList()): it reads their count
   // ("12 comments") till a step, then the place of the one in sight ("3 of 12"), so that a step shows even
   // where the next thread is in the same change, and the count again once a step to a change leaves it.
@@ -2448,27 +2452,19 @@ function drawProgress() {
   byId('threadPlace').textContent = place;
   counting.classList.toggle('placed', !!place);
   counting.title = `${place ? `The ${threadWord(1)} in sight, ${place}. ` : ''}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
-  // After the control, apart from it, as it stays whatever is stepped to: how many are answered, the first
-  // the doc page's bar sheds, short of room (fitFileBar()), how many wait, and in a forge's review how many
-  // threads there are still to resolve there (isOpenThread()), in the colour their boxes have; before that, how
-  // many drafts of the agent's wait for the user to accept them, a thread it answered open till then.
-  const unresolved = state.allThreads.filter(isOpenThread).length;
-  const unaccepted = unacceptedDrafts(false);
-  byId('threadTally').replaceChildren(...(answered ? [span('answered', `${answered} answered`)] : []),
-    answered && awaited ? span('answered', ', ') : '', awaited ? `${awaited} waiting` : '',
-    unsent ? `${answered || awaited ? ', ' : ''}${unsent} not sent` : '',
-    // Its comma shed with the answered count where that is all before it.
-    ...(unaccepted ? [awaited || unsent ? ', ' : answered ? span('answered', ', ') : '', toAcceptTally(unaccepted)] : []),
-    ...(unresolved ? [awaited || unsent || unaccepted ? ', ' : answered ? span('answered', ', ') : '', span('unresolved', `${unresolved} unresolved`)] : []));
+  // After the control, apart from it, as it stays whatever is stepped to: how many threads are at each step, each
+  // counted once, in the words of its chip; what waits on the user first and in its colour, what is over last,
+  // the first the doc page's bar sheds, short of room (fitFileBar()).
+  const turns = threads.map(turnOf);
+  const counted = ['needs', 'waits', 'done'].flatMap(level => {
+    const ofLevel = turns.filter(turn => turn.level === level && turn.count);
+    const words = [...new Set(ofLevel.map(turn => turn.count))].map(word => [level, ofLevel.filter(turn => turn.count === word), word]);
+    return level === 'waits' && unsent ? [...words, [level, { length: unsent }, 'not sent']] : words;
+  });
+  byId('threadTally').replaceChildren(...counted.map(([level, { length, 0: turn }, word], index) =>
+    Object.assign(span(level, `${index ? ', ' : ''}${length} ${word}`), { title: length === 1 && turn?.title || '' })));
   byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
   byId('nextThread').title = `Next ${threadWord(1)} (t)`;
-}
-
-// The tally's count of the agent's drafts to accept, in their colour.
-function toAcceptTally(count) {
-  const tally = span('toAccept', `${count} to accept`);
-  tally.title = `${state.agent}'s draft${count === 1 ? '' : 's'} for you to accept: until then ${count === 1 ? 'it settles' : 'they settle'} no thread, and ${count === 1 ? 'is' : 'are'} not copied nor sent to ${forge().name}`;
-  return tally;
 }
 
 // What the list and the waiting comments were last drawn from: a poll that found nothing new
@@ -3935,27 +3931,24 @@ function threadWhere(thread) {
     : thread.isFile ? nameOf(thread.path) : `${nameOf(thread.path)}:${lines}`;
 }
 
-// Where a thread stands by its last word: Claude's answer, whose it is on GitHub, a draft for GitHub
-// pushed or not (the agent's to accept, the user's not posted yet, as its card says: isReadyDraft()), a comment for Claude sent or not. A forge's thread says too whether it is resolved there,
-// and whether its lines were edited since (outdated), as its box does: an outdated open one is likely what
-// an edit answered, still to resolve on the forge.
+// Where a thread of a review with no forge stands by its last word: Claude's answer, whose it is where it is from
+// elsewhere, a comment for Claude sent or not.
 function threadState(thread) {
   const last = thread.entries.at(-1);
-  const marks = [thread.hasUnacceptedReply && 'reply to accept', thread.isResolved && 'resolved', thread.isOutdated && 'outdated'].filter(Boolean).map(mark => ` · ${mark}`).join('');
-  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}${marks}`
-    : thread.goesTo ? { draft: `${isReadyDraft(thread, forge()) ? forge().ready.toLowerCase() : last.draftedBy ? 'to accept' : 'draft'}${thread.replyTo ? ` · reply${settlesWords(thread)}` : ''}`, pushed: `pending on ${thread.goesTo}` }[last.state]
-      : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
+  return last.by === 'claude' ? state.agent : thread.origin ? `${whoSaid(last, state.agent)} on ${thread.origin}`
+    : { draft: 'not sent', sent: 'sent', taken: `${state.agent} answers` }[last.state];
 }
 
-// What a PR review's comment is, at a glance, by its colour and its word in the Comments drawer, as in its
-// thread (threadKind() in editor.js).
-const commentKind = threadKind;
-const commentKindWords = {
-  mine: () => ['Your draft', 'Your drafts'],
-  drafted: () => [`${state.agent}'s draft`, `${state.agent}'s drafts`],
-  talk: () => ['Discussion', 'Discussions'],
-  theirs: () => [forge().name, forge().name],
-};
+// What a PR review's comment is, in its row of the Comments drawer, after its chip, which says what is to be done
+// with it: whose draft and whom it answers, a discussion with the agent, or a thread on the forge by who said the
+// last of it, whether its lines were edited since (outdated), and whether its draft of a reply is the row under it.
+function threadWhose(thread) {
+  const reply = replyDraftOf(thread);
+  return thread.goesTo ? draftTitle(thread).join('')
+    : !thread.origin ? `Discussion with ${state.agent}`
+      : [`${whoSaid(thread.entries.at(-1), state.agent)} on ${thread.origin}`, thread.isOutdated && 'outdated',
+        reply && `${reply.entries[0].draftedBy ? `${reply.entries[0].draftedBy}'s` : 'your'} reply below`].filter(Boolean).join(' · ');
+}
 
 // A comment's place as a link into the page (openLinked()): its file and lines, from the review's top.
 function commentHref(thread) {
@@ -3971,9 +3964,10 @@ function commentHref(thread) {
 // A PR review's comments in their own drawer, Comments, the list the strip at the bottom is for another
 // review: the user's drafts for GitHub, the agent's, the discussions with the agent and the PR's threads
 // on GitHub, in the order they are stepped through (orderedThreads()), the one last stepped to marked. A row
-// is compact, two lines at most: its place, a link to its lines on the page, its kind, by colour and word,
-// where it stands, and its last word; at the end of the second line the way to its lines among the PR's
-// files (GitHub ↗) and on a draft its own Copy and ✕. The drawer's head counts each kind.
+// is compact, two lines at most: its place, a link to its lines on the page, its chip, whose turn it is and the
+// next step (threadTurn()), what it is (threadWhose()), and its last word; at the end of the second line the way
+// to its lines among the PR's files (GitHub ↗) and on a draft its own Copy and ✕. A draft of a reply is under the
+// thread it answers, set in, and has the chip for both, so that there is one for each thing to do.
 // Comments being written and not sent (unsent.js), as the page lists them: in the Comments drawer, else in
 // the strip at the bottom, the last typed in first, each a way back to its box, with ✕ to let it go.
 
@@ -4124,15 +4118,6 @@ function renderComments() {
   const threads = orderedThreads(true);
   const unsent = unsentRows(false);
   commentsDrawn = JSON.stringify([threads, state.agent, unsentList()]);
-  const counts = {};
-  for (const thread of threads) {
-    counts[commentKind(thread)] = (counts[commentKind(thread)] || 0) + 1;
-  }
-  byId('commentKinds').replaceChildren(...Object.keys(commentKindWords).filter(kind => counts[kind]).map(kind => {
-    const count = span(`kind ${kind}`, String(counts[kind]));
-    count.title = `${counts[kind]} · ${commentKindWords[kind]()[counts[kind] === 1 ? 0 : 1]}`;
-    return count;
-  }));
   if (!threads.length && !unsent.length) {
     const none = document.createElement('li');
     none.className = 'none';
@@ -4141,12 +4126,14 @@ function renderComments() {
   }
   byId('commentList').replaceChildren(...unsent, ...threads.map(thread => {
     const row = document.createElement('li');
-    const kind = commentKind(thread);
     row.dataset.thread = thread.id;
-    row.className = `${kind}${thread.id === state.thread ? ' current' : ''}${thread.isResolved && isSettledThread(thread) ? ' settled' : ''}${isOpenThread(thread) ? ' open' : ''}${thread.hasUnacceptedReply ? ' toAccept' : ''}`;
+    const turn = turnOf(thread);
+    const isAnsweredBelow = Boolean(replyDraftOf(thread));
+    row.dataset.turn = isAnsweredBelow ? 'done' : turn.level;
+    row.className = `${thread.id === state.thread ? 'current' : ''}${isNestedReply(thread, state.threads) ? ' reply' : ''}`;
     const last = thread.entries.at(-1);
     const where = threadWhere(thread);
-    // One flow of text, two lines at most (page.css): its place, its kind, where it stands and its last word,
+    // One flow of text, two lines at most (page.css): its place, its chip, what it is and its last word,
     // which fill both lines before it is cut; its links and buttons (rowEnds) at the end of the second line.
     const text = row.appendChild(document.createElement('div'));
     text.className = 'rowText';
@@ -4174,12 +4161,12 @@ function renderComments() {
       }
       button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
-    // After its place, its kind, where it stands, with how many words were said where more than one, and its
-    // last word, its lines run together.
+    // After its place, its chip, what it is, with how many words were said where more than one, and its last word,
+    // its lines run together.
     const said = thread.entries.length > 1 ? ` · ${thread.entries.length} said` : '';
-    // A thread an AI reviewer said in, AI after its kind, in the colour of its chip in the thread (thread.css).
-    const aiChips = thread.entries.some(entry => entry.isAi) ? [span('kind ai', 'AI')] : [];
-    text.append(span(`kind ${kind}`, commentKindWords[kind]()[0]), ...aiChips, span('state', `${threadState(thread)}${said}`));
+    // A thread an AI reviewer said in, AI after its chip, in the colour it has in the thread (thread.css).
+    const aiChips = thread.entries.some(entry => entry.isAi) ? [span('ai', 'AI')] : [];
+    text.append(...(isAnsweredBelow ? [] : [turnChip(turn)]), ...aiChips, span('state', `${threadWhose(thread)}${said}`));
     text.appendChild(span('note', last.text.trim().replace(/\s+/g, ' '))).title = last.text.trim();
     if (!head.childElementCount) {
       head.remove();

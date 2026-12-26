@@ -1,7 +1,8 @@
-"""The review page in a browser: a thread on Gerrit whose reply Claude drafted, though the draft says it resolves the
-thread, is not resolved on the page until the user accepts the reply: it is open, on a ground of its own, counted
-to accept and stepped to, with nothing to copy; accepted, it folds as resolved; reworded by Claude since, it
-waits again.
+"""The review page in a browser: a comment says whose turn it is, by one word in its box, its row in the Comments drawer
+and the header's tally. A thread on Gerrit is the user's to resolve; one whose reply Claude drafted, though the draft
+says it resolves the thread, is the user's to accept: it is open, counted once and stepped to, with nothing to copy.
+Accepted, whether it resolves the thread or not, the thread is one line, to post; opened, the reply stands first and
+the thread it answers under it, folded. Reworded by Claude since, it waits again.
 
 On the page of a CL's work tree review since its latest patch set, against a Gerrit of the test's own
 (test_page_answered's); drives the page in headless Google Chrome over the DevTools protocol, from a Node script
@@ -64,18 +65,29 @@ await send('Page.navigate', { url: pageUrl });
 await until(`monaco.editor.getEditors().some(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('LINE 160'))`, 'a.cc shown');
 const said = { waits: 'WAITS for a reply', plain: 'PLAIN and open' };
 const state = `(() => {
-  const boxOf = text => [...document.querySelectorAll('#editor .view-zones .thread[data-kind=theirs]')].find(node => node.textContent.includes(text));
-  const box = boxOf(${JSON.stringify(said.waits)});
-  const row = [...document.querySelectorAll('#commentList li.theirs')].find(node => node.textContent.includes(${JSON.stringify(said.waits)}));
-  return box && boxOf(${JSON.stringify(said.plain)}) && {
-    classes: ['settled', 'open', 'toAccept'].filter(name => box.classList.contains(name)),
-    fold: box.querySelector(':scope > .settledFold') ? 'folded' : 'none',
-    status: box.querySelector('.draftCard .status')?.textContent,
-    buttons: [...box.querySelectorAll('.draftCard > .foot button, .settledFold > summary > button')].map(button => button.textContent),
-    row: row ? ['settled', 'open', 'toAccept'].filter(name => row.classList.contains(name)) : null,
-    tally: document.getElementById('threadTally').textContent,
-    isCurrent: box.classList.contains('current'),
+  const boxOf = text => [...document.querySelectorAll('#editor .view-zones .thread')].find(node => !node.parentElement.closest('.thread') && node.textContent.includes(text));
+  const told = said => {
+    const box = boxOf(said);
+    const fold = box?.querySelector(':scope > .readyFold');
+    const row = [...document.querySelectorAll('#commentList li:not(.reply)')].find(node => node.textContent.includes(said));
+    const chipsOf = node => [...node?.querySelectorAll('.turn') || []].map(chip => chip.textContent);
+    const reply = row?.nextElementSibling?.matches('.reply') ? row.nextElementSibling : null;
+    return box && {
+      turn: box.dataset.turn,
+      fold: fold ? (fold.open ? 'open' : 'folded') : 'none',
+      line: fold?.querySelector(':scope > summary > span').textContent,
+      // What the opened fold holds, in its order, and whether the thread under the reply is open.
+      held: fold ? [...fold.querySelector(':scope > .folded').children].map(node => node.className.split(' ')[0]) : [],
+      isEarlierOpen: Boolean(box.querySelector('.earlierFold')?.open),
+      chips: chipsOf(box),
+      buttons: [...box.querySelectorAll('.draftCard > .foot button, .readyFold > summary > button')].map(button => button.textContent),
+      row: row ? [row.dataset.turn, chipsOf(row)] : null,
+      reply: reply && [reply.dataset.turn, chipsOf(reply)],
+      isCurrent: box.classList.contains('current'),
+    };
   };
+  const [waits, plain] = ${JSON.stringify([said.waits, said.plain])}.map(told);
+  return waits && plain && { ...waits, plain, tally: document.getElementById('threadTally').textContent };
 })()`;
 const draft = item => run(['--draft', session], JSON.stringify({ comments: [item] }));
 const press = word => evaluate(`(() => [...document.querySelectorAll('#editor .view-zones .draftCard .foot button')].find(button => button.textContent === ${JSON.stringify(word)}).click())()`);
@@ -84,7 +96,7 @@ await evaluate(`(document.getElementById('threadsButton').click(), true)`);
 await until(`(${state}).row`, 'the Comments drawer');
 steps.before = await evaluate(state);
 draft({ thread: 'gr-c1', text: 'Done, as you say.', resolved: true });
-await until(`(${state}).classes.includes('toAccept')`, 'the reply drafted');
+await until(`(${state}).chips.includes('To accept')`, 'the reply drafted');
 steps.drafted = await evaluate(state);
 for (let tries = 0; tries < 4 && !(await evaluate(state)).isCurrent; tries++) {
   await evaluate(`(document.getElementById('nextThread').click(), true)`);
@@ -92,11 +104,20 @@ for (let tries = 0; tries < 4 && !(await evaluate(state)).isCurrent; tries++) {
 }
 steps.steppedTo = await evaluate(state);
 await press('Accept & resolve');
-await until(`(${state}).fold === 'folded'`, 'the thread resolved here');
+await until(`(${state}).fold === 'folded'`, 'the thread answered');
 steps.accepted = await evaluate(state);
+await evaluate(`(document.querySelector('#editor .readyFold > summary').click(), true)`);
+await until(`(${state}).fold === 'open'`, 'the fold opened');
+steps.opened = await evaluate(state);
 draft({ id: await evaluate(`fetch('../../api/${session}/files').then(r => r.json()).then(listing => listing.threads.find(thread => thread.replyTo === 'gr-c1').id)`), text: 'Done, in other words.' });
-await until(`(${state}).classes.includes('toAccept')`, 'the reply reworded');
+await until(`(${state}).chips.includes('To accept')`, 'the reply reworded');
 steps.reworded = await evaluate(state);
+// A reply that resolves nothing, as every one of a PR's.
+draft({ thread: 'gr-c2', text: 'NOTED, thanks.' });
+await until(`(${state}).plain.chips.includes('To accept')`, 'the other reply drafted');
+await press('Accept');
+await until(`(${state}).plain.fold === 'folded'`, 'the other thread answered');
+steps.noted = await evaluate(state);
 steps.errors = errors;
 console.log(JSON.stringify({ steps }));
 ws.close();
@@ -116,7 +137,7 @@ class ReplyToAccept(test_page_answered.AnsweredInTheBrowser):
         self.addCleanup(told.stop)
         super().setUp()
 
-    def test_a_thread_claude_answered_reads_as_open_till_the_reply_is_accepted(self):
+    def test_a_thread_claude_answered_waits_on_the_user_till_the_reply_is_accepted_then_is_one_line(self):
         script = pathlib.Path(self.profile) / 'drive.mjs'
         script.write_text(driver)
         ran = subprocess.run([test_page_answered.node, str(script), self.ws, f'{self.base}/code/s/{self.session}/', sys.executable,
@@ -125,17 +146,24 @@ class ReplyToAccept(test_page_answered.AnsweredInTheBrowser):
         self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
         steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
         self.assertEqual(steps['errors'], [])
-        self.assertEqual((steps['before']['classes'], steps['before']['tally']), (['open'], '2 unresolved'))
+        at = steps['before']
+        self.assertEqual((at['turn'], at['chips'], at['row'], at['tally']), ('needs', ['To resolve'], ['needs', ['To resolve']], '2 to resolve'))
         for step in ('drafted', 'steppedTo', 'reworded'):
             at = steps[step]
-            self.assertEqual((at['classes'], at['fold'], at['status'], at['row'], at['tally']),
-                             (['open', 'toAccept'], 'none', 'To accept', ['open', 'toAccept'], '1 to accept, 2 unresolved'), step)
+            # One chip for the one thing to do: on the reply, in the thread's box and in the drawer's rows.
+            self.assertEqual((at['turn'], at['fold'], at['chips'], at['row'], at['reply'], at['tally']),
+                             ('needs', 'none', ['To accept'], ['done', []], ['needs', ['To accept']], '1 to accept, 1 to resolve'), step)
             self.assertIn('Accept & resolve', at['buttons'])
             self.assertFalse([word for word in at['buttons'] if word.startswith('Copy')], step)
         self.assertTrue(steps['steppedTo']['isCurrent'])
         at = steps['accepted']
-        self.assertEqual((at['classes'], at['fold'], at['tally'], at['row']), (['settled'], 'folded', '1 unresolved', []))
+        self.assertEqual((at['turn'], at['fold'], at['row'], at['reply'], at['tally']),
+                         ('waits', 'folded', ['done', []], ['waits', ['To post']], '1 to resolve, 1 to post'))
+        self.assertEqual(at['line'], 'To post Your reply to Ana that resolves the thread · Done, as you say.')
         self.assertIn('Copy & open thread ↗', at['buttons'])
+        self.assertEqual((steps['opened']['held'], steps['opened']['isEarlierOpen']), (['thread', 'earlierFold'], False))
+        at = steps['noted']
+        self.assertEqual((at['plain']['turn'], at['plain']['line'], at['tally']), ('waits', 'To post Your reply to Ana · NOTED, thanks.', '1 to accept, 1 to post'))
 
 
 if __name__ == '__main__':

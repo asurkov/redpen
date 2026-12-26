@@ -18,18 +18,16 @@
   --removed-wash: color-mix(in srgb, var(--removed) 14%, transparent);
   /* Links, focus and selection. */
   --link: #3a78c2;
-  /* Threads and comments. */
-  --amber: #b8860b;
-  /* A thread on the forge still to resolve there, as Gerrit's warm ground says it: its words, and a wash of it
-     over the panel. */
-  --open: #d9822b;
-  --open-wash: color-mix(in srgb, var(--open) 12%, var(--panel));
+  /* A comment by whose turn it is (threadTurn() in code/page/editor.js): the user's, and the ground under it; on
+     its way, a slate next to grey. What is over is --dim. Neither is the colour of a change. */
+  --needs: #935600;
+  --needs-wash: #fcf3dd;
+  --waits: #56606f;
   /* An AI reviewer's comment: its chip. */
   --ai: #8250c4;
   --checker: #ecebe6;
   --hover: #ecebe6;
   --chosen: #e4e2da;
-  --mark: #f1c04055;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -44,12 +42,12 @@
     --removed: #ec8078;
     --changed: #74a7e0;
     --link: #74a7e0;
-    --amber: #d9a520;
-    --open: #e8a050;
+    --needs: #e8b04a;
+    --needs-wash: #342d1f;
+    --waits: #a9b3c1;
     --ai: #b48ef0;
     --checker: #2c2b29;
     --hover: #32312e;
     --chosen: #3d3b37;
-    --mark: #f1c04040;
   }
 }

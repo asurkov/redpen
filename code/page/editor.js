@@ -79,7 +79,8 @@ export function commentWords(agent, delivery, canAsk) {
 }
 
 // The tokens (base/tokens.css) a mark in the overview ruler takes its colour from, by its kind.
-const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', commented: '--amber', answered: '--dim' };
+// A comment's is its turn's (threadTurn()).
+const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', needs: '--needs', waits: '--waits', done: '--dim' };
 
 // A mark's colour in the overview ruler, by its kind: the theme's, so it turns with light and dark.
 const rulerColor = kind => ({ id: `redpen.${kind}` });
@@ -686,16 +687,16 @@ export class DiffView {
     this.threads = all;
     const placed = threads.map(thread => ({ thread, lines: this.placeOf(thread, model) })).filter(({ lines }) => lines);
     this.marks.set(placed.filter(({ lines }) => !lines.isRemoved && !lines.isFile).map(({ thread, lines }) => {
-      const kind = lastSaid(thread).by === 'claude' ? 'answered' : 'commented';
+      const { level } = threadTurn(thread, all.find(other => other.id === thread.replied), this.agent);
       return {
         range: new monaco.Range(lines.start, 1, lines.end, 1),
         options: {
           isWholeLine: true,
           // The line over deleted ones has the thread under it, and nothing said of its own text; nor was anything
           // of the text at the number of lines that nothing tells the place of.
-          className: lines.isGone || lines.isAstray ? undefined : `${kind}Line`,
-          linesDecorationsClassName: `${kind}Edge`,
-          overviewRuler: { color: rulerColor(kind), position: monaco.editor.OverviewRulerLane.Center },
+          className: lines.isGone || lines.isAstray ? undefined : `commentedLine ${level}`,
+          linesDecorationsClassName: `commentedEdge ${level}`,
+          overviewRuler: { color: rulerColor(level), position: monaco.editor.OverviewRulerLane.Center },
         },
       };
     }));
@@ -851,8 +852,9 @@ export class DiffView {
     return zone;
   }
 
-  // A thread's box (threadBox()), with the reply being written in it, and its draft of a reply in it.
-  threadBoxOf(thread) {
+  // A thread's box (threadBox()), with the reply being written in it, and its draft of a reply in it, whose own
+  // box is nested (isNested).
+  threadBoxOf(thread, isNested = false) {
     const replyDraft = thread.replied && this.threads.find(other => other.id === thread.replied);
     return threadBox(thread, this.reply?.thread === thread.id ? this.reply : null, {
       agent: this.agent,
@@ -881,8 +883,10 @@ export class DiffView {
       askSession: this.askSession,
       canAsk: this.canAsk,
       copy: this.handlers.copyDraft,
+      isNested,
       replyDraft,
-      replyBox: replyDraft && (() => this.threadBoxOf(replyDraft)),
+      isReplyWritten: Boolean(replyDraft && this.reply?.thread === replyDraft.id),
+      replyBox: replyDraft && (() => this.threadBoxOf(replyDraft, true)),
       setResolves: this.handlers.setResolves,
     });
   }
@@ -1424,8 +1428,8 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // resolve(id) and settle(id, resolved); open(change) and openable, the keys of the
 // files the page can open; since, what became of the lines the thread quotes ({was, now, lines}, the page's
 // sinceOf()), where they changed, and in a rendered doc quotedRender(thread, since), those lines as the doc shows
-// them, for sinceFold(); replyDraft, the thread's draft of a reply, and replyBox(), its box, drawn in
-// this one. For a comment being written: its placeholder; inText, why a PR's would go into
+// them, for sinceFold(); replyDraft, the thread's draft of a reply, replyBox(), its box, drawn in
+// this one, and isReplyWritten, whether something is being written in that; isNested, whether this is such a box. For a comment being written: its placeholder; inText, why a PR's would go into
 // the review's text (the page's inTextWhy()), which the box then says; suggested, where the box offers
 // Suggest, the lines it is on as they read; and head, the words over a box that stands apart, at its lines,
 // which its ✕ closes, with no Cancel. unsent: the box's place ({id, kind, where, …}), where what is typed in it
@@ -1440,19 +1444,14 @@ export function threadBox(thread, writing, on) {
     writing.unsent = on.unsent.id;
   }
   const box = document.createElement('div');
-  box.className = on.head ? 'commentBox'
-    : `thread${lastSaid(thread)?.by === 'claude' ? ' answered' : ''}${thread && on.isCurrent ? ' current' : ''}`;
-  // A PR's or a CL's review's comment says its kind by its colour (thread.css); a thread on the forge that is
-  // resolved there, that it is (a CL's on Gerrit, which shows those too).
+  box.className = on.head ? 'commentBox' : `thread${thread && on.isCurrent ? ' current' : ''}`;
   const forge = forgeOf(on.delivery);
-  // One resolved here by a draft of a reply not posted yet (isResolvedHere) shows as resolved too; one still to
-  // resolve there, open, says so by its ground, as Gerrit's do; and one whose reply the agent drafted and the
-  // user has not accepted (hasUnacceptedReply) waits on them, on a ground of its own, and never as resolved.
-  if (thread && forge) {
-    box.dataset.kind = threadKind(thread);
-    box.classList.toggle('settled', isSettledThread(thread));
-    box.classList.toggle('open', isOpenThread(thread));
-    box.classList.toggle('toAccept', Boolean(thread.hasUnacceptedReply));
+  // Whose turn it is, by its edge and its ground (thread.css), and in a PR's or a CL's review by its chip too,
+  // which says the next step: on its line where it is folded, on a draft's card, else on its first word.
+  const { replyDraft } = on;
+  const turn = thread && threadTurn(thread, replyDraft, on.agent);
+  if (turn) {
+    box.dataset.turn = turn.level;
   }
   if (on.head) {
     const head = box.appendChild(document.createElement('div'));
@@ -1460,82 +1459,52 @@ export function threadBox(thread, writing, on) {
     head.append(Object.assign(document.createElement('span'), { className: 'place', textContent: on.head }), spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
-  // A thread resolved on its forge, or here by its draft, is one line until opened, stepped to or not: who
-  // began it, how many words it has and its first; opened, all of it, as an open one shows: its words, what was said with the agent under
-  // it, and its draft of a reply (on.replyBox()). A reply written in it opens it, and it stays open once the
-  // reply is sent, for the answer to come.
-  let body = box;
-  const isSettled = Boolean(thread && isSettledThread(thread));
-  if (isSettled && writing) {
-    shownSettled.add(thread.id);
-  }
-  if (isSettled && !writing) {
-    const fold = box.appendChild(document.createElement('details'));
-    fold.className = 'settledFold';
-    fold.open = shownSettled.has(thread.id);
-    // Opened or closed by hand: kept through the redraws.
-    const wasOpen = fold.open;
-    fold.addEventListener('toggle', () => {
-      if (fold.open !== wasOpen) {
-        shownSettled[fold.open ? 'add' : 'delete'](thread.id);
-      }
-    });
-    const count = thread.entries.length;
-    const asked = thread.asked?.length;
-    const summary = fold.appendChild(document.createElement('summary'));
-    summary.appendChild(document.createElement('span')).textContent = `Resolved ${thread.isResolved ? `on ${thread.origin}` : 'here by a draft to post'} · ${whoSaid(thread.entries[0], on.agent)}`
-      + `${count > 1 ? ` · ${count} said` : ''}${asked ? ` · ${asked} with ${on.agent}` : ''}${thread.replied && thread.isResolved ? ' · a draft' : ''}`
-      + ` · ${thread.entries[0].text.trim().split('\n')[0]}`;
-    // Folded, its draft of a reply, hidden with it, is posted from the line: Copy & open, as on the draft.
-    const replyDraft = on.replyDraft;
-    if (on.copy && replyDraft?.entries[0].state === 'draft') {
-      const copying = button(summary, replyDraft.lineUrl ? 'Copy & open thread ↗' : 'Copy', event => {
-        event.preventDefault();
-        on.copy(replyDraft);
-      }, 'quiet');
-      copying.title = `Copy the draft of the reply as written${replyDraft.lineUrl ? ', and open the thread' : ''}, to paste on ${replyDraft.goesTo}`;
-    }
-    body = fold.appendChild(document.createElement('div'));
-    body.className = 'folded';
-  }
-  // Your draft for the forge, ready to post there (isReadyDraft()) or pending on it, with nothing said of it
-  // with the agent since it became yours: nothing is left to do with it here, where it is posted with the
-  // review's others (the bar's Copy text, Review, Push), so it is one line until opened, as a resolved thread
-  // is: whose, its state and its first words, Copy & open on it. Stepped to, it stays folded, as a resolved thread
-  // does: ‹ › land on its line, which says what it is; a click opens it. A word said of it since, a reply being
-  // written in it or the draft reworded shows it open again. What stays open is what waits on the user here:
-  // the agent's draft to accept, a thread to answer, a word to read, a draft no push takes, which says why
+  // What needs nothing here is one line until opened, stepped to or not: ‹ › land on the line, which says what
+  // it is, and a click opens it, kept open through the redraws. What stays open is what waits on the user here:
+  // the agent's draft to accept, a thread to resolve, a word to read, a draft no push takes, which says why
   // (leftWhy()).
-  const ready = !isSettled && !writing && forge && thread?.goesTo && !thread.origin ? thread.entries[0] : null;
-  const isDone = Boolean(ready && (isReadyDraft(thread, forge) || (ready.state === 'pushed' && !ready.draftedBy)) && draftEdit.id !== ready.id
-    && !ready.left && (thread.asked || []).every(entry => !(entry.time > (ready.accepted || ready.time))));
+  let body = box;
   let draftInto = box;
-  if (isDone) {
-    const fold = box.appendChild(document.createElement('details'));
-    fold.className = 'readyFold';
-    fold.open = shownReady.has(thread.id);
-    // Opened or closed by hand: kept through the redraws.
-    const wasOpen = fold.open;
-    fold.addEventListener('toggle', () => {
-      if (fold.open !== wasOpen) {
-        shownReady[fold.open ? 'add' : 'delete'](thread.id);
-      }
-    });
-    const whose = thread.resolves === true ? 'Resolving reply' : thread.replyTo ? 'Your reply' : 'Your draft';
-    const asked = thread.asked?.length;
-    const summary = fold.appendChild(document.createElement('summary'));
-    summary.appendChild(document.createElement('span')).textContent = `${whose} for ${thread.goesTo}`
-      + ` · ${ready.state === 'pushed' ? `Pending on ${thread.goesTo}` : forge.ready}${asked ? ` · ${asked} with ${on.agent}` : ''}`
-      + ` · ${(ready.text || '').trim().split('\n')[0]}`;
-    if (on.copy && ready.state === 'draft') {
-      const copying = button(summary, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', event => {
-        event.preventDefault();
-        on.copy(thread);
-      }, 'quiet');
-      copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
+  const saidOf = said => `${said.entries.length > 1 ? ` · ${said.entries.length} said` : ''}${said.asked?.length ? ` · ${said.asked.length} with ${on.agent}` : ''}`
+    + ` · ${(said.entries[0].text || '').trim().split('\n')[0]}`;
+  // A draft of the user's done with here (isDoneHere()), alone or as the reply of a thread: its chip, whose it
+  // is, its first words, and Copy & open, which posts it from the line. It is sent with the review's others
+  // (the bar's Copy text, Review, Push).
+  const foldDraft = draftThread => {
+    const fold = keptFold(box, 'readyFold', shownReady, thread.id);
+    fold.line.append(turnChip(turn), ` ${draftTitle(draftThread).join('')}${saidOf(draftThread)}`);
+    if (on.copy && draftThread.entries[0].state === 'draft') {
+      copyButton(fold.summary, draftThread, on);
     }
-    draftInto = fold.appendChild(document.createElement('div'));
-    draftInto.className = 'folded';
+    return fold.folded;
+  };
+  const yourReply = replyDraft && !replyDraft.entries[0].draftedBy ? replyDraft : null;
+  const isSettled = Boolean(thread?.isResolved && turn.level === 'done');
+  if (yourReply) {
+    // Answered by the user's own reply, still to post: the reply is the news, so it stands first, and the thread
+    // it answers under it, one line that opens it.
+    if (!writing && !on.isReplyWritten && isDoneHere(yourReply, thread.asked)) {
+      body = foldDraft(yourReply);
+    }
+    body.appendChild(on.replyBox());
+    if (writing) {
+      shownEarlier.add(thread.id);
+    }
+    const earlier = keptFold(body, 'earlierFold', shownEarlier, thread.id);
+    earlier.line.textContent = `Earlier thread${thread.isResolved ? `, resolved on ${thread.origin}` : ''} · ${whoSaid(thread.entries[0], on.agent)}${saidOf(thread)}`;
+    body = earlier.folded;
+  } else if (isSettled) {
+    // Resolved there: who began it, how many words it has and its first. A reply written in it opens it, and it
+    // stays open once the reply is sent, for the answer to come.
+    if (writing) {
+      shownSettled.add(thread.id);
+    } else {
+      const fold = keptFold(box, 'settledFold', shownSettled, thread.id);
+      fold.line.append(turnChip(turn), ` on ${thread.origin} · ${whoSaid(thread.entries[0], on.agent)}${saidOf(thread)}`);
+      body = fold.folded;
+    }
+  } else if (forge && thread?.goesTo && !writing && !on.isNested && isDoneHere(thread)) {
+    draftInto = foldDraft(thread);
   }
   // What became of the lines it quotes, where they read otherwise now (on.since).
   if (thread && on.since) {
@@ -1579,13 +1548,18 @@ export function threadBox(thread, writing, on) {
   // A conversation with the agent on a PR's page, said to be one, as the discussion under a draft is: one
   // asked under a draft deleted since, said to be so.
   if (isConversation) {
-    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge.name}`));
+    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge.name}`))
+      .prepend(turnChip(turn), ' ');
   }
   const drawEntry = (entry, into = discussion) => {
     const row = into.appendChild(document.createElement('div'));
     row.className = `entry ${entry.by} ${entry.state || ''}`;
     const head = row.appendChild(document.createElement('div'));
     head.className = 'head';
+    // A forge's thread with no draft of a reply says its own turn, on its first word; one with a draft, on that.
+    if (forge && thread.origin && !replyDraft && body === box && entry === thread.entries[0]) {
+      head.append(turnChip(turn));
+    }
     // Who and when in one span: copied, one line.
     const said = head.appendChild(document.createElement('span'));
     const name = said.appendChild(document.createElement('b'));
@@ -1797,8 +1771,8 @@ export function threadBox(thread, writing, on) {
   if (foot.childNodes.length) {
     discussion.appendChild(foot);
   }
-  // Its draft of a reply, a box of its own in it, at its end: in its fold where it is folded.
-  if (on.replyBox) {
+  // The agent's draft of a reply, a box of its own in it, at its end: read after what it answers.
+  if (on.replyBox && !yourReply) {
     body.appendChild(on.replyBox());
   }
   return box;
@@ -1811,19 +1785,89 @@ function sendingIn(writing, isSending) {
   writing.sendButtons?.forEach(made => heldButton(made, isSending));
 }
 
-// What a PR's or a CL's review's comment is, at a glance, by its colour (thread.css), here and in the
-// Comments drawer: your draft for the forge, the agent's draft made for you (review.py --draft), a
-// discussion with the agent that goes nowhere else, or a thread on the forge, theirs.
-export const threadKind = thread => (thread.origin ? 'theirs' : !thread.goesTo ? 'talk' : thread.entries[0].draftedBy ? 'drafted' : 'mine');
+// Whose turn a comment is and its next step, by which it is drawn wherever it shows: its box, its line and edge in
+// the margin, its icon in a doc, its row in the Comments drawer and the header's tally. replyDraft: its draft of a
+// reply, whose turn is the thread's. {level, label, title, count}: level, by which it is coloured (thread.css):
+// 'needs', it waits on the user here; 'waits', nothing is left to do with it here, but it is not over: the user's to
+// send, or the agent's to answer; 'done', over. label, its chip's words (turnChip()), title, the longer ones, and
+// count, its words in the tally, none where it is not counted. What a comment is (a draft, a thread of the forge's, a
+// discussion) is said in words alone: a colour of its own said nothing of what to do with it.
+export function threadTurn(thread, replyDraft, agent) {
+  const draftThread = thread.goesTo ? thread : replyDraft;
+  const draft = draftThread?.entries[0];
+  // Asked, and not answered yet: a question about a draft counts since the draft was made or accepted, as the
+  // ask it was made for is answered by it.
+  const since = draft ? draft.accepted || draft.time : '';
+  const isAwaited = [thread, replyDraft].some(said => said && (said.asked?.length || !(said.goesTo || said.origin))
+    && lastSaid(said).by === 'user' && !(lastSaid(said).time <= since));
+  if (isAwaited) {
+    return { level: 'waits', label: `Waits for ${agent}`, title: `Asked of ${agent}, which has not answered yet`, count: 'waiting' };
+  }
+  if (draft?.draftedBy) {
+    return { level: 'needs', label: 'To accept', count: 'to accept',
+      title: `${draft.draftedBy}'s until you accept it: ${draftThread.replyTo ? 'it settles no thread here, and ' : ''}it is neither copied nor sent to ${draftThread.goesTo}` };
+  }
+  if (draft?.left) {
+    return { level: 'needs', label: 'To redo', title: `Not pushed: ${draft.left}`, count: 'to redo' };
+  }
+  if (draft) {
+    const place = placeOf(draftThread);
+    return draft.state === 'pushed' ? { level: 'waits', label: `Pending on ${draftThread.goesTo}`, title: place?.pushed?.(draftThread.inText) || '', count: 'pending' }
+      : { level: 'waits', label: 'To post', title: place?.readyTitle || '', count: 'to post' };
+  }
+  if (thread.origin) {
+    return thread.isResolved ? { level: 'done', label: 'Resolved', title: `Resolved on ${thread.origin}` }
+      : thread.canSettle ? { level: 'needs', label: 'To resolve', title: `Still open on ${thread.origin}`, count: 'to resolve' }
+        : { level: 'waits', label: `On ${thread.origin}`, title: `Whether it is resolved on ${thread.origin} is not known here` };
+  }
+  return { level: 'done', label: 'Answered', title: `${agent} answered last`, count: 'answered' };
+}
 
-// Whether a thread on the forge is still to resolve there: one that can be resolved (canSettle; a CL's on
-// Gerrit, a PR's review thread on GitHub), is not, and has no draft of a reply that resolves it
-// (isResolvedHere). Its box, its row in the Comments drawer and the header's tally say it (thread.css, page.css).
-export const isOpenThread = thread => Boolean(thread.origin && thread.canSettle && !thread.isResolved && !thread.isResolvedHere);
+// A turn's words as a chip: filled where it waits on the user, outlined where it is on its way, plain where it is
+// over (thread.css), so that it is told without its colour too.
+export function turnChip({ level, label, title }) {
+  return Object.assign(document.createElement('span'), { className: `turn ${level}`, textContent: label, title });
+}
 
-// Whether a thread is done with, there or here by a draft of the user's, and so quiet and folded: not one with
-// a reply of the agent's to accept, which the user has yet to read, even where the forge has it resolved.
-export const isSettledThread = thread => Boolean((thread.isResolved || thread.isResolvedHere) && !thread.hasUnacceptedReply);
+// Whether a draft of the user's for a forge (its thread) is done with here: to send there or pending on it, not
+// being reworded, and with nothing said of it with the agent since it became theirs, in its own thread or in the
+// one it answers (asked).
+function isDoneHere(thread, asked = []) {
+  const draft = thread.entries[0];
+  return ['draft', 'pushed'].includes(draft.state) && !draft.draftedBy && !draft.left && draftEdit.id !== draft.id
+    && [...(thread.asked || []), ...asked].every(entry => !(entry.time > (draft.accepted || draft.time)));
+}
+
+// A draft for a forge in words, [whose, the rest]: whom it answers and what that does to the thread, else where it goes.
+export function draftTitle(thread) {
+  const { draftedBy } = thread.entries[0];
+  const whose = draftedBy ? `${draftedBy}'s` : 'Your';
+  return thread.replyTo ? [`${whose} reply`, `${thread.replyToAuthor ? ` to ${placeOf(thread)?.who(thread.replyToAuthor) || thread.replyToAuthor}` : ''}${settlesWords(thread)}`]
+    : [`${whose} draft`, ` for ${thread.goesTo}`];
+}
+
+// A fold of a thread's box, in into: {summary, line, folded}, its line, the words on it, and what it holds, both to
+// fill. Open where shown has the thread's id, which it keeps as it is opened and closed, through the redraws.
+function keptFold(into, name, shown, id) {
+  const fold = into.appendChild(document.createElement('details'));
+  fold.className = name;
+  fold.open = shown.has(id);
+  fold.addEventListener('toggle', () => shown[fold.open ? 'add' : 'delete'](id));
+  const summary = fold.appendChild(document.createElement('summary'));
+  const line = summary.appendChild(document.createElement('span'));
+  const folded = fold.appendChild(document.createElement('div'));
+  folded.className = 'folded';
+  return { summary, line, folded };
+}
+
+// Copy, on a draft of the user's (its thread): copies it and opens where it is pasted on the forge.
+function copyButton(into, thread, on) {
+  const copying = button(into, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', event => {
+    event.preventDefault();
+    on.copy(thread);
+  }, 'quiet');
+  copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
+}
 
 // A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
 // it; tag, div or a fold's summary.
@@ -1839,8 +1883,11 @@ function discussionCaption(tag, agent, rest) {
 const shownDiscussions = new Set();
 // And the threads resolved elsewhere that the user opened.
 const shownSettled = new Set();
-// And your drafts folded as done with here (threadBox()'s isDone) that the user opened.
+// And your drafts folded as done with here (isDoneHere()) that the user opened, each by its own id, or by that of
+// the thread it answers, which is folded with it.
 const shownReady = new Set();
+// And the threads the user opened under their own reply.
+const shownEarlier = new Set();
 // And the long threads, and the long words, the user opened whole: by thread id, by entry id.
 const shownLong = new Set();
 const shownWhole = new Set();
@@ -1854,15 +1901,15 @@ export function isNestedReply(thread, threads) {
   return Boolean(thread.replyTo && threads.some(other => other.id === thread.replyTo));
 }
 
-// Opens the fold of a thread resolved elsewhere, its draft of a reply to be seen (id, the thread's).
-export function openSettled(id) {
-  shownSettled.add(id);
+// Opens a thread's fold, its draft of a reply to be seen (id, the thread's).
+export function openFolded(id) {
+  shownReady.add(id);
 }
 
 // A draft for elsewhere (a PR review's comment for GitHub) as a block of its own in its thread: whose draft
 // it is and where it goes, its ✕, and its text, or the box it is reworded in (entrySaid()); then its own
-// foot, its one state and what is done to it. The state: To accept, while it is the agent's, to accept or reword;
-// the forge's ready (Not posted yet), once it is the user's, accepted or their own;
+// foot, what is done to it. Its head starts with its turn (threadTurn()): To accept, while it is the agent's, to
+// accept or reword; To post, once it is the user's, accepted or their own;
 // Pending, pushed to the forge and waiting there. Posted, which the forge's own comments tell, it is no draft:
 // the thread has it as its own. What is done: Accept, on the agent's, which makes it the user's as it reads
 // (on.acceptDraft(id)), and only then resolves its thread here, where it says it does; Edit, which rewords it; Ask, which opens a reply under it that asks the
@@ -1874,23 +1921,18 @@ function draftCard(thread, draft, on) {
   card.className = `draftCard ${draft.state}`;
   const head = card.appendChild(document.createElement('div'));
   head.className = 'head';
+  // Whose turn it is first: the longer words, what becomes of it, show on hover.
+  head.append(turnChip(threadTurn(thread, null, on.agent)));
   // One the agent made for the user (review.py --draft) is theirs to post, and says whose it is.
-  // Whose, where to and when in one span: copied, one line.
+  // Whose, whom it answers and when in one span: copied, one line.
   const said = head.appendChild(document.createElement('span'));
-  // One that answers a thread there says so, and whom. A reply that resolves its thread (resolves, a CL's on
-  // Gerrit) says that first: the thread's state is the news, the reply the comment that goes with it.
   const time = new Date(draft.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const to = thread.replyToAuthor ? ` to ${thread.replyToAuthor}` : '';
   // One of the agent's not accepted yet resolves nothing: it is a draft that would.
   const isUnaccepted = Boolean(draft.draftedBy);
   const isResolving = thread.resolves === true && !isUnaccepted;
-  if (isResolving) {
-    said.appendChild(document.createElement('b')).textContent = 'Resolved';
-    said.append(` with your reply${to}, for ${thread.goesTo} · ${time}`);
-  } else {
-    said.appendChild(document.createElement('b')).textContent = draft.draftedBy ? `${draft.draftedBy}'s draft` : 'Your draft';
-    said.append(`${thread.replyTo ? ` of a reply${to}${settlesWords(thread)}` : ''} for ${thread.goesTo} · ${time}`);
-  }
+  const [whose, what] = draftTitle(thread);
+  said.appendChild(document.createElement('b')).textContent = whose;
+  said.append(`${what} · ${time}`);
   head.append(spring());
   entrySaid(card, head, draft, thread.quote, { uncomment: on.uncomment, save: on.editComment, redraw: on.redraw, isEditApart: true });
   leftWhy(card, draft);
@@ -1900,20 +1942,10 @@ function draftCard(thread, draft, on) {
   }
   const foot = card.appendChild(document.createElement('div'));
   foot.className = 'foot';
-  // Its one state in a word or two, a hint: what becomes of it, the longer words, shows on hover. The
-  // agent's is To accept until the user makes it theirs: accepted as it reads, reworded, or the thread
-  // resolved with it, which takes it as it reads too; then it waits to be sent (the forge's ready).
-  const forge = forgeOf(on.delivery);
-  const words = awaitedWords(on.agent, on.delivery, thread.inText)[draft.state];
-  const isReady = isReadyDraft(thread, forge);
-  foot.append(Object.assign(document.createElement('span'), {
-    className: 'status', textContent: isReady ? forge.ready : { draft: isUnaccepted ? 'To accept' : 'Draft', pushed: `Pending on ${thread.goesTo}` }[draft.state] || words,
-    title: isReady ? forge.readyTitle : isUnaccepted && draft.state === 'draft'
-      ? `${draft.draftedBy}'s until you accept it: ${thread.replyTo ? 'it settles no thread here, and ' : ''}it is neither copied nor sent to ${thread.goesTo}` : words,
-  }));
+  foot.append(spring());
   if (isUnaccepted && on.acceptDraft) {
     button(foot, thread.settles === true ? 'Accept & resolve' : 'Accept', () => on.acceptDraft(draft.id), 'main').title
-      = `Make it yours, as it reads${thread.settles === true ? ', and the thread resolved here with it' : ''}: ${forge?.ready?.toLowerCase() || 'your draft'}`;
+      = `Make it yours, as it reads${thread.settles === true ? ', and the thread resolved here with it' : ''}: then it is yours to post`;
   }
   // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
   // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,
@@ -1941,8 +1973,7 @@ function draftCard(thread, draft, on) {
   // agent's has it once accepted.
   const canCopy = Boolean(on.copy && draft.state === 'draft' && !isUnaccepted);
   if (canCopy) {
-    const copying = button(foot, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', () => on.copy(thread), 'quiet');
-    copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
+    copyButton(foot, thread, on);
   }
   // The way there, but where Copy & open goes there already.
   if (thread.url || (thread.lineUrl && !canCopy)) {
@@ -2093,13 +2124,6 @@ export function remoteWay(thread) {
   return way;
 }
 
-// Whether a draft for a forge (its thread) is the user's to send there, the forge's ready, and no longer the
-// agent's to accept: accepted or their own.
-export const isReadyDraft = (thread, forge) => {
-  const draft = thread.entries[0];
-  return draft.state === 'draft' && Boolean(forge?.ready) && !draft.draftedBy;
-};
-
 // A long word (said, its drawing in row) shows its first eight lines or so, a fade over where it is cut,
 // and Show all under it, which opens it whole (shownWhole, by its id, through the redraws). Long, as it
 // is laid out: one that fits shows neither the fade nor Show all, measured again as its width changes.
@@ -2126,7 +2150,7 @@ function capped(row, said, id) {
 }
 
 // What a draft of a reply does to the thread it answers, where it resolves or reopens it (thread.settles).
-export const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');
+const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');
 
 // A thread's foot where it is from elsewhere (a PR's on GitHub, a CL's on Gerrit, a Google Doc's): a way to
 // the thread there, where it has one; and Resolve where it can be resolved from here (settle(id, resolved)):
@@ -2156,7 +2180,7 @@ export function elsewhereFoot(foot, thread, settle) {
 
 // What was said last in a thread: its last entry, or under a draft for elsewhere the last of what was asked
 // of the agent about it and answered, if anything was.
-export const lastSaid = thread => (thread?.asked?.length ? thread.asked : thread?.entries)?.at(-1);
+const lastSaid = thread => (thread?.asked?.length ? thread.asked : thread?.entries)?.at(-1);
 
 // Opens a draft for rewording (draftEdit), every drawing of its thread drawn anew (redraw()): opening for as
 // long as the redraw takes, so that every drawing sees it (the source's, under a rendered doc, and the doc's

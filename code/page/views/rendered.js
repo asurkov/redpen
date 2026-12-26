@@ -10,7 +10,7 @@
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { DocSearch } from '../docsearch.js';
 import { inertBody, RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid, modeNames } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, modeNames, threadTurn } from '../editor.js';
 import { forgeOf } from '../forges.js';
 import { linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines } from '../places.js';
 import { byId, span } from '../ui.js';
@@ -1240,7 +1240,8 @@ function threadBlock(thread) {
 // What the doc marks of each of its threads (RenderedView.markThreads()): the block its lines start in, or
 // its change's marks where they are in none, with the words that were selected when it was made (shown),
 // which are underlined alone where the doc still has them there; whether that text is none of its own (isGone:
-// its lines were deleted, or nothing tells where they are); the thread stepped to, and one answered.
+// its lines were deleted, or nothing tells where they are); the thread stepped to; and whose turn it is
+// (threadTurn() in editor.js).
 function threadMarks() {
   const lines = state.rendered?.lines;
   const marks = [];
@@ -1259,7 +1260,7 @@ function threadMarks() {
     elements,
     isGone: shell.isThreadGone(thread) || shell.isThreadAstray(thread),
     isCurrent: thread.id === state.thread,
-    isAnswered: lastSaid(thread).by === 'claude',
+    turn: threadTurn(thread, state.threads.find(other => other.id === thread.replied), state.agent),
   }));
 }
 
@@ -1549,12 +1550,14 @@ function drawRenderedThreads(isForced = false) {
     drawRenderedThreads(true);
   };
   // A thread's box, with its draft of a reply in it.
-  const boxOf = thread => {
+  const boxOf = (thread, isNested = false) => {
     const replyDraft = thread.replied && state.threads.find(other => other.id === thread.replied);
     return threadBox(thread, writing?.thread === thread.id ? writing : null, {
       unsent: { id: `reply:${thread.id}`, kind: 'reply', thread: thread.id, file: thread.key },
+      isNested,
       replyDraft,
-      replyBox: replyDraft && (() => boxOf(replyDraft)),
+      isReplyWritten: Boolean(replyDraft && writing?.thread === replyDraft.id),
+      replyBox: replyDraft && (() => boxOf(replyDraft, true)),
       // In the doc alone: under it, with nothing current, the page has none of the doc's look.
       quotedRender: renderedView.anchor() && !writing?.target?.isFile ? quotedRender : undefined,
       send: (text, asked) => {
@@ -1591,11 +1594,11 @@ function drawRenderedThreads(isForced = false) {
         : became ? `On ${thread.quote?.trim().includes('\n') ? 'lines' : 'a line'} ${became}`
           : `On ${first === last ? `line ${first}` : `lines ${first}–${last}`}`;
       head.append(span('place', thread === lost && !became ? `${on}, which the doc does not show: v shows it in the source` : on), span('spring', ''));
-      // One Close for them all, on the first: it puts every one of them away. Beside it ‹ and ›, from the
+      // One Hide for them all, on the first: it puts every one of them away, and does nothing to them. Beside it ‹ and ›, from the
       // thread stepped to, else this one.
       if (thread === threads.find(other => !other.isFile)) {
         head.append(shell.threadSteps(stepped || thread));
-        button(head, 'Close', () => {
+        button(head, 'Hide', () => {
           shutAt = currentAt();
           drawRenderedThreads(true);
         }, 'quiet').title = 'Put the comments away; a comment stays, and its icon in the doc shows it again';

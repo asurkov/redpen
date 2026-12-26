@@ -272,8 +272,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   in the blank lines beside them, so each change such a split makes accepts it. Accepted, a change
   is a History line with Undo like any other. **Revise** keeps a comment on those lines, as one made in
   the source (on removed blocks, their old lines), and its thread shows in the doc, under its passage and its buttons as a thread in the source stands under its lines (`thread.css` is the look of both), while its change
-  is the current one, and in the source at its lines; a thread's words are underlined in the doc, in a commented line's colour, with a comment's icon
-  after them, a click on either showing the thread there, where it says what it is on (those words, or its lines) and has **Close**, which puts the panel away till the icon is clicked or another change is current; in a change of several blocks the panel holds the threads of that block alone, each other block's behind its own icon, and several threads in one panel have the one **Close** (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
+  is the current one, and in the source at its lines; a thread's words are underlined in the doc, in the colour of whose turn it is (`threadTurn()`, below), with a comment's icon
+  after them (a full bubble where it waits on you), a click on either showing the thread there, where it says what it is on (those words, or its lines) and has **Hide**, which puts the panel away, the comment kept as it is, till the icon is clicked or another change is current; in a change of several blocks the panel holds the threads of that block alone, each other block's behind its own icon, and several threads in one panel have the one **Hide** (the icon is a toggle: a second click on it puts the panel and the wash away too): the words selected when the comment was made (kept with it, `shown`); a comment with none, an older one or one whose words were since rewritten, has its icon alone at the end of its
   block or its change, washed while it is the thread stepped to (a browser without highlights of its own outlines the block in dashes). Where the lines a comment quotes read otherwise now, after the agent's answer changed them, say, its thread has **Changed since your comment**, in the source too: those lines word by word, what went struck out and then what came, found between the lines that stood over and under them when the comment was made. It is said once in the thread's box, not again over a draft of a reply in it, which is on the same lines. **Before**, **Diff** and **After** on its line, as in the file bar of a doc, show the lines as they were or as they are instead, nothing marked, which is how to read them where another text took their place; Diff is what it starts with, and a thread keeps the one chosen till the page is loaded again (`editor.js` `sinceFold()`). Lines that were deleted with nothing put in their place have none after: After says they are gone, not what moved up to their number, Diff has them struck out alone, and in a rendered doc the thread's head reads **On lines now gone** in place of their numbers. Such a thread stands under the line they stood under (in a rendered doc, under the block that line is in, or the one over it), which is not washed, as nothing was said of it, and not at other lines that begin as they did (`places.js` `standingPlace()`). That is told by the lines that stood over and under them, which meet now, and for a thread on GitHub, which keeps no such lines, by the file at the commit it was made on (`revisions.py` `deleted_under()`); where neither tells, the lines around being too common or the clone not having that commit, the thread stands where its quote's first line reads now, and After has what is there. One whose lines were rewritten, so that the first of them reads nowhere, stands on what is now between the lines that stood over and under them: where such a pair is there more than once, between the pair whose text has the most words in common with the quote (`rewrittenPlace()`). Where that tells nothing, those lines being rewritten too, or the text between them having few of its words and the pair being no telling one, it stands at its number, and in a rendered doc its head reads **On lines rewritten since** in place of it. What has that number then is shown as its own only where it has half of the quote's words, as lines rewritten where they stood do (`isAstray` says it has not): else it is not washed, After says that nothing tells where the lines are now, and Diff has them struck out alone. In a rendered doc the three are rendered as the doc is, a spec's by ReSpec (`review.py` `quoted()`, at `/quoted/<key>`): the quote is put back in the file's text and the blocks its lines are in are shown, or, where what was quoted is gone and nothing there reads like it, the quote as a block of its own. Till they are rendered, and where the lines render as nothing or alike, the fold has the source's lines. One on removed lines whose removal was accepted has none (`page.js` `sinceOf()`): the text they were removed from no longer holds them, as the change had it, and what stands in their place is no rewrite of them. A thread on
   lines that show unchanged (one made in the source) stands at the block they are in, marked so too,
   found in the doc by its words (the nth of the unchanged blocks that read alike). A block shown
@@ -463,11 +463,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   and `t` do, and the middle reads the place of the thread in sight ("3 of 12") from the first step until a
   step to a change leaves it, the count again then; pressed, it shows or hides the threads' list, a PR
   review's Comments drawer, the strip at the bottom elsewhere. The middle is as wide as the wider of its
-  two words, so nothing moves as they swap. After the control, how many Claude answered last and how many
-  wait. The file bar's ↑ and ↓, and `n` and `p`,
+  two words, so nothing moves as they swap. After the control, how many threads are at each
+  step, each counted once, by the words of its chip (`threadTurn()`): what waits on you first and in its colour ("3 to
+  accept, 1 to post"), then what waits for Claude, last how many it answered. The file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
-  Close, its place between them ("2 of 3"): they step from that thread as the bar's do, round the ends, and open
-  the next one there, the bar's place kept in step; in the source, which has no Close, the thread
+  Hide, its place between them ("2 of 3"): they step from that thread as the bar's do, round the ends, and open
+  the next one there, the bar's place kept in step; in the source, which has no Hide, the thread
   stepped to has them over it, at its right. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
   spec includes them (each file's `readingOrder`), a file's by their lines. With none stepped to yet,
@@ -832,16 +833,27 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   GitHub, in the order they are stepped through, the one last stepped to marked and scrolled to. A row is
   compact, one text of two lines at most, cut at the end of the second (`.rowText`, `-webkit-line-clamp`):
   its place, a link to its lines on the page (`#<path>:<start>-<end>`, as any link
-  into the page; a click shows the comment there, Cmd-click opens the page apart), then its kind, by the
-  colour of its bar and its word (Your draft, Claude's draft, Discussion, GitHub), where it stands (draft,
-  pending on GitHub, the author on GitHub) and its last word, its lines run together; at the end of the
+  into the page; a click shows the comment there, Cmd-click opens the page apart), then its chip, whose turn it is
+  and the next step, what it is in words (Your reply to @ann, Claude's draft for GitHub, Discussion with Claude,
+  @ann on GitHub) and its last word, its lines run together; at the end of the
   second line **GitHub ↗** to its lines among the PR's files (at the review's head: `R` the head's lines,
   `L` the base's; for a line no hunk of the diff has, GitHub opens the file's diff), and on a draft its own
   **Copy** and **✕** (`.rowEnds`, a float the words flow round).
-  The drawer's head counts each kind in its colour. The comment's thread on the page takes the same
-  colour (`threadKind()`): on its edge, on a draft's title (Your draft, Claude's draft), and on the words
-  Discussion with Claude over what stays here, under a draft or on its own. A row goes to its comment wherever it is clicked; an
+  A draft of a reply is the row under its thread's, set in, and has the chip for both. A row goes to its comment wherever it is clicked; an
   overview item's comment, which has no lines, opens under its row there, as under the item in Review.
+  A comment's colour says whose turn it is, and its chip the next step (`threadTurn()` in `editor.js`), the same in its
+  box, its row in the drawer, its lines' margin and overview ruler, its icon in a doc and the header's tally:
+  - *It waits on you*: warm (`--needs`, `--needs-wash` in `base/tokens.css`), a filled chip, on a ground of its own,
+    never folded: **To accept**, Claude's draft or reply; **To resolve**, a thread still open on its forge; **To redo**, a
+    draft of yours no push takes, which says why.
+  - *Nothing is left to do with it here, but it is not over*: slate (`--waits`), an outlined chip: **To post**, a draft of yours
+    or a thread your reply answers, folded to one line; **Pending on GitHub**, pushed; **Waits for Claude**, asked and not
+    answered; **On GitHub**, a thread there whose state the page cannot tell (GitHub names it with a token alone).
+  - *It is over*: grey, plain words: **Answered**, by Claude; **Resolved**, folded.
+
+  So neither a draft nor a thread of the forge's has a colour of its own, which would say nothing of what to do with it,
+  nor one a change has (green, red, blue). In a review with no forge the edge, the margin and the tally go by the same
+  three, with no chip: the answer awaited says so in the thread.
   **Copy N drafts**, under the Review drawer's text, copies the drafts your pending review has not as they read, to
   post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
   the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
@@ -888,9 +900,12 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
   written, or a word said since, shows it open again. And the draft itself, yours now (accepted, or your
   own), ready to post or pending on the forge, with no word said of it since, folds to one line: nothing is
-  left to do with it here, where it leaves with the review's others ("Your draft for GitHub · Not pushed yet ·
-  8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDone` in `threadBox()`). What stays
-  open is what waits on you: Claude's draft to accept, a thread to answer, a word to read, a draft no push
+  left to do with it here, where it leaves with the review's others ("**To post** Your draft for GitHub ·
+  8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDoneHere()` in `editor.js`). So does a thread of
+  the forge's whose reply it is, whole ("**To post** Your reply to @ann · its first words"): opened, the reply stands
+  first, as it is what is still to post, and the thread it answers under it, **Earlier thread**, one line that opens it with its lines since and
+  its words. What stays
+  open is what waits on you: Claude's draft to accept, a thread to resolve, a word to read, a draft no push
   takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
   it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
   leave: a push, a submit and a copy take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those),
@@ -971,9 +986,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   the page's next poll. Nothing is written to Gerrit: a push of your drafts is parked (below).
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
-- Every thread on Gerrit is a thread on the page (`Gerrit.threads()`), in the forge's colour,
+- Every thread on Gerrit is a thread on the page (`Gerrit.threads()`),
   each comment its author's (an AI reviewer's said so: `(AI)` after the name for the agent, `isAi` for the page,
-  which shows an **AI** chip after the name and after the thread's kind in the Comments drawer), with **Open on Gerrit ↗**, the thread's state
+  which shows an **AI** chip after the name and after the thread's chip in the Comments drawer), with **Open on Gerrit ↗**, the thread's state
   (unresolved, resolved) and its patch set where that is not the latest. It stands on the lines of the
   review's text that read as its lines did in its patch set (`found()`: their only copy, or
   of several the one with a line around it as then, the nearest of those); where none is so now, **outdated**, with the lines as they were, where
@@ -992,20 +1007,18 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
 - A thread whose last draft of a reply is the agent's (`draftedBy`, which Accept and Edit take off, and a rewording by
   `--draft` puts back) has `hasUnacceptedReply` (`Source.threads()`), a PR's as a CL's: the draft resolves nothing yet,
-  whatever its `settles`. The thread is neither `isResolvedHere` nor folded or dim, even where the forge has it resolved
-  (`isSettledThread()`); it stays `open` where it is, on a ground of its own (`.toAccept`), and its row in the drawer says **reply to
-  accept**. Its draft's foot has **Accept & resolve**, or **Accept**, and **Leave open** (`set_resolves()`,
+  whatever its `settles`. The thread is neither `isResolvedHere` nor folded or dim, even where the forge has it resolved:
+  it is **To accept** (`threadTurn()`), the chip on the reply, in its box and in its row of the drawer. Its draft's foot has **Accept & resolve**, or **Accept**, and **Leave open** (`set_resolves()`,
   which accepts nothing when it unticks, and accepts when it ticks: **Resolve**).
 - A draft of a reply resolves its thread or not (`resolves` in `drafted_threads()`: its `settles`, else the
   thread's state now); one of the user's that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
-  which folds as a resolved one, and its card (`draftCard()`) reads **Resolved**, **Not posted yet**, with **Reopen** alone,
+  which folds as any thread your reply answers does, **To post**, and its card (`draftCard()`) reads "Your reply to … that resolves
+  the thread", with **Reopen** alone,
   an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
-- A thread on its forge still to resolve there (`isOpenThread()` in `editor.js`: it can be resolved, is not,
-  and no draft of the user's resolves it) is `open`: on Gerrit's warm ground (`--open-wash`, `--open` in
-  `base/tokens.css`), in its box and its row in the Comments drawer, and counted in the header's tally
-  (`#threadTally`), **N unresolved**.
+- A thread on its forge still to resolve there (it can be resolved, is not, and has no draft of a reply) is **To
+  resolve** (`threadTurn()`), and the header's tally (`#threadTally`) counts it so.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
   `page.js`): from the code, the count, ‹ › and the Comments drawer, till **Resolved · N**, after the
   thread count in the header (`#threadSteps`, in the file's bar on the doc page; there with no thread
@@ -1016,13 +1029,13 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   it, or under a posted one, is the thread's `asked` (`Source.gone_replies()`, `Review.listed_threads()`),
   not a thread of its own "under a draft you removed". One drafted to a thread resolved before stays. Shown,
   it is one line, "Resolved on Gerrit · who · N said · its first words", which opens it (`settledFold`
-  in `threadBox()`): folded with it are what was said with Claude under it and its draft of a reply, the line
-  keeping the draft's **Copy & open thread** (`replyDraft`); stepped to, it stays folded; a reply written in
-  it opens it, and so does its draft's row in the drawer; the drawer lists it dimmed. A PR's, with a token, has
+  in `threadBox()`): folded with it is what was said with Claude under it; stepped to, it stays folded; a reply written in
+  it opens it; the drawer lists it dimmed. One your draft of a reply answers folds by that reply instead, **To post**,
+  and its draft's row in the drawer opens it. A PR's, with a token, has
   **Reopen** where an open one has **Resolve**.
 - A thread takes a reply from here: **Reply** at its foot opens the box, **Save draft** keeps what is
   written as a draft that says which thread it answers (`replyTo`; `Source.keep_comment()`), shown in
-  the thread's box, at its end ("Your draft of a reply to … for Gerrit"; `replyBox()`, `isNestedReply()`):
+  the thread's box, first where it is yours, at its end while it is Claude's to accept ("Your reply to …"; `replyBox()`, `isNestedReply()`):
   one place, one step of ‹ › and one in their count, `mark()` and the rendered doc drawing no box of its own; **Ask Claude** asks the session to draft it, with
   what is written or, empty, "Draft the reply to this thread", and the ask says how
   (`Source.reply_drafting()`: `--draft` with the thread's id, or its draft's to reword); **Draft this** on
@@ -1058,9 +1071,9 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   copy of it: a reply's in the thread it answers, another's as the first comment of a thread on its file;
   a `posted` a draft was marked with by hand, as the page once did, still counts), and a reply its thread
   was answered in and resolved since (`is_overtaken()`): it is off the page,
-  `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state
-  (`draftCard()`, `isReadyDraft()`): **To accept**, the agent's, with **Accept**; **Not posted yet** (a PR's
-  **Not pushed yet**; `forges.js`'s `ready`), once it is the user's, accepted, reworded or their own; **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
+  `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state,
+  the chip at its head (`draftCard()`, `threadTurn()`): **To accept**, the agent's, with **Accept**; **To post**, once it is the user's, accepted, reworded
+  or their own (what posts it shows on hover, `forges.js`'s `readyTitle`); **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
   GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
   says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and

@@ -514,7 +514,7 @@ export class RenderedView {
     }
   }
 
-  // Marks the doc's threads (marks, each {id, elements, shown, isGone, isCurrent, isAnswered}): the commented words
+  // Marks the doc's threads (marks, each {id, elements, shown, isGone, isCurrent, turn}): the commented words
   // underlined, a comment's icon after them. The words are those selected when the comment was made
   // (shown), where one of its elements still reads them. A thread with none, an older one or one whose
   // words were since rewritten, has its icon alone, after its elements' text, which no line is drawn under:
@@ -526,7 +526,7 @@ export class RenderedView {
   markThreads(marks) {
     const doc = this.frame.contentDocument;
     const win = this.frame.contentWindow;
-    const drawing = JSON.stringify(marks.map(mark => [mark.id, mark.shown, mark.isGone, mark.isCurrent, mark.isAnswered, mark.elements.length]));
+    const drawing = JSON.stringify(marks.map(mark => [mark.id, mark.shown, mark.isGone, mark.isCurrent, mark.turn, mark.elements.length]));
     if (!doc?.body || drawing === this.threadsDrawn) {
       return;
     }
@@ -539,7 +539,7 @@ export class RenderedView {
     // Without the browser's own highlights the blocks keep their dashes.
     const highlights = win.CSS?.highlights;
     doc.documentElement.classList.toggle('plainThreads', !highlights);
-    const ranges = { commented: [], commentedCurrent: [], commentedWhole: [] };
+    const ranges = { needs: [], waits: [], done: [], commentedCurrent: [], commentedWhole: [] };
     for (const mark of marks) {
       const found = mark.shown && !mark.isGone ? wordsRange(mark.elements, mark.shown) : null;
       const spans = found ? [found] : mark.elements.map(element => {
@@ -548,13 +548,16 @@ export class RenderedView {
         return range;
       });
       if (found) {
-        ranges[mark.isCurrent ? 'commentedCurrent' : 'commented'].push(found);
+        ranges[mark.turn.level].push(found);
+        if (mark.isCurrent) {
+          ranges.commentedCurrent.push(found);
+        }
       } else if (mark.isCurrent && !mark.isGone) {
         ranges.commentedWhole.push(...spans);
       }
       const icon = doc.createElement('span');
-      icon.className = `talk${mark.isAnswered ? ' answered' : ''}`;
-      icon.title = 'A comment: a click shows it under the doc, another puts it away';
+      icon.className = `talk ${mark.turn.level}`;
+      icon.title = `A comment · ${mark.turn.label}: a click shows it under the doc, another puts it away`;
       icon.dataset.thread = mark.id;
       // After the words; after the last of the text, where they are a whole block's.
       const end = spans.at(-1).cloneRange();

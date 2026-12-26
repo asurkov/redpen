@@ -948,23 +948,33 @@ body.unfocused .changeBar.current::after {
   opacity: 0.6;
 }
 
-.commentedLine {
-  background: var(--mark);
+/* A comment's lines and their edge, by whose turn it is (thread.css): over, they are barely marked. */
+.commentedLine.needs {
+  background: color-mix(in srgb, var(--needs) 14%, transparent);
+}
+
+.commentedLine.waits {
+  background: color-mix(in srgb, var(--waits) 12%, transparent);
+}
+
+.commentedLine.done {
+  background: color-mix(in srgb, var(--dim) 7%, transparent);
 }
 
 .commentedEdge {
-  border-left: 3px solid var(--amber);
   margin-left: 3px;
 }
 
-/* A thread Claude answered last: quiet, as nothing waits in it. */
-.answeredLine {
-  background: color-mix(in srgb, var(--dim) 14%, transparent);
+.commentedEdge.needs {
+  border-left: 5px solid var(--needs);
 }
 
-.answeredEdge {
-  border-left: 3px solid var(--dim);
-  margin-left: 3px;
+.commentedEdge.waits {
+  border-left: 3px solid var(--waits);
+}
+
+.commentedEdge.done {
+  border-left: 1px solid var(--dim);
 }
 
 /* A comment written here and not sent, its box closed (unsent.js): its lines' edge dashed, and after them a
@@ -1057,13 +1067,8 @@ body.unfocused .changeBar.current::after {
   display: none;
 }
 
-#threadTally .toAccept {
-  color: var(--drafted);
-  font-weight: 600;
-}
-
-#threadTally .unresolved {
-  color: var(--open);
+#threadTally .needs {
+  color: var(--needs);
   font-weight: 600;
 }
 
@@ -1609,45 +1614,12 @@ button.commitFile.out:hover:not(:disabled) {
   color: var(--link);
 }
 
-/* A PR's comments (renderComments()): each kind its colour (thread.css), on a bar at the row's left, on its
-   word, and on its count in the drawer's head. */
-#commentKinds {
-  display: flex;
-  gap: 4px;
-  margin-left: 8px;
-}
-
-#commentKinds .kind {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--hue) 18%, transparent);
-  color: var(--hue);
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-}
-
+/* A PR's comments (renderComments()): each by whose turn it is (thread.css), on a bar at the row's left, on its
+   chip and, where it is the user's, on its ground. */
 #commentList {
   list-style: none;
   margin: 0;
   padding: 4px 0;
-}
-
-#comments .mine {
-  --hue: var(--mine);
-}
-
-#comments .drafted {
-  --hue: var(--drafted);
-}
-
-#comments .talk {
-  --hue: var(--talk);
-}
-
-#comments .theirs {
-  --hue: var(--theirs);
 }
 
 /* A comment written and not sent (unsent.js): grey, its border dashed, as a thing not yet anyone's. */
@@ -1665,22 +1637,25 @@ button.commitFile.out:hover:not(:disabled) {
   background: var(--hover);
 }
 
-/* A thread resolved on its forge, among the comments: quieter. */
-#comments .settled {
-  opacity: 0.6;
+#commentList li[data-turn='needs'] {
+  background: var(--needs-wash);
 }
 
-/* One still to resolve there: on the warm ground its box has (thread.css). */
-#commentList li.open {
-  background: var(--open-wash);
+/* One that is over, or whose reply is the row under it: quieter. */
+#commentList li[data-turn='done'] {
+  border-left-color: var(--line);
 }
 
-/* One with a reply of the agent's to accept: on the ground its box has. */
-#commentList li.toAccept {
-  background: color-mix(in srgb, var(--drafted) 10%, var(--panel));
+#commentList li[data-turn='done'] .note {
+  color: var(--dim);
 }
 
-/* A row: its place, a link to its lines, then its kind, where it stands and its last word, as one text of two
+/* A draft of a reply, under the thread it answers. */
+#commentList li.reply {
+  margin-left: 22px;
+}
+
+/* A row: its place, a link to its lines, then its chip, what it is and its last word, as one text of two
    lines at most, cut at the end of the second; GitHub ↗ and a draft's own buttons at the end of the second.
    The row goes to the comment wherever it is clicked. */
 #commentList li {
@@ -1714,7 +1689,7 @@ button.commitFile.out:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
-/* Its lines 18px each, whatever their fonts: the place's, the kind's and the words' sizes on one baseline would
+/* Its lines 18px each, whatever their fonts: the place's, the chip's and the words' sizes on one baseline would
    make them taller, and the first line would then reach the buttons' float and be pushed under it. */
 #commentList .rowText > * {
   vertical-align: top;
@@ -1758,19 +1733,14 @@ button.commitFile.out:hover:not(:disabled) {
   text-decoration: underline;
 }
 
-#commentList .kind {
+/* AI, after the chip of a thread an AI reviewer said in: as after the reviewer's name in the thread. */
+#commentList .ai {
   padding: 0 5px;
-  white-space: nowrap;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--hue) 16%, transparent);
-  color: var(--hue);
+  background: color-mix(in srgb, var(--ai) 16%, transparent);
+  color: var(--ai);
   font-size: 10.5px;
   font-weight: 600;
-}
-
-#commentList .kind.ai {
-  --hue: var(--ai);
-  margin-left: 4px;
 }
 
 #commentList .state {
@@ -2165,7 +2135,7 @@ body.docPage #fileButtons {
 }
 
 /* What the bar sheds before its buttons wrap, the least needed first (fitFileBar() in page.js). */
-#fileBar.shedAnswered #threadTally .answered,
+#fileBar.shedAnswered #threadTally .done,
 #fileBar.shedCopy #copyButton,
 #fileBar.shedWords #pushButton .spare {
   display: none;

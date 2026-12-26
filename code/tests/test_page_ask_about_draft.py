@@ -130,7 +130,7 @@ steps.toAccept = await askUnder('CLAUDE drafted it.', 'Shorten it?');
 draft({ thread: 'gr-c2', text: 'ACCEPTED as it reads.' });
 await until(`Boolean(${boxOf('ACCEPTED as it reads.')}?.querySelector('.draftCard'))`, 'the second reply drafted');
 await press(boxOf('ACCEPTED as it reads.'), 'Accept');
-await until(`Boolean(${boxOf('ACCEPTED as it reads.')}?.querySelector('.readyFold'))`, 'the reply accepted');
+await until(`Boolean(${boxOf('ACCEPTED as it reads.')}?.closest('.readyFold'))`, 'the reply accepted');
 steps.accepted = await askUnder('ACCEPTED as it reads.', 'Is it polite?');
 
 // Reworded: Save and Cancel alone while its box is open.

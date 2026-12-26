@@ -92,7 +92,7 @@ const helpers = `
       place: fold.closest('.thread').querySelector('.head .place')?.textContent,
       over: over?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
       // The words of the doc washed or underlined as commented.
-      washed: ['commented', 'commentedCurrent', 'commentedWhole'].flatMap(name => [...highlights.get(name) || []].map(range => range.toString().trim())),
+      washed: [...new Set(['needs', 'waits', 'done', 'commentedCurrent', 'commentedWhole'].flatMap(name => [...highlights.get(name) || []].map(range => range.toString().trim())))],
       // The lines of the source washed so.
       washedLines: document.querySelectorAll('#editor .commentedLine').length,
       line: fold.querySelector('summary > span').textContent,

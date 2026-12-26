@@ -119,7 +119,7 @@ class ReadyDraftFolded(test_page_answered.AnsweredInTheBrowser):
         kept, still = 'KEPT as it reads', 'STILL to accept'
         # Accepted, not stepped to: one line, whose, where to, its state and first words. Claude's: open, no fold.
         self.assertEqual(steps['accepted'][kept]['fold'], 'folded')
-        self.assertRegex(steps['accepted'][kept]['line'], r'^Your draft for Gerrit · .+ · KEPT as it reads$')
+        self.assertRegex(steps['accepted'][kept]['line'], r'^To post Your draft for Gerrit · KEPT as it reads$')
         self.assertEqual(steps['accepted'][still]['fold'], 'none')
         self.assertEqual((steps['steppedTo'][kept]['isCurrent'], steps['steppedTo'][kept]['fold']), (True, 'folded'))
         self.assertEqual(steps['openedByHand'][kept]['fold'], 'open')
