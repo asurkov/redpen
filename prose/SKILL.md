@@ -16,8 +16,9 @@ The page lays such a review out as a doc to read (the doc page): one bar over th
 place among those that wait, and **Copy** (the doc's path, its Markdown or formatted text, its link on
 GitHub or to its Google Doc). An accepted change reads as the doc does now, a bar in the margin (one
 edited since says so, with **Show since** for the newer edit alone); the
-current change has **Accept**, **Revise** and **Copy source** under it. With several docs the bar's
-name lists them.
+current change has **Accept**, **Revise** and **Copy source** under it. The bar's
+name, the doc's title, lists the review's docs, and under them those the session wrote beside it (an
+issue drafted for the PR, say), each opened on the session's own page.
 
 ## Arguments
 

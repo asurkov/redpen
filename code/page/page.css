@@ -2098,6 +2098,13 @@ body.behind main {
   overflow-wrap: anywhere;
 }
 
+/* A group's name, over its items. */
+.menu .heading {
+  padding: 4px 8px 2px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
 .menu hr {
   width: 100%;
   margin: 4px 0;
@@ -2204,6 +2211,13 @@ body.docPage #changeSteps {
 
 #filePath.switch .name {
   display: block;
+  text-overflow: ellipsis;
+}
+
+/* A doc's title, which is words, not a path. */
+#filePath .titled .name {
+  display: block;
+  font-family: system-ui, -apple-system, sans-serif;
   text-overflow: ellipsis;
 }
 

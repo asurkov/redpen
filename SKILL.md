@@ -69,12 +69,15 @@ with **Show since** for what changed since, alone. Under the current change stan
 (with text selected, the buttons come to the selection, and in part of a change **Accept**
 takes the lines of the source that text is on alone, whole lines, and says which, **Unaccept** takes them
 back, and a comment is on them); the bar, one row, has the current change's place between its ↑ and ↓ ("2 of 6"), its doc's
-name says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
+name (its title, where it has one) says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
 actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
 in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at
 the remote, and its link on GitHub, in the PR or to its Google Doc: a pick, by a click or ↓ and Enter,
-copies and closes the menu, and Copy says **Copied** a moment. In a review that is not of docs
-alone, a doc shown rendered has the same ends and states, **Reviewed** picking which changes show open.
+copies and closes the menu, and Copy says **Copied** a moment. The list of docs goes beyond the review
+too: a PR's or a work tree's has the docs its session wrote and has not committed, an issue drafted for the
+PR say, and a session's the reviews it made, each opened on its own page, where a comment goes where that
+page's do; Claude's own files and temporary ones stand last there, not counted, each saying what it is. In a
+review that is not of docs alone, a doc shown rendered has the same ends and states, **Reviewed** picking which changes show open.
 **Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
 everything, the file before the review against it now, each change with its state: "✓ Accepted", its
 lines muted, with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and

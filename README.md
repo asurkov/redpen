@@ -313,9 +313,9 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
 - **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to
   its docs (`--docs`: a work tree's, a PR's, the Google Docs'), or any whose work files are all Markdown
   or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
-  rendered until `v` there. The bar is one row: the open doc's name (with several docs, its place
-  among them, "operations.md · 2 of 3 docs", and a click on it lists them, each with what waits of
-  it), **Rendered** (an icon, pressed while the doc shows rendered; off, its source, as `v`), **Before**,
+  rendered until `v` there. The bar is one row: the open doc's name, its title (a Markdown
+  doc's first heading) or else its file's (with several docs, its place among them, "Operations · 2 of 3
+  docs", and a click on it lists them, each with its path and what waits of it), **Rendered** (an icon, pressed while the doc shows rendered; off, its source, as `v`), **Before**,
   **Diff** and **After**, ↑ and ↓ with the current change's place between them ("2 of
   6": among those to review; the tooltip has the count of the accepted too), **Copy**, the review's own
   buttons (the threads, Commit, Push, Publish) and **⋯**: the whole doc's Revise,
@@ -324,6 +324,13 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   scope. Where the bar is short the name gives way, its folder first and then its end, and short of
   room for that the buttons go on a row under it. The bar has no words about the keys: the buttons'
   tooltips name them.
+  The list under the name has, after the review's docs, what else its session has: on a PR's page, or a
+  work tree's, **Written in the same session**, the Markdown docs that session changed and has not
+  committed, the last written first (an issue drafted for the PR, say); on a session's own page, **Reviewed
+  in this session**, the reviews it made, the five newest. Each opens on its own page, so that a comment on
+  the draft reaches the agent and is no draft for GitHub. Last stand the agent's own files and temporary
+  ones, each saying what it is ("Claude's memory", "Claude's notes for other sessions"): the bar's count
+  leaves them out, and Accept all the docs, which takes them too, counts them apart.
   A doc stays open when all of it is accepted, its changes settled. Its source (`v`) compares what is
   pending of it, where Accept is, else all of it.
 - **Copy**, in a doc's file bar (a Markdown file's or a spec's; code has no such button), copies the

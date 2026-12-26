@@ -114,9 +114,10 @@ shared_tokens = here.parent / 'base/tokens.css'
 # The agents' own folders, Claude Code's, Codex's and OpenCode's: their settings, skills, sessions and memory.
 agent_homes = (f'{home}/.claude/', f"{(os.environ.get('CODEX_HOME') or f'{home}/.codex').rstrip('/')}/",
                f'{home}/.config/opencode/')
+# The Claude app's folder, with the notes its sessions leave each other.
+app_home = f'{home}/Library/Application Support/Claude/'
 # Files under these are the agents' own and temporary ones, not the work's: the page lists them apart.
-other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/',
-               f'{home}/Library/Application Support/Claude/')
+other_roots = (*agent_homes, '/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/', app_home)
 # A text past this is not sent to the page.
 shown_bytes = 16 << 20
 # A comment's quote is kept whole up to this, a quarter of what the page may post: the agent is told the lines
@@ -361,6 +362,15 @@ counts = {}
 likenesses = {}
 # The hash of a file as it is, by its place and signature: remembered until the file changes.
 disk_hashes = {}
+# A Markdown doc's title (doc_title()) and how many files a review shows (files_shown()), kept the same way.
+titles = {}
+shown_counts = {}
+# As much of a doc as its title is looked for in.
+titled_bytes = 64 << 10
+# A review with nothing beside its own files in the doc page's list (Review.related()).
+nothing_related = {'session': None, 'sessionTitle': None, 'docs': [], 'reviews': [], 'older': 0}
+# The reviews a session made that the doc page's list names, the newest; the older ones are counted.
+related_reviews = 5
 # How many answers each of those keeps before it starts anew: enough for reviews of thousands of
 # files, three texts each, as one listing asks of them all.
 cached_answers = 200_000
@@ -805,6 +815,21 @@ class Review:
             rows.append((key, file, places, signatures))
         return rows
 
+    def placed_rows(self):
+        """The rows as the review lists them, a moved file at its new place alone: (key, file, the row of the
+        file it was moved from or None, the places of its three texts, their signatures)."""
+        rows = self.rows()
+        moves = self.moves(rows)
+        by_key = {row[0]: row for row in rows}
+        for key, file, places, signatures in rows:
+            if key in moves.values():
+                continue
+            moved_from = by_key[moves[key]] if key in moves else None
+            if moved_from:
+                places = self.moved_places(places, moved_from[2])
+                signatures = {name: signature(place) for name, place in places.items()}
+            yield key, file, moved_from, places, signatures
+
     def case_twins(self):
         """The record's paths another of its paths differs from by case alone: the two names of a file
         renamed by its case, on a file system that keeps case but ignores it, as macOS's does."""
@@ -942,8 +967,8 @@ class Review:
 
     def ask_git(self):
         """Asks git, before the records' lock is taken, what listing() will want of it, so that it finds the
-        answers kept: which files are generated, which are a spec's, what HEAD has of them, and what the
-        review's kind asks (its ask_git()). A git process in a large repository takes a second and more
+        answers kept: which files are generated, which are a spec's, what HEAD has of them, the same of the
+        docs a doc page lists beside them (related()), and what the review's kind asks (its ask_git()). A git process in a large repository takes a second and more
         while something else reads its work tree (a build, a reread of the review), a listing asks dozens
         as its page first loads, and every review's page waits for the lock. The records are read without
         it, each file written whole: one changed meanwhile has git asked of it under the lock, as before."""
@@ -954,6 +979,9 @@ class Review:
             spec_index(file['path'], top, commits)
             if self.source.can_commit and repository_top(existing_folder(file['path'])):
                 self.head_hash(file, heads)
+        work = [file['path'] for file in files if not self.source.is_other(file['path'])]
+        if self.scope()[1] or work and all(is_rendered(path) or spec_index(path, top, commits) for path in work):
+            self.related([])
         if hasattr(self.source, 'ask_git'):
             self.source.ask_git()
 
@@ -961,17 +989,7 @@ class Review:
         files, heads, tops = [], {}, {}
         # Asked before the files are read: a search that ends meanwhile may have added some after.
         is_scanning = self.session in scans
-        rows = self.rows()
-        moves = self.moves(rows)
-        by_key = {row[0]: row for row in rows}
-        for key, file, places, signatures in rows:
-            # A file moved away is listed at its new place.
-            if key in moves.values():
-                continue
-            moved_from = by_key[moves[key]] if key in moves else None
-            if moved_from:
-                places = self.moved_places(places, moved_from[2])
-                signatures = {name: signature(place) for name, place in places.items()}
+        for key, file, moved_from, places, signatures in self.placed_rows():
             pending = compared(places['base'], signatures['base'], places['disk'], signatures['disk'])
             accepted = compared(places['orig'], signatures['orig'], places['base'], signatures['base'])
             files.append({
@@ -988,6 +1006,9 @@ class Review:
                 'all': pending if accepted is None else accepted if pending is None else
                        compared(places['orig'], signatures['orig'], places['disk'], signatures['disk']),
                 'isOther': self.source.is_other(file['path']),
+                # What the doc page's list calls it: a doc's title; and of what kind a file not the work's is.
+                'title': doc_title(file['path'], places['disk'], signatures['disk']),
+                'otherKind': other_kind(file['path']) if self.source.is_other(file['path']) else None,
                 # The session's subagents that edited it, by their types.
                 'agents': file.get('agents') or [],
             })
@@ -1048,6 +1069,10 @@ class Review:
             # diff's hunks (the forge's file_listing() in plugins/revisions.py).
             if extra.get('forge') and top:
                 listed.update(self.source.file_extra(os.path.relpath(listed['path'], top)))
+        # A review the page lays out as a doc to read, by the page's own rule (isDocReview()): its list has what
+        # else its session wrote or reviewed too.
+        work = [listed for listed in files if not listed['isOther'] and not listed['isGenerated']]
+        is_doc_page = bool(work) and (is_docs or all(is_rendered(listed['path'], listed['isSpec']) for listed in work))
         info = self.source.info()
         channel = shared('channel')
         # The folders a deleted file was in that are gone with it, its own and those up from it.
@@ -1085,6 +1110,7 @@ class Review:
                 'scope': len(files) if is_scoped else None,
                 # Scoped to its docs: the page shows them rendered.
                 'docs': is_docs,
+                'related': self.related(files) if is_doc_page else nothing_related,
                 # Whether Commit has a file to take, now or once it is reviewed (commit_files()): a change in a
                 # git work tree, not the agents' own, not committed as it reads.
                 'hasToCommit': any(listed['all'] and not listed['isOther'] and tops[listed['key']] and not listed['isCommitted']
@@ -1103,6 +1129,45 @@ class Review:
             if standing:
                 thread['standing'] = standing
         return listing
+
+    def related(self, files):
+        """What the doc page's list has beside the review's own files, by the session at work: for a review it
+        made (a PR's, say), the docs it wrote, an issue drafted for the PR among them, each opened on the
+        session's own page, where a comment reaches the agent and is no draft for GitHub; for the session's own,
+        the reviews it made, the newest first ('older': how many more there are)."""
+        if self.source.kind == 'session':
+            made = reviews_made(self.session)
+            return {**nothing_related, 'reviews': [
+                {'name': name, 'title': info.get('title') or name, **files_shown(name)} for name, info in made[:related_reviews]],
+                'older': max(0, len(made) - related_reviews)}
+        maker = self.source.reached_session() if self.source.kind != 'round' else ''
+        if not re.fullmatch(r'[\w-]+', maker) or not (store / maker / 'files').is_dir():
+            return nothing_related
+        here = {place for listed in files for place in (listed['path'], listed['movedFrom'])}
+        return {**nothing_related, 'session': maker, 'sessionTitle': info_of(store / maker).get('title') or f'session {maker[:8]}',
+                'docs': [doc for doc in Review(maker).changed_docs() if doc['path'] not in here]}
+
+    def changed_docs(self):
+        """The work's Markdown docs the session's review lists with a change that is not committed as it reads,
+        the one written last first: {path, title, top, pending}."""
+        paths, is_docs = self.scope()
+        heads, found = {}, []
+        for _, file, moved_from, places, signatures in self.placed_rows():
+            path = file['path']
+            if not is_rendered(path) or self.source.is_other(path) or file.get('link') or signatures['disk'] == '-':
+                continue
+            if not moved_from and compared(places['orig'], signatures['orig'], places['disk'], signatures['disk']) is None:
+                continue
+            listed = {'path': path, 'movedFrom': moved_from[1]['path'] if moved_from else None}
+            if paths and not self.in_scope(listed, paths, is_docs, None):
+                continue
+            if not moved_from and self.head_hash(file, heads) == self.disk_hash(file, places['disk'], signatures['disk']):
+                continue
+            found.append((signatures['disk'], {
+                'path': path, 'title': doc_title(path, places['disk'], signatures['disk']),
+                'top': repository_top(os.path.dirname(path)) or None,
+                'pending': compared(places['base'], signatures['base'], places['disk'], signatures['disk'])}))
+        return [doc for written, doc in sorted(found, key=lambda each: int(each[0].split(':')[0]), reverse=True)]
 
     def opened(self, key, is_bare=False):
         """The file's three texts as the page shows them; is_bare: their hashes and sizes alone, for a
@@ -2022,7 +2087,7 @@ class Review:
         places = [place for place in (listed['path'], listed['movedFrom']) if place]
         if paths and not any(place in paths or any(place.startswith(f'{path}/') for path in paths) for place in places):
             return False
-        return not is_docs or listed['path'].lower().endswith(rendered_endings) or bool(spec_index(listed['path'], top, self.spec_commits()))
+        return not is_docs or is_rendered(listed['path']) or bool(spec_index(listed['path'], top, self.spec_commits()))
 
     def commit_files(self):
         """The session's work files a commit takes once they are reviewed, by the git work tree each is in:
@@ -4309,6 +4374,106 @@ def is_other(path):
     if path.startswith(agent_homes) and repository_top(os.path.dirname(path)):
         return False
     return path.startswith(other_roots)
+
+
+def other_kind(path):
+    """What a file not the work's is (is_other()), for the doc page's list to say: the agent's 'memory', its
+    'notes' for other sessions, a 'handoff' of a session's state, another file of its 'own', or a 'temporary'
+    one."""
+    if not path.startswith((*agent_homes, app_home)):
+        return 'temporary'
+    folders = path.split('/')[:-1]
+    return next((kind for folder, kind in (('memory', 'memory'), ('side-session-notes', 'notes'), ('handoffs', 'handoff'))
+                 if folder in folders), 'own')
+
+
+def is_rendered(path, is_spec=False):
+    """Whether the page shows the file rendered: a Markdown file, or one of a ReSpec spec."""
+    return is_spec or path.lower().endswith(rendered_endings)
+
+
+def doc_title(path, place, place_signature):
+    """The title of the Markdown doc at path, its text at place, remembered until it changes: its first heading
+    of the first level, as words. None for a doc with none, and for any other file."""
+    if not is_rendered(path) or place_signature == '-':
+        return None
+    slot = (str(place), place_signature)
+    if slot not in titles:
+        if len(titles) > cached_answers:
+            titles.clear()
+        try:
+            with open(place, 'rb') as doc:
+                titles[slot] = title_in(doc.read(titled_bytes).decode(errors='replace'))
+        except OSError:
+            return None
+    return titles[slot]
+
+
+def title_in(text):
+    """The words of the first heading of the first level in the Markdown text, past its front matter and what is
+    fenced as code; None where it has none."""
+    lines = text.splitlines()
+    if lines and lines[0].rstrip() == '---' and '---' in [line.rstrip() for line in lines[1:]]:
+        lines = lines[[line.rstrip() for line in lines[1:]].index('---') + 2:]
+    fence = None
+    for line, after in zip(lines, [*lines[1:], '']):
+        mark = re.match(r' {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)', line)
+        if fence:
+            # Closed by as long a run of the same character, with nothing after it.
+            fence = None if mark and mark[1].startswith(fence) and not mark[2].strip() else fence
+            continue
+        if mark:
+            fence = mark[1]
+            continue
+        heading = re.match(r' {0,3}#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$', line)
+        under = heading or line.strip() and not line.startswith(('    ', '\t')) and re.match(r' {0,3}=+[ \t]*$', after)
+        words = words_of(heading[1] if heading else line) if under else ''
+        if words:
+            return words
+    return None
+
+
+def words_of(markdown):
+    """A heading's Markdown as the words it reads as: no marks of code or emphasis, a link as its text."""
+    linked = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', markdown)
+    linked = re.sub(r'\[([^\]]+)\](?:\([^)]*\)|\[[^\]]*\])', r'\1', linked)
+    # The text between code spans, the marks of each, and what it holds, which is shown as written.
+    pieces = re.split(r'(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)', linked)
+    for at in range(0, len(pieces), 3):
+        piece = re.sub(r'(?<!\\)(?:\*{1,3}(?=\S)|(?<=\S)\*{1,3}|(?<!\w)_{1,3}(?=\S)|(?<=\S)_{1,3}(?!\w)|~~)', '', pieces[at])
+        piece = re.sub(r'</?[A-Za-z][^>]*>', '', piece)
+        pieces[at] = html.unescape(re.sub(r'\\([!-/:-@\[-`{-~])', r'\1', piece))
+    return ' '.join(''.join(piece for at, piece in enumerate(pieces) if at % 3 != 1).split())
+
+
+def reviews_made(session):
+    """The reviews the session made that a reader would open from its page, (name, what it is of), the newest
+    first: not its closed rounds, which that page has a way to, nor a view of another review, nor one of a
+    folder that is gone."""
+    names = [name for name in owned(session) if not name.startswith('round-')]
+    views = dict(all_views()) if names else {}
+    made = [(name, info_of(store / name)) for name in names if name not in views]
+    there = [(name, info) for name, info in made if os.path.isdir(info.get('repo') or '/')]
+    return sorted(there, key=lambda each: each[1].get('updated') or '', reverse=True)
+
+
+def files_shown(name):
+    """How many files the review shows, and whether it is of docs alone: {files, isDocs}, remembered until its
+    record or its scope changes."""
+    place = store / name
+    try:
+        mark = (place / 'files').stat().st_mtime_ns, signature(place / 'review/scope.json')
+    except OSError:
+        return {'files': 0, 'isDocs': False}
+    kept = shown_counts.get(name)
+    if not kept or kept[0] != mark:
+        review = Review(name)
+        paths, is_docs = review.scope()
+        top = review.top()
+        held = [file for _, file in review.entries()
+                if review.in_scope({'path': file['path'], 'movedFrom': None}, paths, is_docs, top)]
+        kept = shown_counts[name] = (mark, {'files': len(held), 'isDocs': is_docs})
+    return kept[1]
 
 
 @functools.lru_cache(maxsize=512)

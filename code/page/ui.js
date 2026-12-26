@@ -95,7 +95,7 @@ export async function copied(text, html) {
 }
 
 // A menu under a button: its items, each {label, note, hint, title, isChosen, act}, or null for a line
-// between two groups. A note sits right of the label, short (a count, a name); a hint, a line under it,
+// between two groups, or {heading}, the name of the group under it. A note sits right of the label, short (a count, a name); a hint, a line under it,
 // says what the item is where its label alone does not. One is open at a time; a choice, a click
 // elsewhere, Esc, Tab or the button again closes it, a choice made in the menu giving the focus back to
 // the button. ↑ and ↓ move among its items, round from the last to the first, Home and End to its ends,
@@ -119,6 +119,10 @@ export function toggleMenu(owner, items) {
   for (const item of items) {
     if (!item) {
       menu.appendChild(document.createElement('hr'));
+      continue;
+    }
+    if (item.heading) {
+      menu.appendChild(span('heading', item.heading)).setAttribute('role', 'presentation');
       continue;
     }
     const made = menu.appendChild(Object.assign(document.createElement('button'), { className: item.isChosen ? 'chosen' : '' }));

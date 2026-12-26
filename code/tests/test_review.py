@@ -1,6 +1,6 @@
 """review.py on git reviews of scratch repositories: what the page lists, what its actions do to the
 files and the journal, moves, generated files, the overview, and how a comment reaches Claude."""
-import base64, contextlib, datetime, hashlib, io, json, os, re, shutil, subprocess, threading, time, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, pathlib, re, shutil, subprocess, threading, time, unittest
 from unittest import mock
 
 import scratch
@@ -4188,6 +4188,124 @@ class AgentFiles(unittest.TestCase):
         self.assertFalse(review.is_other(f'{skill}/SKILL.md'))
         self.assertTrue(review.is_other(f'{scratch.home}/.claude/settings.json'))
         self.assertTrue(review.is_other(f'{scratch.home}/.config/opencode/opencode.json'))
+
+
+class DocPageList(unittest.TestCase):
+    """What the doc page's list says and links: titles, the agent's own files, and a session's docs and reviews
+    beside each other (Review.related())."""
+
+    def setUp(self):
+        self.top = repo({'spec.md': '# Spec\n\nOne.\n', 'draft.md': '# Old\n', 'code.py': 'x = 1\n'})
+        self.who = scratch.session()
+
+    def edit(self, place, text, who=None):
+        """An edit of the file by the session, as the recorder's hooks see it."""
+        who = who or self.who
+        scratch.hook('pre', who, self.top, 'Edit', {'file_path': str(place)})
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text(text)
+        scratch.hook('post', who, self.top, 'Edit', {'file_path': str(place)})
+
+    def pr(self, files, owner, name='me/docs#7'):
+        """A PR's review of the files, made by the owner, the work tree left at the base."""
+        base = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', '-b', f'pr-{name[-1]}')
+        write(self.top, files)
+        git(self.top, 'commit', '-qam', 'pr')
+        head = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', base)
+        return review.KINDS['revisions'].revisions_review(str(self.top), base, head, name, owner)
+
+    def related(self, name):
+        return review.Review(name).listing()['related']
+
+    def test_a_docs_title_is_its_first_heading_of_the_first_level_as_words(self):
+        for text, title in (('# Draft: issue for #8\n', 'Draft: issue for #8'),
+                            ('---\nname: x\n# no\n---\n\n# A `b*c` **bold** [link](u) #\n', 'A b*c bold link'),
+                            ('```\n# no\n```\nTitle _it_ snake_case\n===\n', 'Title it snake_case'),
+                            ('````\n```\n# no\n````\n# Yes\n', 'Yes'),
+                            ('```x``` a\n# After a code span\n', 'After a code span'),
+                            ('## Two\n\n# One\n', 'One'), ('# `Map<K>` &amp; 2 * 3\n', 'Map<K> & 2 * 3'),
+                            ('    # code\n#no\n', None), ('No heading.\n', None), ('', None)):
+            self.assertEqual(review.title_in(text), title, text)
+
+    def test_the_listing_names_a_doc_by_its_title_and_follows_it(self):
+        write(self.top, {'spec.md': '# Spec, renamed\n', 'code.py': '# not a title\n'})
+        rv = reviewed(self.top)
+        self.assertEqual({name: file['title'] for name, file in listed(rv).items()}, {'spec.md': 'Spec, renamed', 'code.py': None})
+        write(self.top, {'spec.md': '# Spec again\n'})
+        self.assertEqual(listed(rv)['spec.md']['title'], 'Spec again')
+
+    def test_an_agents_own_file_says_what_it_is(self):
+        claude = f'{scratch.home}/.claude'
+        app = f'{scratch.home}/Library/Application Support/Claude'
+        for path, kind in ((f'{claude}/projects/p/memory/note.md', 'memory'), (f'{app}/side-session-notes/s/n.md', 'notes'),
+                           (f'{claude}/handoffs/h.md', 'handoff'), (f'{claude}/settings.json', 'own'), ('/private/tmp/memory/a.md', 'temporary')):
+            self.assertEqual(review.other_kind(path), kind, path)
+        note = scratch.home / '.claude/projects/p/memory/note.md'
+        self.edit(note, 'A fact.\n')
+        self.edit(self.top / 'draft.md', '# Draft\n')
+        kinds = {pathlib.Path(file['path']).name: file['otherKind'] for file in review.Review(self.who).listing()['files']}
+        self.assertEqual(kinds, {'note.md': 'memory', 'draft.md': None})
+
+    def test_a_pr_lists_the_docs_its_session_wrote_and_the_session_the_pr(self):
+        made = self.pr({'spec.md': '# Spec\n\nTwo.\n'}, self.who)
+        self.assertEqual(self.related(made), review.nothing_related)
+        self.edit(self.top / 'draft.md', '# Draft issue\n\nText.\n')
+        self.edit(scratch.home / '.claude/projects/p/memory/fact.md', '# A fact\n')
+        found = self.related(made)
+        self.assertEqual((found['session'], found['reviews']), (self.who, []))
+        # The agent's own note is no doc of the work's: it is left on the session's page.
+        self.assertEqual(found['docs'], [{'path': str(self.top / 'draft.md'), 'title': 'Draft issue', 'top': str(self.top),
+                                          'pending': {'added': 3, 'removed': 1}}])
+        back = self.related(self.who)
+        self.assertEqual((back['docs'], back['older']), ([], 0))
+        self.assertEqual(back['reviews'], [{'name': made, 'title': 'me/docs#7', 'files': 1, 'isDocs': False}])
+
+    def test_git_is_asked_of_the_related_docs_before_the_records_lock(self):
+        made = self.pr({'spec.md': '# Spec\n\nTwo.\n'}, self.who)
+        self.edit(self.top / 'issues' / 'draft.md', '# Draft issue\n')
+        for name in (made, self.who):
+            rv = review.Review(name)
+            rv.ask_git()
+            with git_asked() as asked:
+                related = rv.listing()['related']
+            # But for the hunks GitHub has of a PR's own files, which it asks for as it did.
+            self.assertEqual([args for args in asked if 'diff' not in args], [], name)
+            self.assertTrue(related['docs'] or related['reviews'], name)
+
+    def test_the_related_docs_are_those_waiting_the_last_written_first(self):
+        made = self.pr({'spec.md': '# Spec\n\nTwo.\n'}, self.who)
+        for name, when in (('late.md', 300), ('early.md', 100), ('gone.md', 200), ('landed.md', 400)):
+            self.edit(self.top / name, f'# {name}\n')
+            os.utime(self.top / name, (when, when))
+        self.edit(self.top / 'code.py', 'x = 2\n')
+        (self.top / 'gone.md').unlink()
+        git(self.top, 'add', 'landed.md')
+        git(self.top, 'commit', '-qm', 'landed')
+        self.assertEqual([doc['title'] for doc in self.related(made)['docs']], ['late.md', 'early.md'])
+
+    def test_a_doc_the_review_has_itself_is_not_listed_twice(self):
+        write(self.top, {'spec.md': '# Spec\n\nMine.\n'})
+        self.edit(self.top / 'draft.md', '# Draft\n')
+        made = review.git_review(str(self.top), 'HEAD', self.who)
+        self.assertEqual(self.related(made)['docs'], [])
+
+    def test_only_a_doc_page_has_them_and_only_of_its_own_session(self):
+        self.edit(self.top / 'draft.md', '# Draft\n')
+        self.assertEqual(self.related(self.pr({'code.py': 'x = 3\n'}, self.who)), review.nothing_related)
+        other = scratch.session()
+        self.assertEqual(self.related(self.pr({'spec.md': '# Spec\n\nTwo.\n'}, other, 'me/docs#8')), review.nothing_related)
+        self.assertEqual(self.related(self.pr({'spec.md': '# Spec\n\nThree.\n'}, '', 'me/docs#9')), review.nothing_related)
+
+    def test_a_session_of_many_reviews_names_the_newest_and_counts_the_rest(self):
+        self.edit(self.top / 'draft.md', '# Draft\n')
+        made = [self.pr({'spec.md': f'# Spec\n\n{n}.\n'}, self.who, f'me/docs#{n}') for n in range(1, 8)]
+        for at, name in enumerate(made):
+            info = json.loads((review.store / name / 'revisions.json').read_text())
+            (review.store / name / 'revisions.json').write_text(json.dumps({**info, 'updated': f'2026-01-0{at + 1}T00:00:00'}))
+        found = self.related(self.who)
+        self.assertEqual(([each['name'] for each in found['reviews']], found['older']), (made[:1:-1], 2))
 
 
 class Rendered(unittest.TestCase):

@@ -149,6 +149,8 @@ const state = {
   givenUpFiles: new Set(),
   forcedDiffs: new Set(),
   areOthersOpen: false,
+  // What the doc page's list has beside the review's own files, by the session at work (related(), review.py).
+  related: { session: null, sessionTitle: null, docs: [], reviews: [], older: 0 },
   // Whether the fold of the generated files is open.
   areGeneratedOpen: false,
   // The list's folders folded by hand, by their paths with the closing slash; and of those with no
@@ -826,6 +828,7 @@ async function takeListing(listing) {
   drawWaiting();
   drawComments();
   state.top = listing.top;
+  state.related = listing.related || state.related;
   drawFlatButton();
   fitHeader();
   // What the folders hold is read beside the list's drawing and the actions, one read at a time, as
@@ -845,6 +848,9 @@ async function takeListing(listing) {
   }
   const files = listed();
   const open = inView().find(file => file.key === state.key);
+  if (state.isDocPage && open && namesStamp() !== drawnNames) {
+    drawFileName(open);
+  }
   // The open file, changed or gone, is drawn anew, or another opened, only while no comment is being written
   // over it: else the page says so, and does it at the first look after (drawHeld()). One out of the view
   // that Show now drew as it is (state.keptKey) is held no more till it changes again. What the user did here
@@ -1170,7 +1176,6 @@ async function drawFile(file, key, place, signal) {
     byId('note').textContent = view.none;
     return;
   }
-  const root = workRoot();
   const left = state.opened.texts[view.left];
   const right = state.opened.texts[view.right];
   const isText = !isTooChanged && left.text !== null && right.text !== null;
@@ -1190,22 +1195,7 @@ async function drawFile(file, key, place, signal) {
   const { shown, offered } = pickView(fileViews, ctx, state.chosen);
   state.offered = offered;
   hideViewsBut(shown);
-  drawPath(pathParts(shortened(file, root), file));
-  byId('filePath').title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
-  byId('filePath').className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
-  // The doc page's way to its other docs: the open one's name lists them all, and says its place among
-  // them, which stays whole where the name is cut.
-  const docs = state.isDocPage ? listed() : [];
-  if (docs.length > 1) {
-    const path = span('path', '');
-    path.append(...byId('filePath').childNodes);
-    const others = span('others', '');
-    const place = docs.indexOf(file) + 1;
-    others.append(place ? ` · ${place} of ${docs.length}` : ` · ${docs.length}`, span('unit', ' docs'), ' ▾');
-    byId('filePath').append(path, others);
-    byId('filePath').classList.add('switch');
-    byId('filePath').title = `${file.path}\nClick for the review's other docs`;
-  }
+  drawFileName(file);
   const endingsChange = endings.every(Boolean) && endings[0] !== endings[1] && !isEndingsOnly
     ? [Object.assign(span('state mode', `${endings[0]} → ${endings[1]}`), { title: 'The line endings changed too: the diff compares lines, not how they end' })]
     : [];
@@ -1356,15 +1346,101 @@ function sayCopied(made) {
   }, 1600);
 }
 
-// The review's docs, for the doc page's bar to switch among: each with what waits of it.
+// The open file's name in its bar: its path, and on the doc page a doc's title, where it has one, as a reader
+// knows it by that. There it is the way to the other docs too (docSwitch()), and says its place among the
+// work's, which stays whole where the name is cut; the agent's own files have no place among them.
+function drawFileName(file) {
+  const made = byId('filePath');
+  const isTitled = state.isDocPage && Boolean(file.title) && !file.movedFrom;
+  if (isTitled) {
+    const named = span('named titled', '');
+    named.append(span('name', file.title));
+    drawPath([named]);
+  } else {
+    drawPath(pathParts(state.isDocPage && file.isOther ? nameOf(file.path) : shortened(file, workRoot()), file));
+  }
+  made.title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
+  made.className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
+  drawnNames = namesStamp();
+  if (!state.isDocPage || docSwitch().filter(item => item?.act).length < 2) {
+    return;
+  }
+  const path = span('path', '');
+  path.append(...made.childNodes);
+  const docs = workDocs();
+  const place = docs.indexOf(file) + 1;
+  const others = span('others', '');
+  if (!place) {
+    others.append(` · ${otherWords(file)}`);
+  } else if (docs.length > 1) {
+    others.append(` · ${place} of ${docs.length}`, span('unit', ' docs'));
+  }
+  others.append(' ▾');
+  made.append(path, others);
+  made.classList.add('switch');
+  made.title += '\nClick for the other docs';
+}
+
+// What the doc page's bar says of the docs, as last drawn: a poll that finds another draws the name again
+// (takeListing()), the open doc itself unchanged.
+let drawnNames = '';
+const namesStamp = () => JSON.stringify([listed().map(file => [file.key, file.title]), state.related]);
+// The docs of the work, which the page counts; the agent's own files and temporary ones it does not.
+const workDocs = () => listed().filter(file => !file.isOther);
+// What a file not the work's is, for a reader who did not ask for it (otherKind, from the server).
+const otherWords = file => ({
+  memory: `${state.agent}'s memory`,
+  notes: `${state.agent}'s notes for other sessions`,
+  handoff: `${state.agent}'s handoff note`,
+  temporary: 'temporary file',
+}[file.otherKind] || `${state.agent}'s own file`);
+// A doc's path from its repository's folder, that folder named: docs/issues/823-follow-ups.md.
+function placeShown(path, top) {
+  const root = top?.replace(/\/$/, '');
+  return root && path.startsWith(`${root}/`) ? `${nameOf(root)}${path.slice(root.length)}` : path;
+}
+const waitingOf = pending => (!pending ? 'reviewed' : pending.isBinary ? 'to review' : `+${pending.added} −${pending.removed} to review`);
+
+// What the doc page's bar switches among, in groups, each headed where there are several: the review's docs,
+// each with what waits of it; those its session wrote beside it, an issue drafted for the PR say, each on that
+// session's page; or, on a session's own page, the reviews it made; and last the agent's own files and
+// temporary ones, each saying what it is.
 function docSwitch() {
   const root = workRoot();
-  return listed().map(file => ({
-    label: shortened(file, root),
-    note: !file.pending ? 'reviewed' : file.pending.isBinary ? 'to review' : `+${file.pending.added} −${file.pending.removed} to review`,
-    isChosen: file.key === state.key,
-    act: () => choose(file.path, () => show(file.key)),
-  }));
+  const { docs, reviews, older, sessionTitle, session } = state.related;
+  const opening = file => ({ title: file.path, isChosen: file.key === state.key, act: () => choose(file.path, () => show(file.key)) });
+  const groups = [
+    [state.pr ? `In ${state.pr.name}` : state.isGit ? 'In this review' : 'Written in this session', workDocs().map(file => ({
+      ...opening(file),
+      label: file.title || shortened(file, root),
+      hint: file.title && placeShown(file.path, state.top),
+      note: waitingOf(file.pending),
+    }))],
+    ['Written in the same session', docs.map(doc => ({
+      label: doc.title || nameOf(doc.path),
+      hint: placeShown(doc.path, doc.top),
+      note: waitingOf(doc.pending),
+      title: `${doc.path}\nOpens on the page of its session, “${sessionTitle}”: a comment there goes to ${state.agent}`,
+      act: () => location.assign(`../${session}/#${doc.path.split('/').map(encodeURIComponent).join('/')}`),
+    }))],
+    ['Reviewed in this session', [
+      ...reviews.map(review => ({
+        label: review.title,
+        note: `${review.files} ${review.isDocs ? 'doc' : 'file'}${review.files === 1 ? '' : 's'}`,
+        title: 'Opens the page of that review',
+        act: () => location.assign(`../${review.name}/`),
+      })),
+      ...(older ? [{ label: `${older} older`, note: 'in the list of all reviews', act: () => location.assign('../../') }] : []),
+    ]],
+    [`${state.agent}'s own and temporary, not counted`, listed().filter(file => file.isOther).map(file => ({
+      ...opening(file),
+      label: file.title || nameOf(file.path),
+      hint: `${otherWords(file)}${file.isEditedElsewhere ? ' · edited elsewhere too' : ''}`,
+      // Nothing the reader is asked to review: how much changed alone.
+      note: waitingOf(file.pending).replace(' to review', ''),
+    }))],
+  ].filter(([, items]) => items.length);
+  return groups.flatMap(([heading, items], index) => [...(index ? [null] : []), ...(groups.length > 1 ? [{ heading }] : []), ...items]);
 }
 
 // What the doc page's ⋯ offers: what a patch's page has in its file bar and its header, and the doc page
@@ -1388,10 +1464,14 @@ function docMenu() {
   }
   const words = { accept: 'Accept all of this doc', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])] : [];
-  const pending = state.isReadOnly ? 0 : state.files.filter(other => other.pending).length;
+  const waiting = state.isReadOnly ? [] : state.files.filter(other => other.pending);
+  const pending = waiting.length;
+  // The agent's own files are accepted with the docs, though not counted among them: said apart.
+  const own = waiting.filter(other => other.isOther).length;
+  const counted = [...(pending > own ? [`${pending - own}`] : []), ...(own ? [`${own} of ${state.agent}'s own`] : [])].join(' and ');
   items.push(...(actions.length || pending > 1 ? [null] : []),
     ...Object.keys(words).filter(action => actions.some(([offered]) => offered === action)).map(action => ({ label: words[action], act: () => act(action, null) })),
-    ...(pending > 1 ? [{ label: `Accept all the docs · ${pending}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
+    ...(pending > 1 ? [{ label: `Accept all the docs · ${counted}`, title: byId('acceptAllButton').title, act: acceptAll }] : []),
     null,
     ...(listed().length > 1 ? [{ label: document.body.classList.contains('listHidden') ? 'Show the list of docs' : 'Hide the list of docs', act: () => byId('listButton').click() }] : []),
     // A PR's review has it in the bar, as Review.
