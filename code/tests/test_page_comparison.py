@@ -16,7 +16,8 @@ from scratch import repo, reviewed, write
 from test_page_held import chrome, node
 
 steps = r"""
-await until(`window.monaco && document.querySelector('#editor .monaco-diff-editor')`, 'the editor');
+// The page's own file is open by then: its texts, in the page's editor, are in every count below.
+await until(`window.monaco && monaco.editor.getModels().length`, 'the open file in the editor');
 const compared = isDiffHidden => evaluate(`(async () => {
   const { DiffView } = await import('/code/page/editor.js');
   const place = document.body.appendChild(document.createElement('div'));
