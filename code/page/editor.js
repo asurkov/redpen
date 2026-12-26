@@ -1473,9 +1473,7 @@ export function threadBox(thread, writing, on) {
   const foldDraft = draftThread => {
     const fold = keptFold(box, 'readyFold', shownReady, thread.id);
     fold.line.append(turnChip(turn), ` ${draftTitle(draftThread).join('')}${saidOf(draftThread)}`);
-    if (on.copy && draftThread.entries[0].state === 'draft') {
-      copyButton(fold.summary, draftThread, on);
-    }
+    copyButton(fold.summary, draftThread, on.copy);
     return fold.folded;
   };
   const yourReply = replyDraft && !replyDraft.entries[0].draftedBy ? replyDraft : null;
@@ -1805,7 +1803,7 @@ export function threadTurn(thread, replyDraft, agent) {
   }
   if (draft?.draftedBy) {
     return { level: 'needs', label: 'To accept', count: 'to accept',
-      title: `${draft.draftedBy}'s until you accept it: ${draftThread.replyTo ? 'it settles no thread here, and ' : ''}it is neither copied nor sent to ${draftThread.goesTo}` };
+      title: `${draft.draftedBy}'s until you accept it: ${draftThread.replyTo ? 'it settles no thread here, and ' : ''}it does not go to ${draftThread.goesTo} with your others` };
   }
   if (draft?.left) {
     return { level: 'needs', label: 'To redo', title: `Not pushed: ${draft.left}`, count: 'to redo' };
@@ -1860,13 +1858,27 @@ function keptFold(into, name, shown, id) {
   return { summary, line, folded };
 }
 
-// Copy, on a draft of the user's (its thread): copies it and opens where it is pasted on the forge.
-function copyButton(into, thread, on) {
-  const copying = button(into, thread.lineUrl ? `Copy & open ${thread.replyTo ? 'thread' : 'lines'} ↗` : 'Copy', event => {
+// A draft's (its thread's) own Copy, the one button of it wherever the draft shows: its card, the line it folds to,
+// its row in the Comments drawer (isShort: its tooltip alone says what it opens). It copies the draft and opens where
+// it is pasted on the forge (copy(thread), the page's copyDraft()). The agent's, still to accept, is accepted by it, as
+// its label says: who posts it takes it as theirs. Returns the button; none for a draft on the forge already.
+export function copyButton(into, thread, copy, isShort = false) {
+  const { state, draftedBy } = thread.entries[0];
+  if (state !== 'draft') {
+    return null;
+  }
+  const opens = thread.lineUrl ? ` & open${isShort ? '' : ` ${thread.replyTo ? 'thread' : 'lines'}`} ↗` : '';
+  const copying = button(into, `${draftedBy ? `Accept${opens ? ',' : ' &'} copy` : 'Copy'}${opens}`, event => {
     event.preventDefault();
-    on.copy(thread);
+    return copy(thread);
   }, 'quiet');
-  copying.title = `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
+  copying.title = `${draftedBy ? `${acceptWords(thread)}, copy it` : 'Copy the comment as written'}${opens ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste on ${thread.goesTo}`;
+  return copying;
+}
+
+// What accepting the agent's draft (its thread) does.
+function acceptWords(thread) {
+  return `Make it yours, as it reads${thread.settles === true ? ', and the thread resolved here with it' : ''}`;
 }
 
 // A discussion with the agent's caption: its words in the discussion's colour, then the rest, what becomes of
@@ -1914,7 +1926,7 @@ export function openFolded(id) {
 // the thread has it as its own. What is done: Accept, on the agent's, which makes it the user's as it reads
 // (on.acceptDraft(id)), and only then resolves its thread here, where it says it does; Edit, which rewords it; Ask, which opens a reply under it that asks the
 // agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
-// paste there (on.copy(thread)), while it is the user's and not there; and the way to it there, or to its lines there. on:
+// paste there (copyButton()), while it is not there; and the way to it there, or to its lines there. on:
 // threadBox()'s.
 function draftCard(thread, draft, on) {
   const card = document.createElement('div');
@@ -1945,7 +1957,7 @@ function draftCard(thread, draft, on) {
   foot.append(spring());
   if (isUnaccepted && on.acceptDraft) {
     button(foot, thread.settles === true ? 'Accept & resolve' : 'Accept', () => on.acceptDraft(draft.id), 'main').title
-      = `Make it yours, as it reads${thread.settles === true ? ', and the thread resolved here with it' : ''}: then it is yours to post`;
+      = `${acceptWords(thread)}: then it is yours to post`;
   }
   // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
   // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,
@@ -1969,14 +1981,11 @@ function draftCard(thread, draft, on) {
     button(foot, `Ask ${on.agent}`, on.reply, 'quiet').title = `Ask ${on.agent} about the draft, under it: to elaborate on it, to shorten or reword it`;
   }
   // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge. redpen
-  // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again. The
-  // agent's has it once accepted.
-  const canCopy = Boolean(on.copy && draft.state === 'draft' && !isUnaccepted);
-  if (canCopy) {
-    copyButton(foot, thread, on);
-  }
-  // The way there, but where Copy & open goes there already.
-  if (thread.url || (thread.lineUrl && !canCopy)) {
+  // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again.
+  const copying = copyButton(foot, thread, on.copy);
+  // The way there, but where Copy & open goes there already and does no more than copy: the agent's, which it
+  // accepts too, has its own, to look there first.
+  if (thread.url || (thread.lineUrl && (!copying || isUnaccepted))) {
     const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
     if (!thread.url) {
       way.querySelector('a').title = thread.replyTo ? `The thread it answers on ${thread.goesTo}`

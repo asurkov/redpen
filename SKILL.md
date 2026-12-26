@@ -206,7 +206,8 @@ takes a comment there alone) or lines its file does not have, and says which go 
 their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, **To accept**, and until they accept it (**Accept**, or **Edit**) it settles no thread and leaves with
-nothing: Push, Submit and Copy take the user's drafts alone. Reworded by you after that, it is to accept anew. Write the review's text from them
+nothing: Push, Submit and **Copy N drafts** take the user's drafts alone. Its own **Accept, copy & open lines ↗** (**thread** for a
+reply) does it all in one click: the draft is theirs, copied, and the place to paste it open. Reworded by you after that, it is to accept anew. Write the review's text from them
 (above) once they stand.
 
 **Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
@@ -324,7 +325,7 @@ and `t`) step through them, the middle then reading the place of the one in sigh
 and the middle pressed opens their list; ↑ ↓
 and `n` `p` step through the changes alone. Their list is the **Comments** drawer, apart from
 **Review**: a compact row a comment, its place as its title, a link to its lines on the page, then
-**GitHub ↗** to its lines in the PR and a draft's own **Copy** and **✕**, and its chip, what it is and its
+**GitHub ↗** to its lines in the PR, or a draft's own **Copy & open ↗** (**Accept, copy & open ↗** on yours) and **✕**, and its chip, what it is and its
 first line. A comment's colour and its chip say whose turn it is, the same in the thread, the drawer, the margin and the
 header's count: warm and filled, it waits on the user (**To accept**, your draft or reply; **To resolve**, a thread open on
 the forge; **To redo**, a draft no push takes); slate and outlined, nothing is left to do with it here (**To post**, the
@@ -407,7 +408,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - A reply you drafted, with `resolved` or not, waits for the user: its thread stays open,
   neither grey nor folded, counted in the header (**N to accept**), stepped to as any other. Its draft
   reads **To accept**, with **Accept & resolve** (**Accept** where it resolves nothing), **Leave open** (the
-  reply alone, still to accept), **Edit** and **Ask Claude**; it has no **Copy & open** yet. Accepted, or reworded
+  reply alone, still to accept), **Edit**, **Ask Claude** and **Accept, copy & open thread ↗**, which accepts it as it copies it. Accepted, or reworded
   by the user, it is theirs, and only then is the thread resolved here, where the reply says so. Reworded
   by you since, it waits again. A PR's thread waits so too; a reply resolves nothing there.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, an accepted reply that resolves, or
@@ -422,7 +423,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   or reword the thread's draft by its id (`{"id", "text", "resolved"}`), then say in a line with
   `--answer` what you drafted.
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
-  **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer)
+  **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer;
+  **Accept, copy & …** on one of yours not accepted yet, which it accepts)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab (in the Claude app, in your
   default browser, as every link of the web on the page), to paste it there. Its
   card has one state: **To accept** while it is yours (Claude's), with **Accept**; **To post** once the

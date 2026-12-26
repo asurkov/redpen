@@ -1,0 +1,199 @@
+"""The review page in a browser: what each draft for a forge offers, by its kind (a comment on lines, a reply in a
+thread), its state (Claude's to accept, yours to post, pending on the forge), its place (its box at its lines, its row in
+the Comments drawer) and the forge (a PR's GitHub, a CL's Gerrit), and what leaves them all, with the server's sign-in to
+the forge and without. Every draft not on the forge yet is copied and its place there opened by one click, Claude's too,
+which the click accepts, as its label says: copied, it is yours; where the copying failed, it is Claude's still.
+
+Drives the page in headless Google Chrome over the DevTools protocol, from a Node script (Node's own WebSocket);
+skipped where either is missing. Neither forge is asked: what it said is in the record, and each API is a dead address.
+"""
+import hashlib, json, os, time, unittest
+from unittest import mock
+
+import scratch
+import test_page_since_comment
+from scratch import git, listed, repo, review, write
+from test_page_held import chrome, node
+
+# What each draft offers, by the first word of its text, then what the copying does.
+steps = r"""
+const words = ['NEWACCEPT', 'NEWPOST', 'NEWPENDING', 'REPLYACCEPT', 'REPLYPOST', 'REPLYPENDING'];
+const labels = `(nodes => [...nodes].map(node => node.textContent))`;
+const offered = `Object.fromEntries(${JSON.stringify(words)}.map(word => {
+  const card = [...document.querySelectorAll('#editor .view-zones .draftCard')].find(node => node.textContent.includes(word));
+  const line = card?.closest('.readyFold')?.querySelector(':scope > summary');
+  const row = [...document.querySelectorAll('#commentList li')].find(node => node.querySelector('.note')?.textContent.startsWith(word));
+  return [word, { turn: card?.querySelector('.turn').textContent, line: line ? ${labels}(line.querySelectorAll('button')) : null,
+    card: ${labels}(card?.querySelectorAll('.foot button, .foot a') || []), row: ${labels}(row?.querySelectorAll('.rowEnds > *') || []) }];
+}))`;
+await until(`${JSON.stringify(words)}.every(word => [...document.querySelectorAll('#editor .view-zones .draftCard')].some(node => node.textContent.includes(word)))`, 'the drafts drawn');
+await evaluate(`(document.getElementById('threadsButton').click(), true)`);
+await until(`document.querySelectorAll('#commentList li .note').length >= 9`, 'the Comments drawer');
+steps.offered = await evaluate(offered);
+steps.bar = await evaluate(`['pushButton', 'copyAllButton'].map(id => document.getElementById(id)).filter(button => !button.hidden).map(button => button.textContent)`);
+await evaluate(`(document.getElementById('overviewButton').click(), true)`);
+steps.review = await until(`document.querySelector('.reviewFoot') && ${labels}(document.querySelectorAll('.reviewFoot button'))`, 'the Review drawer');
+await evaluate(`(document.getElementById('threadsButton').click(), true)`);
+
+// The clipboard and the way out, the test's.
+await evaluate(`(() => {
+  window.did = [];
+  window.isRefused = true;
+  navigator.clipboard.writeText = async text => {
+    if (isRefused) {
+      throw new Error('no clipboard');
+    }
+    did.push(['copied', text]);
+  };
+  document.execCommand = () => false;
+  window.open = url => did.push(['opened', url]);
+  return true;
+})()`);
+const session = pageUrl.match(/\/s\/([^/]+)\//)[1];
+const copyIn = (where, word) => evaluate(`(() => {
+  const at = [...document.querySelectorAll(${JSON.stringify(where)})].find(node => node.textContent.includes(${JSON.stringify(word)}));
+  const button = [...at.querySelectorAll('button')].find(button => /copy/i.test(button.textContent));
+  if (!button) {
+    throw new Error('nothing copies ${word}');
+  }
+  did.length = 0;
+  button.click();
+  // A second click while the first is under way does nothing more.
+  button.click();
+})()`);
+const told = async word => ({
+  did: await evaluate('did'), toast: await evaluate(`document.getElementById('toast').textContent`),
+  draft: await evaluate(`fetch('../../api/${session}/files').then(r => r.json()).then(listing => {
+    const { draftedBy, accepted } = listing.threads.map(thread => thread.entries[0]).find(entry => entry.text.startsWith('${word}'));
+    return { draftedBy: draftedBy || null, isAccepted: Boolean(accepted) };
+  })`),
+});
+const cards = '#editor .view-zones .draftCard';
+const isYours = word => `(${offered}).${word}.turn === 'To post' && (${offered}).${word}.row.some(label => label === 'Copy & open ↗')`;
+await copyIn(cards, 'NEWACCEPT');
+await until(`document.getElementById('toast').textContent.startsWith('Copying failed')`, 'the copying failed');
+await sleep(500);
+steps.refused = await told('NEWACCEPT');
+await evaluate(`(window.isRefused = false, true)`);
+await copyIn(cards, 'NEWACCEPT');
+await until(isYours('NEWACCEPT'), 'the comment copied from its box');
+steps.comment = await told('NEWACCEPT');
+await copyIn('#commentList li.reply', 'REPLYACCEPT');
+await until(isYours('REPLYACCEPT'), 'the reply copied from its row');
+steps.reply = await told('REPLYACCEPT');
+await copyIn('#editor .view-zones .readyFold > summary', 'NEWPOST');
+await until(`did.length === 2`, 'yours copied from its line');
+steps.yours = await told('NEWPOST');
+"""
+
+
+@unittest.skipUnless(os.path.exists(chrome) and node, 'needs Google Chrome and Node')
+class DraftActions(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        lines = [f'line {n}' for n in range(1, 61)]
+        self.top = repo({'a.py': 'old\n'})
+        self.base = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', '-b', 'change')
+        write(self.top, {'a.py': '\n'.join(lines) + '\n'})
+        git(self.top, 'commit', '-qam', 'Add things')
+        self.head = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', self.base)
+
+    def seen(self, rv, env, threads, **reply):
+        """What the steps saw on the review's page, served with env: six drafts, a comment on lines and a reply in one
+        of threads in each state; reply, what else Claude's reply says."""
+        source, key = rv.source, listed(rv)['a.py']['key']
+        source.add_drafts({'comments': [{'path': 'a.py', 'start': 10, 'end': 11, 'text': 'NEWACCEPT it'}, {'thread': threads[0], 'text': 'REPLYACCEPT it', **reply}]})
+        for start, word in ((20, 'NEWPOST'), (30, 'NEWPENDING')):
+            rv.comment({'key': key, 'side': 'disk', 'start': start, 'end': start, 'quote': f'line {start}', 'text': f'{word} it'})
+        for thread, word in zip(threads[1:], ('REPLYPOST', 'REPLYPENDING')):
+            rv.comment({'key': key, 'side': 'disk', 'start': 1, 'end': 1, 'text': f'{word} it', 'thread': thread})
+        drafts = source.drafts()
+        for draft in drafts['comments']:
+            if 'PENDING' in draft['text']:
+                draft['pushed'] = {'body': draft['text']}
+        source.keep_drafts(drafts)
+        signed_out = dict.fromkeys(('GITHUB_TOKEN', 'REDPEN_GERRIT_TOKEN', 'REDPEN_GERRIT_PUSH'), '')
+        with mock.patch.dict(os.environ, {'REDPEN_GITHUB_API': 'http://127.0.0.1:9', 'REDPEN_GERRIT_API': 'http://127.0.0.1:9', **signed_out, **env}):
+            return test_page_since_comment.ChangedSinceYourComment.stepped(self, rv.session, steps)
+
+    def pr(self, env):
+        said = lambda id, line: {'id': id, 'path': 'a.py', 'side': 'RIGHT', 'line': line, 'original_line': line, 'body': f'Why {line}?',
+                                 'diff_hunk': f'@@ -1 +1,60 @@\n+line {line}', 'user': {'login': 'ana'},
+                                 'html_url': f'https://github.com/me/docs/pull/7#discussion_r{id}', 'created_at': '2026-12-01T10:00:00Z'}
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#7', scratch.session()))
+        # GitHub was asked just now: the page asks nothing of it.
+        write(rv.folder, {'github.json': json.dumps({'data': {'review': [said(n, 40 + n) for n in (1, 2, 3)], 'issue': [], 'reviews': []},
+                                                     'checked': time.time()})})
+        return self.seen(rv, env, ['gh-1', 'gh-2', 'gh-3'])
+
+    def cl(self, env):
+        comments = [{'id': f'c{n}', 'path': 'a.py', 'replies': None, 'patchSet': 1, 'side': 'REVISION', 'start': 40 + n, 'end': 40 + n, 'unresolved': True,
+                     'author': 'ana', 'time': '2026-12-01T10:00:00Z', 'text': f'Why {40 + n}?', 'isAi': False} for n in (1, 2, 3)]
+        told = {'data': {'change': {'project': 'proj/src', 'number': 77, 'title': 'Add things', 'state': 'open', 'author': 'me', 'patchSet': 1, 'unresolved': 3},
+                         'comments': comments, 'message': 'Add things\n'},
+                'places': {f'c{n}': {'quote': f'line {40 + n}', 'line': 40 + n, 'before': f'line {39 + n}', 'after': f'line {41 + n}'} for n in (1, 2, 3)},
+                'fetched': time.time(), 'checked': time.time(), 'error': None}
+        with mock.patch.object(review.shared('gerrit'), 'fetch', return_value=told):
+            rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), None, self.head, None, scratch.session(),
+                                                                          'https://gerrit.example.com/c/proj/src/+/77'))
+        return self.seen(rv, env, ['gr-c1', 'gr-c2', 'gr-c3'], resolved=True)
+
+    def assert_offered(self, at, forge, accept=('Accept',), resolve=()):
+        """What each draft offers; accept, what takes Claude's reply, and resolve, what yours has first, which differ
+        where a reply resolves its thread."""
+        there, edits = f'Open on {forge} ↗', ['Edit', 'Ask Claude']
+        self.assertEqual(at['offered'], {
+            # Claude's: the click that copies it accepts it, so its box has the plain way there too, to look first.
+            'NEWACCEPT': {'turn': 'To accept', 'line': None, 'card': ['Accept', *edits, 'Accept, copy & open lines ↗', there], 'row': ['Accept, copy & open ↗', '✕']},
+            'REPLYACCEPT': {'turn': 'To accept', 'line': None, 'card': [*accept, *edits, 'Accept, copy & open thread ↗', there], 'row': ['Accept, copy & open ↗', '✕']},
+            # Yours: one line, which opens to its box.
+            'NEWPOST': {'turn': 'To post', 'line': ['Copy & open lines ↗'], 'card': [*edits, 'Copy & open lines ↗'], 'row': ['Copy & open ↗', '✕']},
+            'REPLYPOST': {'turn': 'To post', 'line': ['Copy & open thread ↗'], 'card': [*resolve, *edits, 'Copy & open thread ↗'], 'row': ['Copy & open ↗', '✕']},
+            # On the forge already: nothing to paste there.
+            'NEWPENDING': {'turn': f'Pending on {forge}', 'line': [], 'card': [*edits, there], 'row': [f'{forge} ↗']},
+            'REPLYPENDING': {'turn': f'Pending on {forge}', 'line': [], 'card': [*resolve, *edits, there], 'row': [f'{forge} ↗']},
+        })
+
+    def assert_copied(self, at, lines, new_lines, thread, tick=''):
+        """What the copying did; lines, new_lines and thread, where Claude's comment, yours and Claude's reply are on
+        the forge."""
+        claude_s, yours = {'draftedBy': 'Claude', 'isAccepted': False}, {'draftedBy': None, 'isAccepted': True}
+        self.assertEqual((at['refused']['did'], at['refused']['draft']), ([['opened', lines]], claude_s))
+        for step, did, draft, toast in (
+                ('comment', [['copied', 'NEWACCEPT it'], ['opened', lines]], yours, 'Accepted and copied the comment: paste it at a.py:10–11.'),
+                ('reply', [['copied', 'REPLYACCEPT it'], ['opened', thread]], yours, f'Accepted and copied the reply: paste it in its thread{tick}.'),
+                ('yours', [['copied', 'NEWPOST it'], ['opened', new_lines]], {**yours, 'isAccepted': False}, 'Copied the comment: paste it at a.py:20.')):
+            self.assertEqual((sorted(at[step]['did']), at[step]['draft']), (did, draft), step)
+            self.assertTrue(at[step]['toast'].startswith(toast), at[step]['toast'])
+
+    def test_every_draft_of_a_pr_s_not_on_github_yet_is_copied_and_opened_there_by_one_click(self):
+        at = self.pr({})
+        self.assert_offered(at, 'GitHub')
+        self.assertEqual((at['bar'], at['review']), (['Copy 2 drafts · 2 not accepted'], ['Copy 2 drafts · 2 not accepted', 'Open the PR ↗']))
+        file = f'https://github.com/me/docs/pull/7/files/{self.head}#diff-{hashlib.sha256(b"a.py").hexdigest()}'
+        self.assert_copied(at, f'{file}R10-R11', f'{file}R20', 'https://github.com/me/docs/pull/7#discussion_r1')
+
+    def test_the_server_s_github_token_changes_what_sends_them_all_and_no_draft_s_own(self):
+        at = self.pr({'GITHUB_TOKEN': 'test'})
+        self.assert_offered(at, 'GitHub')
+        self.assertEqual((at['bar'], at['review']),
+                         (['Push 2 to GitHub · 2 not accepted'], ['Copy 2 drafts · 2 not accepted', 'Comment ▾', 'Submit…', 'Push as pending']))
+
+    def test_a_cl_s_drafts_offer_what_a_pr_s_do_and_a_reply_what_becomes_of_its_thread(self):
+        at = self.cl({})
+        self.assert_offered(at, 'Gerrit', ['Accept & resolve', 'Leave open'], ['Resolve'])
+        self.assertEqual((at['bar'], at['review']), (['Copy all as Markdown'], ['Open the CL ↗']))
+        cl = 'https://gerrit.example.com/c/proj/src/+/77'
+        self.assert_copied(at, f'{cl}/1/a.py#10', f'{cl}/1/a.py#20', f'{cl}/comment/c1/', ', tick Resolved')
+
+    def test_the_server_s_gerrit_token_changes_no_draft_s_own(self):
+        at = self.cl({'REDPEN_GERRIT_TOKEN': 'test'})
+        self.assert_offered(at, 'Gerrit', ['Accept & resolve', 'Leave open'], ['Resolve'])
+        self.assertEqual(at['bar'], ['Push 2 to Gerrit · 2 not accepted', 'Copy all as Markdown'])
+
+
+if __name__ == '__main__':
+    unittest.main()

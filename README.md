@@ -796,8 +796,12 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   own, headed with whose draft it is and that it is for GitHub: under its text, its own foot says what
   becomes of it (a draft until a push sends it; once pushed, that it waits in your pending review), as
   its state and not as an answer, and has **Accept**, first and filled, on one the agent made (below),
-  **Edit**, which rewords it in place, **Ask Claude**, **Copy**,
-  its text as written to paste on GitHub, and **Open on GitHub ↗**, its lines among the PR's files.
+  **Edit**, which rewords it in place, **Ask Claude**, and **Copy & open lines ↗** (**thread** for a reply),
+  which copies its text as written and opens its lines among the PR's files, to paste it there. On one the agent made
+  it reads **Accept, copy & open lines ↗** and accepts it too: who posts it takes it as theirs; a copy that
+  fails accepts nothing. **Open on GitHub ↗** is on that one too, to look there first, and on one pending on GitHub, which has
+  nothing to copy. The button is the same one (`copyButton()` in `editor.js`, `copyDraft()` in `page.js`) wherever a
+  draft shows: its box, the line it folds to, its row in the Comments drawer.
   **Ask Claude** opens a reply under the draft that is no draft itself: it asks the agent about the
   draft (to elaborate on it, to shorten or reword it) and goes to the session that made the review, as
   another review's comment does (`askDelivery` in the listing says when); the agent answers under it
@@ -837,8 +841,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   and the next step, what it is in words (Claude's draft for GitHub, Discussion with Claude, @ann on GitHub; of a
   reply, whose row is under the one it answers, Your reply · resolves it, the whole under the pointer) and its last word, its lines run together; at the end of the
   second line **GitHub ↗** to its lines among the PR's files (at the review's head: `R` the head's lines,
-  `L` the base's; for a line no hunk of the diff has, GitHub opens the file's diff), and on a draft its own
-  **Copy** and **✕** (`.rowEnds`, a float the words flow round).
+  `L` the base's; for a line no hunk of the diff has, GitHub opens the file's diff), or on a draft not there yet its own
+  **Copy & open ↗** (**Accept, copy & open ↗** on the agent's), which goes there too, and **✕** (`.rowEnds`, a float the words flow round).
   A draft of a reply is the row under its thread's, set in, and has the chip for both. A row goes to its comment wherever it is clicked; an
   overview item's comment, which has no lines, opens under its row there, as under the item in Review.
   A comment's colour says whose turn it is, and its chip the next step (`threadTurn()` in `editor.js`), the same in its
@@ -908,8 +912,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   open is what waits on you: Claude's draft to accept, a thread to resolve, a word to read, a draft no push
   takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
   it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
-  leave: a push, a submit and a copy take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those),
-  nor has it a Copy of its own. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
+  leave: a push, a submit and a copy of them all take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those).
+  Its own copy accepts it. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
   comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
   the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
   **Submit…**'s second question says how many stay, and how many are in your pending review already, pushed

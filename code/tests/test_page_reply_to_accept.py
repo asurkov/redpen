@@ -1,6 +1,6 @@
 """The review page in a browser: a comment says whose turn it is, by one word in its box, its row in the Comments drawer
 and the header's tally. A thread on Gerrit is the user's to resolve; one whose reply Claude drafted, though the draft
-says it resolves the thread, is the user's to accept: it is open, counted once and stepped to, with nothing to copy.
+says it resolves the thread, is the user's to accept: it is open, counted once and stepped to, and copied by accepting it.
 Accepted, whether it resolves the thread or not, the thread is one line, to post; opened, the reply stands first and
 the thread it answers under it, folded. Reworded by Claude since, it waits again.
 
@@ -154,7 +154,8 @@ class ReplyToAccept(test_page_answered.AnsweredInTheBrowser):
             self.assertEqual((at['turn'], at['fold'], at['chips'], at['row'], at['reply'], at['tally']),
                              ('needs', 'none', ['To accept'], ['done', []], ['needs', ['To accept']], '1 to accept, 1 to resolve'), step)
             self.assertIn('Accept & resolve', at['buttons'])
-            self.assertFalse([word for word in at['buttons'] if word.startswith('Copy')], step)
+            # Claude's, still to accept, is copied by nothing that does not say it accepts it.
+            self.assertEqual([word for word in at['buttons'] if 'copy' in word.lower()], ['Accept, copy & open thread ↗'], step)
         self.assertTrue(steps['steppedTo']['isCurrent'])
         at = steps['accepted']
         self.assertEqual((at['turn'], at['fold'], at['row'], at['reply'], at['tally']),

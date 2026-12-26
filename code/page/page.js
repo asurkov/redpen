@@ -1,5 +1,5 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
-import { DiffView, button, commentWords, draftEdit, draftTitle, isNestedReply, loaded, marked, modeButtons, openFolded, threadBox, threadTurn, turnChip, whoSaid } from './editor.js';
+import { DiffView, button, commentWords, copyButton, draftEdit, draftTitle, isNestedReply, loaded, marked, modeButtons, openFolded, threadBox, threadTurn, turnChip, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
 import { forgeOf } from './forges.js';
 import { between, headingLine, isRewrite, standingPlace } from './places.js';
@@ -4136,17 +4136,13 @@ function renderComments() {
       event.preventDefault();
       queued(() => showThread(thread));
     });
-    if (thread.lineUrl) {
+    if (thread.goesTo && last.state === 'draft') {
+      copyButton(head, thread, copyDraft, true);
+      button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
+    } else if (thread.lineUrl) {
+      // Not where Copy & open goes there already: the row's words need the room.
       head.append(Object.assign(document.createElement('a'), { className: 'there', href: thread.lineUrl, target: '_blank', rel: 'noopener',
         textContent: `${forge().name} ↗`, title: thread.replyTo ? `The thread it answers on ${forge().name}` : `${where} among the ${forge().change}'s files on ${forge().name}` }));
-    }
-    if (thread.goesTo && last.state === 'draft') {
-      // The agent's is copied once accepted, at its foot in its thread.
-      if (!last.draftedBy) {
-        button(head, thread.lineUrl ? 'Copy & open ↗' : 'Copy', () => copyDraft(thread, where), 'quiet').title =
-          `Copy the comment as written${thread.lineUrl ? `, and open ${thread.replyTo ? 'the thread it answers' : 'its lines'}` : ''}, to paste at ${where} on ${forge().name}`;
-      }
-      button(head, '✕', () => uncomment(last.id), 'quiet').title = 'Delete the comment';
     }
     // After its place, its chip, what it is, with how many words were said where more than one, and its last word,
     // its lines run together.
@@ -4353,9 +4349,10 @@ async function copyDrafts() {
 // A draft's own Copy & open: its text as written, and its thread or its lines on the forge opened apart
 // (outside), to paste it there. The clipboard is asked before the tab opens, while the page still has the
 // focus: a tab of this browser opens in the click itself, which a browser lets open one; another browser,
-// which takes the focus, once the text is copied.
-async function copyDraft(thread, where = threadWhere(thread)) {
-  const copying = copied(thread.entries[0].text);
+// which takes the focus, once the text is copied. The agent's is then accepted, as its button says (copyButton()).
+async function copyDraft(thread) {
+  const { id, text, draftedBy } = thread.entries[0];
+  const copying = copied(text);
   if (thread.lineUrl && !outside.isElsewhere) {
     outside.open(thread.lineUrl);
   }
@@ -4365,8 +4362,11 @@ async function copyDraft(thread, where = threadWhere(thread)) {
   }
   // A reply that resolves its thread, or reopens it, does so with Resolved ticked, or unticked, in Gerrit's box.
   const tick = { true: ', tick Resolved', false: ', untick Resolved' }[thread.settles] || '';
-  toast(isCopied ? `Copied the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${where}`}. Posted, it leaves the drafts once the page reads the ${forge().change} again`
+  toast(isCopied ? `${draftedBy ? 'Accepted and copied' : 'Copied'} the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${threadWhere(thread)}`}. Posted, it leaves the drafts once the page reads the ${forge().change} again`
     : 'Copying failed: the page could not reach the clipboard');
+  if (isCopied && draftedBy) {
+    await acceptDraft(id);
+  }
 }
 
 // A draft of a reply's Resolved, ticked or not (draftCard()): whether its thread is resolved once it is posted.
