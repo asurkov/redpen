@@ -3586,24 +3586,24 @@ markdown_link = re.compile(r'^ {0,3}(?P<fence>```+|~~~+).*?^ {0,3}(?P=fence)[^\n
                            r'(?P<lead>\]\(\s*<?|^ {0,3}\[[^\]\n^][^\]\n]*\]:[ \t]*<?)(?P<to>[^\s<>()]+)', re.M | re.S)
 
 
-def copy_options(path, extra):
+def copy_options(path, extra, forge=None):
     """What the page's Copy offers of a file, in its order: [{id, label, note, text}], the text to copy;
     or, with get in its place, what to ask copied_text() for. Its path on this machine, where the review's
     files are on disk; a Markdown doc's text, plain and formatted; and its addresses elsewhere
-    (addresses()). extra: what the review's kind says of it (its Source's listing_extra())."""
+    (addresses()). extra: what the review's kind says of it (its Source's listing_extra()); forge, its own."""
     options = []
     if extra.get('hasTree') is not False and os.path.exists(path):
         options.append({'id': 'path', 'label': 'Path', 'note': path.replace(str(home), '~', 1), 'text': path})
     if path.lower().endswith(rendered_endings):
         options += [{'id': 'md', 'label': 'Markdown', 'note': 'its links to other docs pointing where those are published', 'get': 'md'},
                     {'id': 'rich', 'label': 'Formatted text', 'note': 'for mail, chat, a Google Doc', 'get': 'rich'}]
-    return options + addresses(path, extra, {})
+    return options + addresses(path, extra, {}, forge)
 
 
-def addresses(path, extra, memo):
+def addresses(path, extra, memo, forge=None):
     """Where readers elsewhere find a file: [{id, label, note, text, place, hasAnchors}], text the address,
     place what it is called, hasAnchors whether a Markdown doc's own anchors hold there. A PR's file in
-    the PR (extra's pr); else the file on its repository's remote, where the remote has it (published()),
+    the PR, a CL's in the CL (forge, the review's, where the address is wanted); else the file on its repository's remote, where the remote has it (published()),
     its note saying when the file there reads otherwise than this one; and its Google Doc, where gdocsync
     keeps one (~/.gdocsync/<repository>/map.json). All read off the clone, nothing asked of the network.
     memo: what is known of each repository, for one answer."""
@@ -3612,15 +3612,9 @@ def addresses(path, extra, memo):
         return []
     name = os.path.relpath(path, repo)
     found = []
-    if extra.get('pr'):
-        # A PR's file among its files on GitHub; a CL's in its patch set on Gerrit, whose address the path follows.
-        if extra.get('forge') == 'gerrit':
-            change, text = 'CL', f"{extra['prFilesUrl']}/{urllib.parse.quote(name)}"
-        else:
-            slug, number = extra['pr'].split('#')
-            change, text = 'PR', shared('github').line_url(slug, number, None, name)
-        found.append({'id': 'pr', 'label': f'Link in the {change}', 'place': f'the {change}', 'hasAnchors': False, 'note': extra['pr'],
-                      'text': text})
+    if forge:
+        found.append({'id': 'pr', 'label': f'Link in the {forge.change}', 'place': f'the {forge.change}', 'hasAnchors': False,
+                      'note': forge.label(), 'text': forge.file_url(name)})
     elif extra.get('hasTree') is not False:
         if repo not in memo:
             memo[repo] = published(repo)
@@ -3683,7 +3677,7 @@ def copied_text(path, text, extra, is_rich, images=None):
         if (mimetypes.guess_type(target)[0] or '').startswith('image/'):
             return m.group(0)
         if target not in known:
-            known[target] = next((each for each in addresses(target, extra, memo) if each['id'] != 'pr'), None)
+            known[target] = next(iter(addresses(target, extra, memo)), None)
         there = known[target]
         if not there:
             stayed.append(to)
@@ -4698,9 +4692,10 @@ def respond(h, method):
         found = re.fullmatch(r'/api/([\w-]+)/quoted/([0-9a-f]{16})', path)
         if found:
             return send_json(h, quoted(h, found.group(1), found.group(2), body))
-        found = re.fullmatch(r'/api/([\w-]+)/(github-push|github-submit|github-resolve|github-catch-up|gdocs-publish|gdocs-refresh)', path)
+        # A page loaded before these were any forge's asks for them as github-….
+        found = re.fullmatch(r'/api/([\w-]+)/(?:((?:forge|github)-(?:push|submit|resolve|catch-up))|(gdocs-publish|gdocs-refresh))', path)
         if found:
-            return send_json(h, elsewhere(h, found.group(1), found.group(2), body))
+            return send_json(h, elsewhere(h, found.group(1), found.group(3) or found.group(2).replace('github-', 'forge-'), body))
         found = re.fullmatch(r'/api/([\w-]+)/commit', path)
         if found:
             return send_json(h, page_commit(h, found.group(1), body))
@@ -4770,7 +4765,7 @@ def get(h, path):
             opened = review.opened(found.group(2))
             extra = review.source.listing_extra()
         if not kind:
-            return send_json(h, {'options': copy_options(opened['path'], extra)})
+            return send_json(h, {'options': copy_options(opened['path'], extra, getattr(review.source, 'forge', None))})
         return send_json(h, copied_text(opened['path'], opened['texts'][side]['text'], extra, kind == 'rich', side_image(review, side)))
     found = re.fullmatch(r'/api/([\w-]+)/src/(orig|base|disk|was-[0-9a-f]{40})/(.+)', path)
     if found:
@@ -4829,33 +4824,26 @@ def top_of(h, session):
 
 
 def elsewhere(h, session, what, body):
-    """What a review does in another place: a PR review's Push of its drafts, Submit of the review or
-    Resolve of a thread on GitHub, and its catching up with the PR there (behind), a review of Google
-    Docs' Publish or ↻ Google Docs. That place is asked without the lock, which the record's reads and
-    writes take, so no other review waits on it."""
+    """What a review does in another place: a PR's or a CL's Push of its drafts, Submit of the review, Resolve
+    of a thread, or catching up with the change there (behind), each as its forge does it or refuses it
+    (class Forge in plugins/revisions.py); a review of Google Docs' Publish or ↻ Google Docs. That place is
+    asked without the lock, which the record's reads and writes take, so no other review waits on it."""
     lock = kept_lock(h)
     with lock:
-        review = Review(session)
-    kind = {'github-push': 'revisions', 'github-submit': 'revisions', 'github-resolve': 'revisions',
-            'github-catch-up': 'revisions', 'gdocs-publish': 'gdocs', 'gdocs-refresh': 'gdocs'}[what]
-    forge = getattr(review.source, 'forge', None)
-    if review.source.kind != kind or kind == 'revisions' and not forge:
-        raise Refusal(400, 'Not a review that does that: ' + ('a PR review pushes to GitHub.' if kind == 'revisions'
-                                                              else 'a review of Google Docs publishes to them.'))
-    if kind == 'revisions' and not forge.submits and what in ('github-submit', 'github-catch-up'):
-        # A CL's: its drafts are pushed to Gerrit, and sent there by the user's own hand.
-        raise Refusal(400, forge.submit_needs)
-    if what == 'github-push':
-        return review.source.push(lock)
-    if what == 'github-submit':
-        return review.source.submit(body.get('event'), lock)
-    if what == 'github-resolve':
-        # text: a quick reply's word, "Ack" or "Done", where a reply resolves the thread (a CL's on Gerrit).
-        return review.source.settle(body.get('id'), body.get('resolved') is True, lock,
-                                    *([body['text']] if isinstance(body.get('text'), str) else []))
-    if what == 'github-catch-up':
-        return review.source.catch_up(lock)
-    return review.source.publish(lock) if what == 'gdocs-publish' else review.source.refresh(lock)
+        source = Review(session).source
+    # Resolve's text: a quick reply's word, where a reply resolves the thread (a CL's on Gerrit).
+    doings = {'forge-push': lambda: source.push(lock),
+              'forge-submit': lambda: source.submit(body.get('event'), lock),
+              'forge-resolve': lambda: source.settle(body.get('id'), body.get('resolved') is True, lock,
+                                                     body['text'] if isinstance(body.get('text'), str) else None),
+              'forge-catch-up': lambda: source.catch_up(lock),
+              'gdocs-publish': lambda: source.publish(lock),
+              'gdocs-refresh': lambda: source.refresh(lock)}
+    if what.startswith('forge-') and not getattr(source, 'forge', None):
+        raise Refusal(400, 'Not a review that does that: a PR\'s review pushes to GitHub, a CL\'s to Gerrit.')
+    if what.startswith('gdocs-') and source.kind != 'gdocs':
+        raise Refusal(400, 'Not a review that does that: a review of Google Docs publishes to them.')
+    return doings[what]()
 
 
 def page_commit(h, session, body):

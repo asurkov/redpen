@@ -1,6 +1,6 @@
 /* A change's buttons, the same under its lines in the source (.changeBar, drawn by editor.js), at a selection
    there (.offerRow) and in a rendered doc (.chip, in the doc's own frame, which links this sheet and
-   rendered.css, not page.css): actionPair(), commentButton() and githubButton() in editor.js make them.
+   rendered.css, not page.css): actionPair(), commentButton() and forgeButton() in editor.js make them.
    One look and one size in all three. Quiet, words on their ground with a wash under the pointer, but for
    the one that leads, which is light too: a grey ground under its words, no colour. */
 .changeBar button,

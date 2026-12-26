@@ -29,7 +29,7 @@ latest patch set (since_review()); and the CL's description is a file of the
 review, COMMIT_MSG, numbered as Gerrit numbers it, with the threads on it and on the patch set as a whole.
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
-import datetime, difflib, functools, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
+import abc, datetime, difflib, functools, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
 
 KIND = 'revisions'
 ORDER = 20
@@ -859,7 +859,7 @@ class Source:
         self.review = review
         self.of = info
         # The forge its change is on, a PR's GitHub or a CL's Gerrit; None for two revisions that are neither's.
-        self.forge = GitHub(self) if info.get('pr') else Gerrit(self) if info.get('cl') else None
+        self.forge = next((forge(self) for forge in forges if info.get(forge.told_by)), None)
         self.known_drafts = set()
         # A CL work tree's view since its latest patch set lists the CL's files with no change since too.
         self.lists_unchanged = bool(info.get('since'))
@@ -1554,6 +1554,9 @@ class Source:
         review/gerrit.json), which on_page_load() brings up to date."""
         return redpen.read_json(self.review.folder / f'{self.forge.key}.json', {}) or {}
 
+    def keep_forge_cache(self, cache):
+        redpen.write_atomic(self.review.folder / f'{self.forge.key}.json', json.dumps(cache, ensure_ascii=False).encode())
+
     def push(self, lock):
         """Sends the drafts to the forge, never submitted: to a PR as your pending review (base/github.py's
         push()), each on its lines where GitHub's diff has them, else in the review's text with its place;
@@ -1592,23 +1595,23 @@ class Source:
                 'textLeft': text.get('why') if text.get('act') == 'leave' else None}
 
     def submit(self, event, lock):
-        """Submits the review to the PR, on the user's click alone: a push first, so that your pending
-        review has the drafts and the text as they read here, then what Submit review does on GitHub, as
-        event (COMMENT, APPROVE or REQUEST_CHANGES; base/github.py's submit()). Nothing is submitted where
-        the push failed or left a draft or the text out. Submitted, the drafts it had are GitHub's own
-        threads and the text went with them: the record's copy of GitHub says so at once, and is asked for
-        anew behind the page. Returns the push's answer with {submitted, state, reviewUrl}."""
-        if not self.forge or not self.forge.submits:
-            raise redpen.Refusal(400, 'Not a PR review: nothing is submitted from here.' if not self.forge else self.forge.submit_needs)
-        github = redpen.shared('github')
-        if event not in github.EVENTS:
-            raise redpen.Refusal(400, 'A review is submitted as COMMENT, APPROVE or REQUEST_CHANGES.')
+        """Submits the review to the forge, on the user's click alone, where it takes one from here (its
+        events: a PR's on GitHub): a push first, so that your pending review has the drafts and the text as
+        they read here, then what Submit review does there, as event, one of those. Nothing is submitted
+        where the push failed or left a draft or the text out. Submitted, the drafts it had are the forge's
+        own threads and the text went with them: the record's copy of the forge says so at once
+        (noted_review()), and the forge is asked for anew behind the page. Returns the push's answer with
+        {submitted, state, reviewUrl}."""
+        if not self.forge or not self.forge.events:
+            raise redpen.Refusal(400, self.forge.submit_needs if self.forge else 'Not a PR review: nothing is submitted from here.')
+        if event not in self.forge.events:
+            raise redpen.Refusal(400, f"A review is submitted as {', '.join(self.forge.events[:-1])} or {self.forge.events[-1]}.")
         got = self.push(lock)
         if got['error'] or got['left'] or got['textLeft']:
             return {**got, 'submitted': False}
         try:
-            done = github.submit(*self.forge.ref(), self.of['head'], got['review'], event)
-        except github.Refused as e:
+            done = self.forge.submit(got['review'], event)
+        except self.forge.api.Refused as e:
             return {**got, 'submitted': False, 'error': str(e)}
         with lock:
             drafts = self.drafts()
@@ -1616,10 +1619,7 @@ class Source:
             drafts.pop('last', None)
             self.keep_drafts(drafts)
             cache = self.forge_cache()
-            data = cache.get('data') or {}
-            data['reviews'] = ([r for r in data.get('reviews') or [] if r.get('id') != done['review']] +
-                               [{'id': done['review'], 'state': done['state']}])
-            redpen.write_atomic(self.review.folder / 'github.json', json.dumps({**cache, 'data': data, 'checked': 0}, ensure_ascii=False).encode())
+            self.keep_forge_cache({**cache, 'data': self.forge.noted_review(cache.get('data') or {}, done), 'checked': 0})
         self.on_page_load(lock)
         return {**got, 'submitted': True, 'state': done['state'], 'reviewUrl': done['url']}
 
@@ -1760,49 +1760,30 @@ class Source:
         return any(hunk[at] <= start and end <= hunk[at] + hunk[at + 1] - 1 for hunk in self.shown_hunks(relative))
 
     def settle(self, thread_id, resolved, lock, text=None):
-        """Resolves a PR's thread on GitHub, or reopens it, as its Resolve conversation does, on the user's
-        click alone; the record's copy then says what GitHub answered. Returns {resolved, by}. A CL's thread
-        on Gerrit, which takes nothing from here, is resolved by a reply drafted in it, Gerrit's quick reply
-        "Ack" or "Done" (text), or reopened by one (settled_draft())."""
-        if self.forge and self.forge.settles_by_reply:
-            with lock:
-                return self.settled_draft(thread_id, resolved, text)
-        root = thread_id[3:] if isinstance(thread_id, str) and thread_id.startswith('gh-') else None
-        with lock:
-            named = next((t for t in self.forge_cache().get('threads') or [] if str(t.get('root')) == root), None) \
-                if self.forge else None
-        if not named:
-            raise redpen.Refusal(404, 'GitHub has not named that thread: resolving needs GITHUB_TOKEN.')
-        github = redpen.shared('github')
-        try:
-            got = github.settle(named['id'], resolved)
-        except github.Refused as e:
-            raise redpen.Refusal(502, str(e))
-        with lock:
-            cache = self.forge_cache()
-            for t in cache.get('threads') or []:
-                if t.get('id') == named['id']:
-                    t.update(got)
-            redpen.write_atomic(self.review.folder / 'github.json', json.dumps(cache, ensure_ascii=False).encode())
-        return got
+        """Resolves a thread of the forge's, or reopens it, on the user's click alone, as the forge does it
+        (its settle()): a PR's on GitHub at once, a CL's on Gerrit by a reply drafted in it."""
+        if not self.forge:
+            raise redpen.Refusal(400, 'Not a review of a PR or a CL: it has no thread to resolve.')
+        return self.forge.settle(thread_id, resolved, lock, text)
 
     def settled_draft(self, thread_id, resolved, text=None):
-        """Drafts the reply that resolves a thread of the forge's (a CL's on Gerrit), as Gerrit's quick replies
-        do, "Ack" or "Done" (text, "Done" by default), or reopens it, "Reopened", for the user to post with the
+        """Drafts the reply that resolves a thread of the forge's (a CL's on Gerrit), one of the forge's quick
+        replies (text, the first of them by default), or reopens it, "Reopened", for the user to post with the
         other drafts: the one such draft of the thread, a second click's in place of the first's. A thread
         with a draft of a reply of another kind has its own Resolved to tick (set_resolves()), and takes no
         second. Returns {drafted: its id, resolved}."""
         theirs = next((t for t in self.forge.threads() if t['id'] == thread_id), None)
         if not theirs:
             raise redpen.Refusal(404, f'The {self.forge.change} has no such thread on {self.forge.name}.')
-        if text not in (None, 'Ack', 'Done'):
-            raise redpen.Refusal(400, 'A quick reply is "Ack" or "Done".')
+        quick = self.forge.quick_replies
+        if text is not None and text not in quick:
+            raise redpen.Refusal(400, f"A quick reply is {' or '.join(map(json.dumps, quick))}.")
         drafts = self.drafts()
         if any(c.get('replyTo') == thread_id and 'settles' not in c for c, _ in self.drafted()):
             raise redpen.Refusal(409, 'The thread has a draft of a reply already: tick its Resolved.')
         drafts['comments'] = [c for c in drafts['comments'] if not (c.get('replyTo') == thread_id and 'settles' in c and not c.get('posted'))]
         draft = {**{name: theirs[name] for name in placed_by if theirs.get(name) is not None}, 'id': f'{time.time_ns():x}',
-                 'time': redpen.now(), 'text': (text or 'Done') if resolved else 'Reopened', 'replyTo': thread_id, 'settles': resolved}
+                 'time': redpen.now(), 'text': (text or quick[0]) if resolved else 'Reopened', 'replyTo': thread_id, 'settles': resolved}
         drafts['comments'].append(draft)
         self.keep_drafts(drafts)
         return {'drafted': draft['id'], 'resolved': resolved}
@@ -1886,34 +1867,15 @@ class Source:
         """Asks the forge for the change's comments and the change itself again (its fetch()) and keeps what
         it said in the record (forge_cache()): what it had, where the forge is not reached. Returns it."""
         got = self.forge.api.fetch(*self.forge.ref(), self.forge_cache())
-        redpen.write_atomic(self.review.folder / f'{self.forge.key}.json', json.dumps(got, ensure_ascii=False).encode())
+        self.keep_forge_cache(got)
         return got
 
     def catch_up(self, lock):
-        """Brings the review up to the PR as GitHub has it now, on the user's click (the page's behind):
-        GitHub is asked which branch the PR is for, that branch and the PR's head are fetched into the
-        clone, and the review is made again of their merge base and that head, as the command makes it
-        (revisions_review()), so what was accepted stays. GitHub and git are asked outside the lock, which
-        the record's writing takes. Returns {head, isMoved}: the head the review is of now, and whether it
-        was of another head or base."""
-        if not self.forge or not self.forge.submits:
+        """Brings the review up to the change as its forge has it now, on the user's click (the page's
+        behind), as the forge does it (its catch_up())."""
+        if not self.forge:
             raise redpen.Refusal(400, 'Not a PR review: there is no PR to catch up with.')
-        slug, number = self.forge.ref()
-        told = self.ask_forge()
-        branch = ((told.get('data') or {}).get('pr') or {}).get('base')
-        if not branch:
-            raise redpen.Refusal(502, f"GitHub did not say which branch the PR is for: {told.get('error') or 'no answer'}.")
-        repo = self.of['repo']
-        remote = remote_of(repo, slug)
-        # One at a time: what a fetch brought is read from the clone's FETCH_HEAD.
-        with fetched_lock:
-            tip, head = [fetched(repo, remote, ref) for ref in (branch, f'pull/{number}/head')]
-        base = (redpen.git(repo, 'merge-base', tip, head) or b'').decode().strip()
-        if not base:
-            raise redpen.Refusal(502, f'The PR and {branch} have no commit in common.')
-        with lock:
-            revisions_review(repo, base, head, self.of['pr'], self.of.get('owner'))
-        return {'head': head, 'isMoved': (base, head) != (self.of['base'], self.of['head'])}
+        return self.forge.catch_up(lock)
 
 
 def said_form(text):
@@ -1937,35 +1899,184 @@ def moment(time):
     return found if found.tzinfo else found.replace(tzinfo=datetime.timezone.utc)
 
 
-class GitHub:
-    """A PR's forge, to its review (the Source): what GitHub last said of the PR (review/github.json, as
-    base/github.py's fetch() leaves it), its threads there, and the ways to it. A thread takes a reply
-    from here, a draft as any other; the drafts are pushed there, as the user's pending review, with a
-    token, and a thread is resolved there at a click."""
-    key, name, change = 'github', 'GitHub', 'PR'
-    # Whether the review is submitted from here, once pushed; whether a thread is resolved by a reply
-    # drafted in it, not at a click; and whether the change is the user's own, its files theirs to have changed.
-    submits, settles_by_reply, is_users_change = True, False, False
-    # Where a pushed draft is.
-    held = 'in your pending review on GitHub'
-    # What the user does with the review there, once its comments are in.
-    sends = 'submit'
+class Forge(abc.ABC):
+    """The place a review's change is on, as its review (the Source) and the page have it, whichever it is:
+    what it last said of the change (the record's review/<key>.json, as its client's fetch() leaves it,
+    base/<key>.py), the change's threads there, the ways to them, and what goes there. What the forges have
+    alike is here, and what one alone does is refused here; each (GitHub, Gerrit, listed in forges) says the
+    rest, and a review's comments ask for none of them by its name. Another is a class more there, its client in
+    base/, and its half of the page in page/forges.js, whose words and addresses the page makes itself.
+
+    Each says of itself: key, its client's name and the page's for it; name, as it is read; change, what a
+    change is called there; told_by, what names its change in the review's info ("<place>#<number>");
+    prefix, what a comment's id here has before the forge's own; held, where a pushed draft is; sends, what
+    the user does with the review there, once its comments are in."""
+    key = name = change = told_by = prefix = held = sends = None
+    # What a pushed review may be submitted as from here; none where it is the user's to send there, which
+    # submit_needs then says.
+    events, submit_needs = (), None
+    # The words of a reply that resolves the thread it is drafted in, the first the default; none where a
+    # thread is resolved at a click.
+    quick_replies = ()
+    # Whether the change is the user's own, its files theirs to have changed.
+    is_users_change = False
 
     def __init__(self, source):
         self.source, self.of = source, source.of
         self.api = redpen.shared(self.key)
 
+    @property
+    def settles_by_reply(self):
+        """Whether a thread is resolved by a reply drafted in it, not at a click."""
+        return bool(self.quick_replies)
+
     def ref(self):
-        """The PR's owner/repo and number."""
-        slug, number = self.of['pr'].split('#')
-        return slug, int(number)
+        """The change as its client takes it: a PR's owner/repo and number, a CL's Gerrit host and number."""
+        place, number = self.of[self.told_by].split('#')
+        return place, int(number)
+
+    def data(self):
+        """What the forge last said of the change and its comments, as its client keeps it."""
+        return self.source.forge_cache().get('data') or {}
+
+    @abc.abstractmethod
+    def label(self):
+        """What the change is called: its repository and number."""
+
+    @abc.abstractmethod
+    def facts(self):
+        """What the forge last said of the change itself: {title, state, author, …}."""
+
+    @abc.abstractmethod
+    def can_push(self):
+        """Whether the server has what a push there needs."""
+
+    @abc.abstractmethod
+    def push(self, comments, last, body):
+        """Sends the user's drafts there, never submitted, body the review's text: Source.push() says what of it."""
+
+    def submit(self, review, event):
+        """Submits the review a push made there, as one of events: {review, state, url}."""
+        raise redpen.Refusal(400, self.submit_needs)
+
+    def noted_review(self, data, done):
+        """data(), with the review submit() has just submitted (done) in it."""
+        return data
+
+    @abc.abstractmethod
+    def settle(self, thread_id, resolved, lock, text=None):
+        """Resolves a thread, or reopens it: at once, {resolved, by}, or by a reply drafted, text one of
+        quick_replies, {drafted, resolved}."""
+
+    def catch_up(self, lock):
+        """Makes the review again of the change as the forge has it now: {head, isMoved}, the head it is of
+        then, and whether it was of another head or base."""
+        raise redpen.Refusal(400, f"A {self.change}'s review is not brought up from the page: make it again.")
+
+    def is_behind(self):
+        """Whether the change has commits the review has not; False where that is not told, as of a CL, whose
+        review is of a commit of the clone, which Gerrit's patch sets are not."""
+        return False
+
+    @abc.abstractmethod
+    def url(self):
+        """Where the change is."""
+
+    @abc.abstractmethod
+    def files_url(self, pinned=True):
+        """Where its files are: as the review has them, or (not pinned) as the forge has them now."""
+
+    @abc.abstractmethod
+    def line_url(self, relative, lines):
+        """A file among the change's files, at lines of it: (side, start, end), side R the head's, L the
+        base's; the file alone with none."""
+
+    def file_url(self, relative):
+        """A file among the change's files, as an address to hand on."""
+        return self.line_url(relative, ())
+
+    @abc.abstractmethod
+    def file_listing(self, relative):
+        """What the page makes a file's own line_url() of (lineUrl in page/forges.js), beside prFilesUrl."""
+
+    @abc.abstractmethod
+    def thread_url(self, thread_id):
+        """Where a thread is there, by its id here."""
+
+    def thread_ref(self, thread_id):
+        """A thread as a push names it, by its id here."""
+        return thread_id.removeprefix(self.prefix)
+
+    def takes(self, relative, side, start, end):
+        """Whether the forge takes a comment on those lines of a file of the change, or on the whole of one
+        (no lines): anywhere, but where a forge says otherwise."""
+        return True
+
+    @abc.abstractmethod
+    def review_states(self):
+        """What became of what was pushed, {the id a push gave it: its state there}: PENDING, not sent yet."""
+
+    @abc.abstractmethod
+    def told_threads(self):
+        """The change's threads there in short, by which a draft is told to be posted or overtaken: each {id,
+        its id here; path, its file's, None for one on none; isResolved; comments, [(text, time)], the
+        oldest first}."""
+
+    def said(self):
+        """The change's comments there as is_posted() matches a draft by them, {(thread, text): when it was
+        last said}: each with its thread's id, and a thread's first with its file too (file:<path>), as a
+        draft on lines names no thread."""
+        out = {}
+        for thread in self.told_threads():
+            if thread['path']:
+                text, time = thread['comments'][0]
+                said_at(out, (f"file:{thread['path']}", said_form(text)), time)
+            for text, time in thread['comments']:
+                said_at(out, (thread['id'], said_form(text)), time)
+        return out
+
+    def settled(self):
+        """The change's threads resolved there, {thread id: when it was last said in}, as is_overtaken() takes
+        a draft of a reply that one was answered in since."""
+        out = {}
+        for thread in self.told_threads():
+            if thread['isResolved']:
+                for _, time in thread['comments']:
+                    said_at(out, thread['id'], time)
+        return out
+
+    @abc.abstractmethod
+    def threads(self):
+        """The change's threads there, as the page shows any (shown_thread()), the resolved ones too, each at
+        its lines in the review's texts."""
+
+    def shown_thread(self, ref, where, comments, **told):
+        """One thread as the page shows it, whichever forge it is from, answered by a draft made here
+        (canReply): where, its place in the review's texts, {key, path, side, start, end, quote, …}; its
+        comments, the oldest first, {id, author, time, text, url, isAi, an AI reviewer's}, their ids the
+        forge's own, as ref, the thread's; told, what is said of it: url, the way to it; isResolved, which
+        the page hides till asked; canSettle, whether that is changed from here; note, what else stands
+        beside that way."""
+        return {**where, 'id': f'{self.prefix}{ref}', 'origin': self.name, 'canReply': True, **told,
+                'entries': [{**comment, 'id': f"{self.prefix}{comment['id']}", 'by': self.key} for comment in comments]}
+
+
+class GitHub(Forge):
+    """A PR's forge. The drafts are pushed there as the user's pending review, with a token, which is
+    submitted from here; a thread is resolved there at a click."""
+    key, name, change, told_by, prefix = 'github', 'GitHub', 'PR', 'pr', 'gh-'
+    held, sends = 'in your pending review on GitHub', 'submit'
+
+    @property
+    def events(self):
+        return self.api.EVENTS
 
     def label(self):
         return self.of['pr']
 
     def facts(self):
         """What GitHub last said of the PR: {title, state, author, head, base}."""
-        return (self.source.forge_cache().get('data') or {}).get('pr') or {}
+        return self.data().get('pr') or {}
 
     def can_push(self):
         return bool(os.environ.get('GITHUB_TOKEN'))
@@ -1974,21 +2085,69 @@ class GitHub:
         """The drafts as your pending review on the PR, the review's text at its head (base/github.py's push())."""
         return self.api.push(*self.ref(), self.of['head'], [self.source.pushed_form(c) for c in comments], last, body=body)
 
+    def submit(self, review, event):
+        return self.api.submit(*self.ref(), self.of['head'], review, event)
+
+    def noted_review(self, data, done):
+        return {**data, 'reviews': [r for r in data.get('reviews') or [] if r.get('id') != done['review']] +
+                                   [{'id': done['review'], 'state': done['state']}]}
+
+    def settle(self, thread_id, resolved, lock, text=None):
+        """At once, as GitHub's Resolve conversation does; the record's copy then says what GitHub answered."""
+        with lock:
+            thread = self.thread_ref(thread_id)
+        if not thread:
+            raise redpen.Refusal(404, 'GitHub has not named that thread: resolving needs GITHUB_TOKEN.')
+        try:
+            got = self.api.settle(thread, resolved)
+        except self.api.Refused as e:
+            raise redpen.Refusal(502, str(e))
+        with lock:
+            cache = self.source.forge_cache()
+            for named in cache.get('threads') or []:
+                if named.get('id') == thread:
+                    named.update(got)
+            self.source.keep_forge_cache(cache)
+        return got
+
+    def catch_up(self, lock):
+        """GitHub is asked which branch the PR is for, that branch and the PR's head are fetched into the
+        clone, and the review is made again of their merge base and that head, as the command makes it
+        (revisions_review()), so what was accepted stays. GitHub and git are asked outside the lock, which
+        the record's writing takes."""
+        slug, number = self.ref()
+        told = self.source.ask_forge()
+        branch = ((told.get('data') or {}).get('pr') or {}).get('base')
+        if not branch:
+            raise redpen.Refusal(502, f"GitHub did not say which branch the PR is for: {told.get('error') or 'no answer'}.")
+        repo = self.of['repo']
+        remote = remote_of(repo, slug)
+        # One at a time: what a fetch brought is read from the clone's FETCH_HEAD.
+        with fetched_lock:
+            tip, head = [fetched(repo, remote, ref) for ref in (branch, f'pull/{number}/head')]
+        base = (redpen.git(repo, 'merge-base', tip, head) or b'').decode().strip()
+        if not base:
+            raise redpen.Refusal(502, f'The PR and {branch} have no commit in common.')
+        with lock:
+            revisions_review(repo, base, head, self.of['pr'], self.of.get('owner'))
+        return {'head': head, 'isMoved': (base, head) != (self.of['base'], self.of['head'])}
+
     def url(self):
         return self.api.pr_url(*self.ref())
 
     def files_url(self, pinned=True):
-        """The PR's files there: as the review's head has them, or (not pinned) as GitHub has them now."""
         return self.api.files_url(*self.ref(), self.of['head']) if pinned else self.api.files_url(*self.ref())
 
     def line_url(self, relative, lines):
-        """A file among the PR's files, at lines of it: (side, start, end), side R the head's, L the base's."""
         return self.api.line_url(*self.ref(), self.of['head'], relative, *lines)
 
+    def file_url(self, relative):
+        """Not pinned to the review's head: of the PR as it is when read."""
+        return self.api.line_url(*self.ref(), None, relative)
+
     def thread_url(self, thread_id):
-        """Where a thread of the PR's is on GitHub, by its id here: its first comment's address."""
-        said = (self.source.forge_cache().get('data') or {}).get('review') or []
-        return next((c.get('html_url') for c in said if f"gh-{c.get('id')}" == thread_id), None)
+        """A thread's first comment's address."""
+        return next((c.get('html_url') for c in self.data().get('review') or [] if f"gh-{c.get('id')}" == thread_id), None)
 
     def thread_ref(self, thread_id):
         """A thread as a push names it, GitHub's own id of it, which it tells with a token; None before."""
@@ -2007,42 +2166,30 @@ class GitHub:
         return {'prAnchor': self.api.file_anchor(relative), 'prHunks': self.source.hunks(relative),
                 'prShownHunks': self.source.shown_hunks(relative)}
 
-    def said(self):
-        """The PR's comments on GitHub as is_posted() matches a draft by them, {(thread, text): when it was
-        last said}: each with its thread's id, and a thread's first with its file too (file:<path>), as a
-        draft on lines names no thread. Not the pending review's, which are drafts pushed from here."""
-        data = self.source.forge_cache().get('data') or {}
+    def line_comments(self):
+        """The PR's comments on lines by their threads, {the first's id: [comment, …], the oldest first}, as
+        GitHub gives them. Not the pending review's, which it shows to its author alone: they are drafts
+        pushed from here."""
+        data, out = self.data(), {}
         pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
-        out = {}
-        for c in data.get('review') or []:
-            if c.get('pull_request_review_id') not in pending:
-                text = said_form(c.get('body'))
-                said_at(out, (f"gh-{c.get('in_reply_to_id') or c.get('id')}", text), c.get('created_at'))
-                if not c.get('in_reply_to_id') and c.get('path'):
-                    said_at(out, (f"file:{c['path']}", text), c.get('created_at'))
+        for c in sorted((c for c in data.get('review') or [] if c.get('pull_request_review_id') not in pending),
+                        key=lambda c: c.get('created_at') or ''):
+            out.setdefault(c.get('in_reply_to_id') or c.get('id'), []).append(c)
         return out
 
-    def settled(self):
-        """The PR's threads resolved on GitHub, {thread id: when it was last said in}, as is_overtaken() takes
-        a draft of a reply that one was answered in since. Not the pending review's comments."""
-        cache = self.source.forge_cache()
-        data = cache.get('data') or {}
-        pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
-        resolved = {t.get('root') for t in cache.get('threads') or [] if t.get('resolved')}
-        out = {}
-        for c in data.get('review') or []:
-            root = c.get('in_reply_to_id') or c.get('id')
-            if root in resolved and c.get('pull_request_review_id') not in pending:
-                said_at(out, f'gh-{root}', c.get('created_at'))
-        return out
+    def told_threads(self):
+        resolved = {t.get('root') for t in self.source.forge_cache().get('threads') or [] if t.get('resolved')}
+        # One whose first comment was deleted has the others alone, none of them made on the file.
+        return [{'id': f'gh-{root}', 'path': comments[0].get('path') if comments[0].get('id') == root else None,
+                 'isResolved': root in resolved, 'comments': [(c.get('body'), c.get('created_at')) for c in comments]}
+                for root, comments in self.line_comments().items()]
 
     def review_states(self):
         """The PR's reviews on GitHub, each one's state by its id: a pushed draft's is PENDING until submitted."""
-        return {r.get('id'): r.get('state') for r in ((self.source.forge_cache().get('data') or {}).get('reviews') or [])}
+        return {r.get('id'): r.get('state') for r in self.data().get('reviews') or []}
 
     def is_behind(self):
-        """Whether the PR has commits the review has not: GitHub, asked since the review was last made, named
-        another head than the review's. Asked before that it says nothing, as the review may be of a newer
+        """GitHub, asked since the review was last made, named another head than the review's. Asked before that it says nothing, as the review may be of a newer
         head than the one GitHub named then."""
         cache = self.source.forge_cache()
         head = ((cache.get('data') or {}).get('pr') or {}).get('head')
@@ -2053,31 +2200,19 @@ class GitHub:
         return bool(head) and head != self.of['head'] and (cache.get('fetched') or 0) > made
 
     def threads(self):
-        """The PR's review threads on GitHub, as the page shows threads, each answered by a draft made here
-        (canReply): each on the lines of the
-        head (a comment on GitHub's right side) or the base (its left) it is on, found again by the lines it
-        quotes where the text moved; its comments, the oldest first, each its author's; whether it can be
-        resolved from here (canSettle: GitHub named it, which it does with a token). Not the pending
-        review's (GitHub shows them to its author alone, and they are the drafts here). A resolved one is
-        said to be (isResolved), which the page hides till asked. From the record's review/github.json,
-        which on_page_load() brings up to date."""
-        cache = self.source.forge_cache()
-        data = cache.get('data') or {}
-        pending = {r.get('id') for r in data.get('reviews') or [] if r.get('state') == 'PENDING'}
-        named = {t.get('root'): t for t in cache.get('threads') or []}
-        roots = {}
-        for c in sorted((c for c in data.get('review') or [] if c.get('pull_request_review_id') not in pending),
-                        key=lambda c: c.get('created_at') or ''):
-            roots.setdefault(c.get('in_reply_to_id') or c.get('id'), []).append(c)
+        """Each on the lines of the head (a comment on GitHub's right side) or the base (its left) it is on,
+        found again by the lines it quotes where the text moved (commented_lines()); resolved from here where
+        GitHub named it, which it does with a token."""
+        named = {t.get('root'): t for t in self.source.forge_cache().get('threads') or []}
         out = []
-        for root_id, said in roots.items():
-            root = next((c for c in said if c.get('id') == root_id), said[0])
-            if not root.get('path'):
-                continue
-            out.append({**self.commented_lines(root), 'id': f'gh-{root_id}', 'origin': self.name, 'url': root.get('html_url'),
-                        'canSettle': root_id in named, 'canReply': True, 'isResolved': bool((named.get(root_id) or {}).get('resolved')),
-                        'entries': [{'id': f"gh-{c.get('id')}", 'by': self.key, 'author': (c.get('user') or {}).get('login') or '?',
-                                     'time': c.get('created_at'), 'text': c.get('body') or '', 'url': c.get('html_url')} for c in said]})
+        for root_id, comments in self.line_comments().items():
+            root = next((c for c in comments if c.get('id') == root_id), comments[0])
+            if root.get('path'):
+                out.append(self.shown_thread(
+                    root_id, self.commented_lines(root),
+                    [{'id': c.get('id'), 'author': (c.get('user') or {}).get('login') or '?', 'time': c.get('created_at'),
+                      'text': c.get('body') or '', 'url': c.get('html_url')} for c in comments],
+                    url=root.get('html_url'), canSettle=root_id in named, isResolved=bool((named.get(root_id) or {}).get('resolved'))))
         return out
 
     def commented_lines(self, comment):
@@ -2115,23 +2250,17 @@ class GitHub:
         return {'key': k, 'path': path, **place, 'quote': quote, 'isFile': not end, 'isOutdated': is_outdated}
 
 
-class Gerrit:
-    """A CL's forge, to its review: what Gerrit last said of the change (review/gerrit.json, as
-    base/gerrit.py's fetch() leaves it), its threads there, each found again in the review's texts by the
-    lines it was made on, and the ways to it. Its threads take a reply from here, a draft; the drafts
-    are pushed there as drafts of the user's on the change, with depot_tools' sign-in, or copied out to
-    post by hand; nothing is sent there from here: the user sends their drafts on Gerrit."""
-    key, name, change = 'gerrit', 'Gerrit', 'CL'
-    submits, settles_by_reply, is_users_change = False, True, True
-    sends = 'send'
-    held = 'among your drafts on Gerrit'
+class Gerrit(Forge):
+    """A CL's forge. Its threads are found again in the review's texts by the lines they were made on; the
+    drafts are pushed there as drafts of the user's on the change, with depot_tools' sign-in, or copied out
+    to post by hand; nothing is sent there from here: the user sends their drafts on Gerrit. A thread is
+    resolved by a reply that says so, as Gerrit's quick replies do."""
+    key, name, change, told_by, prefix = 'gerrit', 'Gerrit', 'CL', 'cl', 'gr-'
+    held, sends = 'among your drafts on Gerrit', 'send'
+    quick_replies, is_users_change = ('Done', 'Ack'), True
     submit_needs = 'Nothing is sent on Gerrit from here: push the drafts, then send them there (Reply).'
     # The CL's description as a file of the review, at the repository's top: Gerrit's /COMMIT_MSG.
     message_file = 'COMMIT_MSG'
-
-    def __init__(self, source):
-        self.source, self.of = source, source.of
-        self.api = redpen.shared(self.key)
 
     @staticmethod
     def asked(record, host, number):
@@ -2146,17 +2275,12 @@ class Gerrit:
         redpen.write_atomic(place, json.dumps(told, ensure_ascii=False).encode())
         return told
 
-    def ref(self):
-        """The CL's Gerrit host and number."""
-        host, number = self.of['cl'].split('#')
-        return host, int(number)
-
     def label(self):
         return f"{self.of.get('project') or self.ref()[0]}#{self.ref()[1]}"
 
     def facts(self):
         """What Gerrit last said of the change: {project, number, title, state, author, patchSet, unresolved}."""
-        return (self.source.forge_cache().get('data') or {}).get('change') or {}
+        return self.data().get('change') or {}
 
     def patch_set(self):
         """The CL's latest patch set, as Gerrit last said, which a link to a file there is of."""
@@ -2182,8 +2306,7 @@ class Gerrit:
         (Source.unplaced_why()) is left, saying why."""
         form = {'id': comment['id'], 'body': comment.get('text') or '', 'pushed': comment.get('pushed')}
         if comment.get('replyTo'):
-            said = (self.source.forge_cache().get('data') or {}).get('comments') or []
-            thread = next((t for t in self.api.threads(said) if t['comments'][0]['id'] == self.thread_ref(comment['replyTo'])), None)
+            thread = next((t for t in self.comment_threads() if t['comments'][0]['id'] == self.thread_ref(comment['replyTo'])), None)
             if not thread:
                 return {**form, 'why': 'the thread it answers is no longer on Gerrit'}
             root = thread['comments'][0]
@@ -2211,6 +2334,11 @@ class Gerrit:
                 **({'range': {'start_line': start, 'start_character': 0, 'end_line': end, 'end_character': len(lines[end - 1])}}
                    if len(lines) >= end > 0 else {})}
 
+    def settle(self, thread_id, resolved, lock, text=None):
+        """By the reply that does it there, drafted: nothing is sent."""
+        with lock:
+            return self.source.settled_draft(thread_id, resolved, text)
+
     def at(self):
         return (self.ref()[0], self.of.get('project') or '', self.ref()[1])
 
@@ -2231,55 +2359,30 @@ class Gerrit:
         return self.api.line_url(*self.at(), self.patch_set(), self.named(relative), *lines[:2])
 
     def thread_url(self, thread_id):
-        return self.api.comment_url(*self.at(), thread_id[len('gr-'):])
-
-    def thread_ref(self, thread_id):
-        return thread_id[len('gr-'):]
-
-    def takes(self, relative, side, start, end):
-        """Gerrit takes a comment on any line of a file of the change, and on the whole of one."""
-        return True
+        return self.api.comment_url(*self.at(), self.thread_ref(thread_id))
 
     def file_listing(self, relative):
         """A file's place in the CL's patch set, which the patch set's address goes before (prFilesUrl), a
         slash between them, and a line may follow."""
         return {'prAnchor': urllib.parse.quote(self.named(relative))}
 
-    def said(self):
-        """The CL's comments on Gerrit as is_posted() matches a draft by them, {(thread, text): when it was
-        last said}: each with its thread's id, and a thread's first with its file too (file:<path>, the
-        description's COMMIT_MSG), as a draft on lines names no thread."""
-        out = {}
-        for thread in self.api.threads((self.source.forge_cache().get('data') or {}).get('comments') or []):
-            root = thread['comments'][0]
-            said_at(out, (f"file:{(root.get('path') or '').lstrip('/')}", said_form(root.get('text'))), root.get('time'))
-            for c in thread['comments']:
-                said_at(out, (f"gr-{root['id']}", said_form(c.get('text'))), c.get('time'))
-        return out
+    def comment_threads(self):
+        """The CL's comments by their threads, as base/gerrit.py's threads() puts them together."""
+        return self.api.threads(self.data().get('comments') or [])
 
-    def settled(self):
-        """The CL's threads resolved on Gerrit, {thread id: when it was last said in}, as is_overtaken() takes
-        a draft of a reply that one was answered in since."""
-        out = {}
-        for thread in self.api.threads((self.source.forge_cache().get('data') or {}).get('comments') or []):
-            if not thread['unresolved']:
-                for c in thread['comments']:
-                    said_at(out, f"gr-{thread['comments'][0]['id']}", c.get('time'))
-        return out
+    def told_threads(self):
+        """The description's file as the review names it, COMMIT_MSG."""
+        return [{'id': f"gr-{thread['comments'][0]['id']}", 'path': (thread['comments'][0].get('path') or '').lstrip('/'),
+                 'isResolved': not thread['unresolved'], 'comments': [(c.get('text'), c.get('time')) for c in thread['comments']]}
+                for thread in self.comment_threads()]
 
     def review_states(self):
         """A pushed draft's state by its id on Gerrit: sent, once it is one of the CL's comments there,
         when it is a thread of Gerrit's and no draft here."""
-        return {c.get('id'): 'SENT' for c in (self.source.forge_cache().get('data') or {}).get('comments') or []}
-
-    def is_behind(self):
-        """Not told: the review's head is a commit of the clone, which Gerrit's patch sets are not."""
-        return False
+        return {c.get('id'): 'SENT' for c in self.data().get('comments') or []}
 
     def threads(self):
-        """The CL's comment threads on Gerrit, read only, as the page shows threads, the resolved ones too,
-        each said to be resolved or not (isResolved, and in its note), and resolved or reopened from here by
-        a drafted reply (canSettle, Source.settled_draft()): on the lines of the review's text
+        """Each said to be resolved or not in its note too, and on the lines of the review's text
         that read as the lines it was made on did in its patch set (base/gerrit.py's found()), the patch
         set's text in the head's, its base's in the base's; where no lines read so now, on the line it
         was at, said to be outdated, with the lines as they were, and to be placed (isPlaced): the page leaves
@@ -2301,7 +2404,7 @@ class Gerrit:
         # The file a file the review has not was renamed to, asked once a listing.
         renamed_to = functools.cache(self.renamed_to)
         out = []
-        for thread in gerrit.threads(data.get('comments') or []):
+        for thread in self.comment_threads():
             root = thread['comments'][0]
             notes = ['unresolved' if thread['unresolved'] else 'resolved']
             if root.get('patchSet') and root['patchSet'] != latest:
@@ -2349,14 +2452,12 @@ class Gerrit:
                 where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else
                              {'isOutdated': True, 'isPlaced': True, **{name: place[name] for name in ('before', 'after') if name in place}})
             last = thread['comments'][-1]
-            out.append({'key': k, 'path': path, **where, 'id': f"gr-{root['id']}", 'origin': self.name,
-                        'url': gerrit.comment_url(*self.at(), last['id']), 'canSettle': True, 'canReply': True,
-                        'isResolved': not thread['unresolved'], 'note': ' · '.join(notes),
-                        # An AI reviewer's comment says so in its author's name, for the agent, and by isAi, for the page.
-                        'entries': [{'id': f"gr-{c['id']}", 'by': self.key, 'author': c['author'] + (' (AI)' if c.get('isAi') else ''),
-                                     'time': c['time'], 'text': c['text'], 'url': gerrit.comment_url(*self.at(), c['id']),
-                                     **({'isAi': True} if c.get('isAi') else {})}
-                                    for c in thread['comments']]})
+            out.append(self.shown_thread(
+                root['id'], {'key': k, 'path': path, **where},
+                # An AI reviewer's comment says so in its author's name, for the agent, and by isAi, for the page.
+                [{'id': c['id'], 'author': c['author'] + (' (AI)' if c.get('isAi') else ''), 'time': c['time'], 'text': c['text'],
+                  'url': gerrit.comment_url(*self.at(), c['id']), **({'isAi': True} if c.get('isAi') else {})} for c in thread['comments']],
+                url=gerrit.comment_url(*self.at(), last['id']), canSettle=True, isResolved=not thread['unresolved'], note=' · '.join(notes)))
         return out
 
     def renamed_to(self, old):
@@ -2407,6 +2508,10 @@ class Gerrit:
         return best
 
 
+# The forges a review's change may be on, each by what names it in the review's info (its told_by).
+forges = (GitHub, Gerrit)
+
+
 def remote_of(repo, slug):
     """What git fetches a repository on GitHub from, in a clone: the clone's remote that is it, by its
     name, else its address there."""
@@ -2448,7 +2553,7 @@ def on_head(hunks, start, end):
     """Where the base's lines start..end stand in the head, (start, end), when the diff's hunks
     (hunks_between()) take none of them away: they read the same there, moved by what the hunks before
     them added and took away. None when a hunk takes one of them away. The page does the same for its own
-    links (githubUrl() in page/page.js)."""
+    links (forgeUrl() in page/page.js)."""
     if any(count and first <= end and start <= first + count - 1 for first, count, _, _ in hunks):
         return None
     moved = sum(added - count for first, count, _, added in hunks if (first + count - 1 if count else first) < start)
@@ -2460,7 +2565,7 @@ def taken_away(hunks, start, end):
     them): the first run of them taken away, one hunk's, (start, end). GitHub finds a range of the base's
     lines by its first line, which it knows only if the diff takes it away, and selects up to its last
     only if it takes that one away too; a range that went on to a later hunk's lines would select all
-    between the two, the head's lines put in there too. The page does the same (githubUrl() in
+    between the two, the head's lines put in there too. The page does the same (forgeUrl() in
     page/page.js)."""
     first, count = next((first, count) for first, count, _, _ in hunks if count and first <= end and start <= first + count - 1)
     return max(start, first), min(end, first + count - 1)

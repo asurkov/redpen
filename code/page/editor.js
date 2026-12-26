@@ -999,10 +999,10 @@ export class DiffView {
     const words = commentWords(this.agent, this.delivery, this.canAsk);
     commentButton(bar, words, `${words.title('change')} (r)`, () => this.openBox(this.changeTarget(change)));
     // In a PR's review: the way to the change's lines among the PR's files on GitHub (the page's
-    // githubUrl()); lines taken away, by the line of the text shown they stood at.
-    const url = this.handlers.githubUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
+    // forgeUrl()); lines taken away, by the line of the text shown they stood at.
+    const url = this.handlers.forgeUrl?.({ ...this.changeTarget(change), anchorSide: this.sides.right });
     if (url) {
-      githubButton(bar, () => url, forgeOf(this.delivery));
+      forgeButton(bar, () => url, forgeOf(this.delivery));
     }
     return zone;
   }
@@ -1379,7 +1379,7 @@ export function commentButton(parent, words, title, open, kind) {
 
 // In a PR's or a CL's review, the way to lines among the change's files on its forge (forges.js): url(),
 // where they are there, asked as the button is pressed.
-export function githubButton(parent, url, forge, title = `Open these lines among the ${forge.change}'s files on ${forge.name}`) {
+export function forgeButton(parent, url, forge, title = `Open these lines among the ${forge.change}'s files on ${forge.name}`) {
   const made = button(parent, `${forge.name} ↗`, () => outside.open(url()));
   made.title = title;
   return made;
@@ -1952,7 +1952,7 @@ function draftCard(thread, draft, on) {
   // which takes a quick reply (Ack, Done) away and leaves a written one open (on.setResolves(id, resolved)).
   // The agent's to accept that would resolve it can be left to answer alone, still to accept.
   if (isResolving) {
-    const isQuick = placeOf(thread)?.quickReplies?.includes(draft.text?.trim());
+    const isQuick = placeOf(thread)?.quickReplies.includes(draft.text?.trim());
     button(foot, 'Reopen', () => (isQuick ? on.uncomment(draft.id) : on.setResolves?.(draft.id, false)), 'quiet').title = isQuick
       ? `Take "${draft.text.trim()}" away: the thread is open again` : 'Leave the thread open: the reply stays, a draft to edit';
   } else {
@@ -2153,28 +2153,15 @@ function capped(row, said, id) {
 const settlesWords = thread => ({ true: ' that resolves the thread', false: ' that reopens the thread' }[thread.settles] || '');
 
 // A thread's foot where it is from elsewhere (a PR's on GitHub, a CL's on Gerrit, a Google Doc's): a way to
-// the thread there, where it has one; and Resolve where it can be resolved from here (settle(id, resolved)):
-// on GitHub at the click. On Gerrit, where a reply resolves its thread, an open thread has Gerrit's quick
-// replies instead, Ack and Done, each a draft of that reply with its Resolved ticked (settle(id, true, word)),
-// posted there by hand; none while the thread has a draft of a reply (replied), whose own Resolved says it.
+// the thread there, where it has one; and, where it can be resolved from here (canSettle), what does it, as its
+// place says (settling() in forges.js), each asked for by settle(id, resolved, word): on GitHub Resolve, done at
+// the click; on Gerrit, where a reply resolves its thread, its quick replies, Ack and Done, each drafted.
 export function elsewhereFoot(foot, thread, settle) {
   if (thread.url || thread.lineUrl) {
     foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
   }
-  const place = placeOf(thread);
-  if (place?.quickReplies) {
-    if (thread.canSettle && !thread.isResolved && !thread.replied) {
-      for (const word of place.quickReplies) {
-        button(foot, word, () => settle(thread.id, true, word), 'quiet').title
-          = `Draft "${word}", which resolves the thread once you post it on ${thread.origin}`;
-      }
-    }
-    return;
-  }
-  if (thread.canSettle) {
-    const isResolved = Boolean(thread.isResolved);
-    button(foot, isResolved ? 'Reopen' : 'Resolve', () => settle(thread.id, !isResolved), 'quiet').title
-      = placeOf(thread).settleTitle(isResolved);
+  for (const { label, title, resolved, word } of thread.canSettle ? placeOf(thread).settling(thread) : []) {
+    button(foot, label, () => settle(thread.id, resolved, word), 'quiet').title = title;
   }
 }
 

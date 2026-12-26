@@ -834,8 +834,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   compact, one text of two lines at most, cut at the end of the second (`.rowText`, `-webkit-line-clamp`):
   its place, a link to its lines on the page (`#<path>:<start>-<end>`, as any link
   into the page; a click shows the comment there, Cmd-click opens the page apart), then its chip, whose turn it is
-  and the next step, what it is in words (Your reply to @ann, Claude's draft for GitHub, Discussion with Claude,
-  @ann on GitHub) and its last word, its lines run together; at the end of the
+  and the next step, what it is in words (Claude's draft for GitHub, Discussion with Claude, @ann on GitHub; of a
+  reply, whose row is under the one it answers, Your reply · resolves it, the whole under the pointer) and its last word, its lines run together; at the end of the
   second line **GitHub ↗** to its lines among the PR's files (at the review's head: `R` the head's lines,
   `L` the base's; for a line no hunk of the diff has, GitHub opens the file's diff), and on a draft its own
   **Copy** and **✕** (`.rowEnds`, a float the words flow round).
@@ -881,7 +881,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   GitHub (with `GITHUB_TOKEN` in the server's environment): what it is submitted as, **Comment**,
   **Approve** or **Request changes**; **Submit…**, which asks once more, as a submitted review is not
   taken back, then pushes the drafts and the text and submits the review (`Source.submit()`, the page's
-  POST `/github-submit`; `submit()` in `base/github.py`: your pending review's `…/events`, or with
+  POST `/forge-submit`; `submit()` in `base/github.py`: your pending review's `…/events`, or with
   nothing pending a review of the event alone); and **Push as pending**, which leaves it for you to
   submit there. Nothing is submitted where the push failed or left a draft or the text out, and
   GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
@@ -922,9 +922,18 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
 ### A review of a Gerrit CL
 
 `review.py --git REPO --cl CL [--head REV] [--base REV]` reviews a CL's commit against its parent as a
-review of two revisions, with Gerrit as its forge where a PR's has GitHub (`base/gerrit.py`; `class Gerrit`
-beside `class GitHub` in `code/plugins/revisions.py`). What is said above of a PR's review holds of a CL's,
-in Gerrit's words (`code/page/forges.js` names each forge to the page), but for what follows.
+review of two revisions, with Gerrit as its forge where a PR's has GitHub. What is said above of a PR's
+review holds of a CL's, in Gerrit's words, but for what follows.
+
+A forge is a plug-in with three parts, and the comments, their drafts and what is sent go through it, whichever
+it is; by name are only how a review is opened (`--pr`, `--cl`) and what a CL alone has, its work tree's view and
+its patch sets'. The parts: a client (`base/github.py`, `base/gerrit.py`), a `Forge` on the server (`class GitHub`, `class Gerrit` in
+`code/plugins/revisions.py`) and a member of `forges` on the page (`code/page/forges.js`). `Forge` says what a
+review asks of one (its abstract methods), holds what they have alike (a thread's form, `shown_thread()`;
+which drafts are posted or overtaken there, `said()` and `settled()`, by `told_threads()`), and refuses what
+one alone does (`submit()`, `catch_up()`). The page's has the words, the lines' addresses (`lineUrl()`) and
+what settles a thread (`settling()`). Another forge is one more of each, listed in `forges` at both ends;
+`code/tests/test_forges.py` holds the two ends to one another.
 
 - `CL` is the change's number, its URL on a Gerrit host or `crrev.com/c/N` (`named()`); a number alone is
   on the host depot_tools keeps for its branch (`branch.<name>.gerritserver`), else on
@@ -1001,8 +1010,8 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   of the review the commit has not, of the same kind, whose text is most like the commit's, half alike at
   least), its note saying the name it was made on.
 - Where a PR's thread has **Resolve**, an open CL's thread has Gerrit's quick replies, **Ack** and
-  **Done** (`elsewhereFoot()` in `editor.js`, by the forge's `quickReplies` in `forges.js`), each a draft
-  of the reply that resolves it (POST `/github-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
+  **Done** (`elsewhereFoot()` in `editor.js`, by the forge's `settling()` in `forges.js`), each a draft
+  of the reply that resolves it (POST `/forge-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
   `settles`), one for a thread, which the user posts on Gerrit. A thread with a draft of a reply
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
 - A thread whose last draft of a reply is the agent's (`draftedBy`, which Accept and Edit take off, and a rewording by
@@ -1043,12 +1052,12 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   files, so none goes into a review's text for want of a hunk.
 - A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
   with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
-  (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/github-push`, `Source.push()`, which asks
+  (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/forge-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft still one here
   (`Source.waiting_drafts()`: not posted nor overtaken on the forge, a PR's as a CL's) that is the user's (`accepted_drafts()`) goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
   `in_reply_to`, `message`, `unresolved`), still yours to send there; nothing is sent from here, and
-  POST `/github-submit` is refused. A reply is put under its thread's last comment, on the thread's
+  POST `/forge-submit` is refused. A reply is put under its thread's last comment, on the thread's
   patch set and line, and leaves the thread resolved or not as it was unless it settles it
   (`Gerrit.pushed_input()`); another draft is on the lines its text stands at in the latest patch set,
   which the review's head must be (the change's `revision`). What a push made of a draft is kept with it
@@ -1075,7 +1084,7 @@ in Gerrit's words (`code/page/forges.js` names each forge to the page), but for 
   the chip at its head (`draftCard()`, `threadTurn()`): **To accept**, the agent's, with **Accept**; **To post**, once it is the user's, accepted, reworded
   or their own (what posts it shows on hover, `forges.js`'s `readyTitle`); **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
   GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
-  says of either forge's push is in `forges.js` (`held`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
+  says of either forge's push is in `forges.js` (`heldIn`, `holding`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,
   each with its id and whose it is; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one

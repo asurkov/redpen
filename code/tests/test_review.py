@@ -2018,7 +2018,7 @@ class Revisions(unittest.TestCase):
         # GitHub was not asked yet: nothing of the PR's title, state or author.
         self.assertFalse({'prTitle', 'prState', 'prAuthor'} & set(listing))
         # Copy's link of the file is that place among the PR's files as they are now.
-        links = [option['text'] for option in review.copy_options(str(self.top / 'a.md'), self.rv.source.listing_extra()) if option['id'] == 'pr']
+        links = [option['text'] for option in review.copy_options(str(self.top / 'a.md'), self.rv.source.listing_extra(), self.rv.source.forge) if option['id'] == 'pr']
         self.assertEqual(links, [f'https://github.com/me/docs/pull/7/files#{anchor}'])
         # Two revisions that are no PR's have none of it.
         plain = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, None, '')).listing()
@@ -2848,7 +2848,7 @@ class GerritChange(unittest.TestCase):
         at = 'https://gerrit.example.com/c/proj/src/+/77'
         self.assertEqual([listing[name] for name in ('title', 'delivery', 'forge', 'pr', 'prUrl', 'prFilesUrl', 'prTitle', 'prState', 'canPush')],
                          ['proj/src#77', 'gerrit', 'gerrit', 'proj/src#77', at, f'{at}/3', 'Add things', 'open', False])
-        links = [option['text'] for option in review.copy_options(str(self.top / 'a.cc'), self.rv.source.listing_extra()) if option['id'] == 'pr']
+        links = [option['text'] for option in review.copy_options(str(self.top / 'a.cc'), self.rv.source.listing_extra(), self.rv.source.forge) if option['id'] == 'pr']
         self.assertEqual(links, [f'{at}/3/a.cc'])
 
     def test_its_threads_on_gerrit_stand_at_their_lines_resolved_or_not(self):
@@ -3662,7 +3662,7 @@ class GerritChange(unittest.TestCase):
             with self.assertRaises(self.gerrit.Refused):
                 self.gerrit.token('gerrit.example.com')
         for sent in (lambda: self.rv.source.submit('COMMENT', threading.Lock()),
-                     lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-submit', {})):
+                     lambda: review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'forge-submit', {})):
             with self.assertRaises(review.Refusal) as refused:
                 sent()
             self.assertIn('Nothing is sent on Gerrit from here', str(refused.exception))
@@ -3670,7 +3670,7 @@ class GerritChange(unittest.TestCase):
     def test_push_saves_the_drafts_as_your_drafts_on_the_cl_a_reply_in_its_thread_never_sent(self):
         files = listed(self.rv)
         reply = self.rv.comment({'key': files['a.cc']['key'], 'side': 'disk', 'start': 4, 'end': 4, 'text': 'Kept.', 'thread': 'gr-c4'})
-        done = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-resolve', {'id': 'gr-c1', 'resolved': True})
+        done = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'forge-resolve', {'id': 'gr-c1', 'resolved': True})
         ranged = self.rv.comment({'key': files['a.cc']['key'], 'side': 'disk', 'start': 2, 'end': 3, 'quote': 'TWO\nnew', 'text': 'Both?'})
         whole = self.rv.comment({'key': files['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': '', 'isFile': True, 'text': 'Why this file?'})
         on_text = self.rv.comment({'key': files['COMMIT_MSG']['key'], 'side': 'disk', 'start': 9, 'end': 9, 'quote': 'Body line.', 'text': 'Say more.'})
@@ -3795,7 +3795,7 @@ class GerritChange(unittest.TestCase):
         self.assertIn("made on the work tree's lines", got['left'][0])
 
     def test_resolving_a_gerrit_thread_drafts_the_reply_that_does_it_once_for_the_thread(self):
-        got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'github-resolve', {'id': 'gr-c4', 'resolved': True})
+        got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'forge-resolve', {'id': 'gr-c4', 'resolved': True})
         self.assertEqual(got['resolved'], True)
         mine = [c for c in self.rv.source.drafts()['comments'] if c.get('replyTo') == 'gr-c4']
         self.assertEqual([(c['id'], c['text'], c['settles']) for c in mine], [(got['drafted'], 'Done', True)])

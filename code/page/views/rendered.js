@@ -10,7 +10,7 @@
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
 import { DocSearch } from '../docsearch.js';
 import { inertBody, RenderedView, renderedSpecs } from '../rendered.js';
-import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, modeNames, threadTurn } from '../editor.js';
+import { actionPair, button, commentButton, commentWords, draftEdit, forgeButton, isNestedReply, modeNames, threadTurn } from '../editor.js';
 import { forgeOf } from '../forges.js';
 import { linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines } from '../places.js';
 import { byId, span } from '../ui.js';
@@ -664,14 +664,14 @@ function fillChip(chip) {
   // Lines no hunk of the PR's diff has, unchanged and far from a change, GitHub does not go to: the
   // tooltip says the link opens the file's diff. So it does for text whose lines in the source are not
   // known (what a spec's render adds of its own, say), and the tooltip says that.
-  const github = () => {
-    if (shell.githubUrl(null)) {
+  const forgeWay = () => {
+    if (shell.forgeUrl(null)) {
       const target = renderedTarget();
       const forge = forgeOf(state.delivery);
       const files = `among the ${forge.change}'s files on ${forge.name}`;
-      githubButton(chip, () => shell.githubUrl(renderedTarget()), forge,
+      forgeButton(chip, () => shell.forgeUrl(renderedTarget()), forge,
         !target ? `Open this doc ${files}, at its top: where this text is in the source is not known`
-          : shell.isOffGitHubDiff(target)
+          : shell.isOffForgeDiff(target)
             ? `Open this doc's diff ${files}, at its top: these lines are unchanged and outside the diff ${forge.name} shows`
             : `Open the lines of the source this comes from ${files}`);
     }
@@ -681,7 +681,7 @@ function fillChip(chip) {
       return false;
     }
     revise(`${words.title('selection')} (r)`, !renderedTarget(), true);
-    github();
+    forgeWay();
     return true;
   }
   if (!change) {
@@ -751,7 +751,7 @@ function fillChip(chip) {
   } else if (mode === 'since') {
     button(chip, 'Whole change', () => showMode('diff')).title = 'Show the doc\'s changes whole again, from the doc before the review (d)';
   }
-  github();
+  forgeWay();
   if (home) {
     // Which of the spec's files it is of: where what is done to it is done, where a comment on it goes.
     chip.append(Object.assign(span('said', `in ${shortened(home.file, workRoot())}`), {

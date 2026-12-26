@@ -1,7 +1,7 @@
 // The review page: the session's files, the one open in the diff editor, and what is done to them.
 import { DiffView, button, commentWords, draftEdit, draftTitle, isNestedReply, loaded, marked, modeButtons, openFolded, threadBox, threadTurn, turnChip, whoSaid } from './editor.js';
 import { addDrawer, closeDrawer, showDrawer, startDrawers } from './drawers.js';
-import { forgeOf, forges } from './forges.js';
+import { forgeOf } from './forges.js';
 import { between, headingLine, isRewrite, standingPlace } from './places.js';
 import { actOnClick, byId, copied, outside, span, toggleMenu } from './ui.js';
 import { keepChoice, keptChoices, pickView } from './views/index.js';
@@ -1480,8 +1480,8 @@ function docMenu() {
   // A PR's review: the PR on GitHub, and the open doc among its files there.
   if (state.pr) {
     items.push(null, { label: `Open the ${forge().change} on ${forge().name} ↗`, note: state.pr.name, title: prWords(), act: () => openApart(state.pr.url) });
-    if (githubUrl(null)) {
-      items.push({ label: `This doc in the ${forge().change} ↗`, title: `This doc's changes among the ${forge().change}'s files on ${forge().name}`, act: () => openApart(githubUrl(null)) });
+    if (forgeUrl(null)) {
+      items.push({ label: `This doc in the ${forge().change} ↗`, title: `This doc's changes among the ${forge().change}'s files on ${forge().name}`, act: () => openApart(forgeUrl(null)) });
     }
   }
   // The header's way between the rounds, which the doc page has not.
@@ -2011,10 +2011,9 @@ const turnOf = thread => threadTurn(thread, replyDraftOf(thread), state.agent);
 const replyDraftOf = thread => (thread.replied ? state.threads.find(other => other.id === thread.replied) : undefined);
 
 // The forge of the review's change (forges.js): GitHub for a PR's review, Gerrit for a CL's, as the
-// review's delivery says; GitHub's words in a review of neither, which shows none of them. What is said
-// below of a PR's review and of GitHub holds of a CL's and of Gerrit, in their words, but for what is
-// pushed: nothing is to Gerrit, whose drafts are copied out.
-const forge = () => forgeOf(state.delivery) || forges.github;
+// review's delivery says; none in a review of neither, which draws nothing of what follows. What is said
+// below of a PR's review and of GitHub holds of a CL's and of Gerrit, in the forge's own words.
+const forge = () => forgeOf(state.delivery);
 
 // What the review's threads are called: a PR review's are comments, drafts for GitHub and GitHub's own.
 function threadWord(count) {
@@ -2652,7 +2651,7 @@ function drawList() {
       const box = fold.appendChild(pageThread(thread, writing, {
         placeholder: pageWords().placeholder('folder'),
         // A PR's goes into the review's text, a folder having no line.
-        inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
+        inText: forge()?.needsLines ? 'place' : null,
         send: (text, asked) => commentFolder(folder.path, text, thread?.id, asked),
         unsent: { id: `folder:${folder.path}`, kind: 'folder', path: folder.path, where: `Folder: ${folderShown(folder.path)}` },
         cancel: () => {
@@ -3298,9 +3297,7 @@ function reviewFoot(review, count) {
   if (!review.canPush) {
     row.before(Object.assign(document.createElement('p'), {
       className: 'none',
-      textContent: `${forge().pushNeeds}. ${forge().copiesAll
-        ? `To post the review by hand, copy its text and its comments together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the ${forge().change}.`
-        : `To post them by hand, copy each with its own Copy and paste it in its thread or at its lines on ${forge().name}.`}`,
+      textContent: `${forge().pushNeeds}. ${forge().byHand}`,
     }));
     row.append(span('spring', ''));
     if (state.pr) {
@@ -3308,7 +3305,7 @@ function reviewFoot(review, count) {
     }
     return foot;
   }
-  if (!forge().pushes) {
+  if (!forge().takesReview) {
     // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone.
     row.append(span('spring', ''));
     button(row, `Push ${count - unaccepted} to ${forge().name}`, push, 'main').title = forge().pushTitle;
@@ -3323,7 +3320,7 @@ function reviewFoot(review, count) {
     const whose = (pushedUnaccepted ? ` ${pushedUnaccepted} of the comments ${pushedUnaccepted === 1 ? `is ${state.agent}'s draft` : `are ${state.agent}'s drafts`} you have not accepted.` : '')
       + (unaccepted ? ` ${unaccepted} of ${state.agent}'s drafts, not accepted, ${unaccepted === 1 ? 'stays' : 'stay'} here.` : '');
     foot.prepend(Object.assign(document.createElement('p'), {
-      textContent: `Submit the review on GitHub ${event.as}${with_ ? `, with ${with_}` : ', with no word'}?${whose} Everyone on the PR sees it from then on, and it is not taken back from here.`,
+      textContent: `Submit the review on ${forge().name} ${event.as}${with_ ? `, with ${with_}` : ', with no word'}?${whose} Everyone on the ${forge().change} sees it from then on, and it is not taken back from here.`,
     }));
     row.append(span('spring', ''));
     button(row, 'Cancel', () => askSubmit(false), 'quiet');
@@ -3341,9 +3338,9 @@ function reviewFoot(review, count) {
   }))), 'quiet');
   choosing.title = 'What the review is submitted as';
   choosing.setAttribute('aria-haspopup', 'menu');
-  button(row, 'Submit…', () => askSubmit(true), 'main').title = `Push the text and the comments to your pending review, and submit it on GitHub ${event.as}: asks once more`;
+  button(row, 'Submit…', () => askSubmit(true), 'main').title = `Push the text and the comments to your pending review, and submit it on ${forge().name} ${event.as}: asks once more`;
   row.append(span('spring', ''));
-  button(row, 'Push as pending', push, 'quiet').title = 'Send the text and the comments to your pending review, which GitHub shows you alone until you submit it there';
+  button(row, 'Push as pending', push, 'quiet').title = `Send the text and the comments to your pending review, which ${forge().name} shows you alone until you submit it there`;
   return foot;
 }
 
@@ -3358,9 +3355,9 @@ function submitReview() {
   return queued(async () => {
     state.isSubmitAsked = false;
     try {
-      const { submitted, pushed, left, error, textLeft, reviewUrl, url } = await asked('/github-submit', { event: state.reviewEvent });
+      const { submitted, pushed, left, error, textLeft, reviewUrl, url } = await asked('/forge-submit', { event: state.reviewEvent });
       if (submitted) {
-        toast(`Submitted on GitHub ${reviewEvents[state.reviewEvent].as}`, reviewUrl ? 'Open it ↗' : null, () => openApart(reviewUrl));
+        toast(`Submitted on ${forge().name} ${reviewEvents[state.reviewEvent].as}`, reviewUrl ? 'Open it ↗' : null, () => openApart(reviewUrl));
       } else {
         const said = [error || '', left.length ? `${left.length} comment${left.length === 1 ? '' : 's'} not pushed: ${left[0]}` : '', textLeft || ''];
         toast(`Not submitted: ${said.filter(Boolean).join('; ')}`, pushed ? 'Your pending review ↗' : null, () => openApart(url));
@@ -3465,7 +3462,7 @@ function itemThread(item, index) {
   return [pageThread(thread, writing, {
     placeholder: pageWords().placeholder('item'),
     // A PR's goes into the review's text, an item having no line.
-    inText: forgeOf(state.delivery)?.pushes ? 'place' : null,
+    inText: forge()?.needsLines ? 'place' : null,
     send: (text, asked) => commentItem(index, item, text, thread?.id, asked),
     unsent: { id: `item:${item.title}`, kind: 'item', title: item.title, where: `Overview: ${item.title}` },
     cancel: () => {
@@ -3676,7 +3673,7 @@ function drawPr(listing) {
     }
     if (pr.isBehind) {
       const behind = Object.assign(document.createElement('button'), { className: 'state again', textContent: 'behind ↻',
-        title: 'Behind: the PR has commits this review has not. Click to read the PR again as GitHub has it now: what you accepted stays' });
+        title: `Behind: the ${forge().change} has commits this review has not. Click to read the ${forge().change} again as ${forge().name} has it now: what you accepted stays` });
       behind.addEventListener('click', catchUpWithPr);
       words.push(behind);
     }
@@ -3697,9 +3694,8 @@ function catchUpWithPr() {
   }
   return queued(async () => {
     try {
-      const { head, isMoved } = await asked('/github-catch-up', {});
-      toast(isMoved ? `The review is of the PR as GitHub has it now, at ${head.slice(0, 7)}: what you accepted stays`
-        : 'The review is of the PR as GitHub has it already');
+      const { head, isMoved } = await asked('/forge-catch-up', {});
+      toast(`The review is of the ${forge().change} as ${forge().name} has it ${isMoved ? `now, at ${head.slice(0, 7)}: what you accepted stays` : 'already'}`);
     } catch (error) {
       toast(error.message);
     }
@@ -3714,38 +3710,28 @@ function catchUpWithPr() {
 function prWords() {
   const { name, title, state: stateWord, author, isBehind } = state.pr;
   const facts = [stateWord, author && `by ${author}`].filter(Boolean).join(', ');
-  const behind = isBehind && 'Behind: the PR has commits this review has not';
+  const behind = isBehind && `Behind: the ${forge().change} has commits this review has not`;
   return [title, facts, behind, `Open ${name} on ${forge().name}`].filter(Boolean).join('\n');
 }
 
 // Where the open file, or the file target names (key: a rendered spec's other file), is among the PR's
 // files on GitHub, as the review's head has them (the listing's prFilesUrl, then the file's prAnchor), at
-// the lines of a place in it where it names some (target: {side, start, end}, as a comment is on them): the head's lines R, the base's L, as line_url() in
-// ../../base/github.py makes them; lines taken away from a text that is neither's, by the head's line they
+// the lines of a place in it where it names some (target: {side, start, end}, as a comment is on them), the
+// head's lines or the base's, addressed as the forge does (lineUrl() in forges.js); lines taken away from a text that is neither's, by the head's line they
 // stood at (anchor, with anchorSide the head's). The base's lines that read the same in the head are
 // linked by the head's, as GitHub finds an unchanged line by those alone: the lines no hunk of the file's
 // diff takes away (the file's prHunks, each [first, count, first, count], the base's lines then the
 // head's), moved by what the hunks before them added and took away, as on_head() in
 // ../plugins/revisions.py does it. Of the base's lines the diff takes away in part, the first run taken
 // away is linked, one hunk's, as GitHub finds a range of them by such lines alone (taken_away() there).
-// The file alone with no such lines; none in a review of no PR. A CL's file on Gerrit: in the CL's latest
-// patch set (prFilesUrl), by its path there (prAnchor), at the first of the lines, the base's with a b
-// before it, as line_url() in ../../base/gerrit.py makes them.
-function githubUrl(target) {
+// The file alone with no such lines; none in a review of no PR.
+function forgeUrl(target) {
   const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
-  if (!state.pr?.filesUrl || !file?.prAnchor) {
-    return null;
-  }
-  const [letter, start, end] = githubLines(file, target) || [];
-  if (!forge().pushes) {
-    return `${state.pr.filesUrl}/${file.prAnchor}${letter ? `#${letter === 'L' ? 'b' : ''}${start}` : ''}`;
-  }
-  const lines = letter ? `${letter}${start}${end > start ? `-${letter}${end}` : ''}` : '';
-  return `${state.pr.filesUrl}#${file.prAnchor}${lines}`;
+  return state.pr?.filesUrl && file?.prAnchor ? forge().lineUrl(state.pr.filesUrl, file.prAnchor, forgeLines(file, target) || undefined) : null;
 }
 
-// The lines githubUrl() names of a place in a file, [L or R, first, last]; none for a place with no lines.
-function githubLines(file, target) {
+// The lines forgeUrl() names of a place in a file, [L or R, first, last]; none for a place with no lines.
+function forgeLines(file, target) {
   let { side, start, end } = target || {};
   // GitHub's alone, by the file's hunks: Gerrit goes to any line of the base's text.
   if (side === 'orig' && start && file.prHunks) {
@@ -3764,12 +3750,12 @@ function githubLines(file, target) {
     : target?.anchorSide === 'disk' && target.anchor ? ['R', target.anchor, target.anchor] : null;
 }
 
-// Whether GitHub, given githubUrl(target), opens the file's diff at its top and not the lines: the first
+// Whether GitHub, given forgeUrl(target), opens the file's diff at its top and not the lines: the first
 // of the lines it names is in no hunk of the file's diff as GitHub shows it (the file's prShownHunks, each
 // with its context), and it goes to no other line. The link's tooltip says so.
-function isOffGitHubDiff(target) {
+function isOffForgeDiff(target) {
   const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
-  const [letter, start] = (file?.prShownHunks && githubLines(file, target)) || [];
+  const [letter, start] = (file?.prShownHunks && forgeLines(file, target)) || [];
   const at = letter === 'L' ? 0 : 2;
   return Boolean(letter) && !file.prShownHunks.some(hunk => hunk[at] <= start && start <= hunk[at] + hunk[at + 1] - 1);
 }
@@ -3782,8 +3768,7 @@ function isOffGitHubDiff(target) {
 // a review of no PR.
 function inTextWhy(target) {
   const hunks = state.files.find(file => file.key === (target?.key ?? state.key))?.prShownHunks;
-  // Gerrit takes a comment on any line, and on a whole file.
-  if (!forgeOf(state.delivery)?.pushes || !target) {
+  if (!forge()?.needsLines || !target) {
     return null;
   }
   if (target.isFile) {
@@ -3940,11 +3925,13 @@ function threadState(thread) {
 }
 
 // What a PR review's comment is, in its row of the Comments drawer, after its chip, which says what is to be done
-// with it: whose draft and whom it answers, a discussion with the agent, or a thread on the forge by who said the
-// last of it, whether its lines were edited since (outdated), and whether its draft of a reply is the row under it.
+// with it: whose draft it is and what a reply does to its thread, short, as whom it answers is in the row over it;
+// a discussion with the agent; or a thread on the forge by who said the last of it, whether its lines were edited since (outdated), and whether its draft of a reply is the row under it.
 function threadWhose(thread) {
   const reply = replyDraftOf(thread);
-  return thread.goesTo ? draftTitle(thread).join('')
+  const ends = { true: 'resolves', false: 'reopens' }[thread.settles];
+  return thread.replyTo ? [draftTitle(thread)[0], ends && `${ends} ${isNestedReply(thread, state.threads) ? 'it' : 'its thread'}`].filter(Boolean).join(' · ')
+    : thread.goesTo ? draftTitle(thread).join('')
     : !thread.origin ? `Discussion with ${state.agent}`
       : [`${whoSaid(thread.entries.at(-1), state.agent)} on ${thread.origin}`, thread.isOutdated && 'outdated',
         reply && `${reply.entries[0].draftedBy ? `${reply.entries[0].draftedBy}'s` : 'your'} reply below`].filter(Boolean).join(' · ');
@@ -4166,7 +4153,8 @@ function renderComments() {
     const said = thread.entries.length > 1 ? ` · ${thread.entries.length} said` : '';
     // A thread an AI reviewer said in, AI after its chip, in the colour it has in the thread (thread.css).
     const aiChips = thread.entries.some(entry => entry.isAi) ? [span('ai', 'AI')] : [];
-    text.append(...(isAnsweredBelow ? [] : [turnChip(turn)]), ...aiChips, span('state', `${threadWhose(thread)}${said}`));
+    text.append(...(isAnsweredBelow ? [] : [turnChip(turn)]), ...aiChips,
+      Object.assign(span('state', `${threadWhose(thread)}${said}`), { title: thread.goesTo ? draftTitle(thread).join('') : '' }));
     text.appendChild(span('note', last.text.trim().replace(/\s+/g, ' '))).title = last.text.trim();
     if (!head.childElementCount) {
       head.remove();
@@ -4213,6 +4201,9 @@ function drawResolvedButton() {
   const count = state.allThreads.filter(thread => thread.isResolved).length;
   const toggle = byId('resolvedButton');
   toggle.hidden = !count;
+  if (toggle.hidden) {
+    return;
+  }
   toggle.textContent = `Resolved · ${count}`;
   toggle.setAttribute('aria-pressed', String(state.showResolved));
   toggle.title = state.showResolved ? `Hide the ${count} threads resolved on ${forge().name}` : `Show the ${count} threads resolved on ${forge().name}`;
@@ -4224,6 +4215,9 @@ function drawResolvedButton() {
 function drawCopyAllButton() {
   const copying = byId('copyAllButton');
   copying.hidden = !state.toPush || forge().copiesAll;
+  if (copying.hidden) {
+    return;
+  }
   copying.title = `Copy the ${state.toPush} draft${state.toPush === 1 ? '' : 's'} to ${forge().send} as one Markdown text, each with its place linked to its thread or its lines on ${forge().name}: for a chat or a mail, not to paste on the ${forge().change}`;
 }
 
@@ -4304,6 +4298,9 @@ function drawPush() {
   // Where it cannot push, it copies them all, on a forge that takes them so (copiesAll); else a draft's
   // own Copy is the way.
   pushing.hidden = !state.toPush || (!state.canPush && !forge().copiesAll);
+  if (pushing.hidden) {
+    return;
+  }
   // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
   pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ` to ${forge().name}`)]
     : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
@@ -4335,16 +4332,16 @@ async function copyDrafts() {
       if (toAccept) {
         return toast(`Nothing to copy: ${toAccept}`);
       }
-      return toast(`${forge().held[0].toUpperCase()}${forge().held.slice(1)} ${forge().pushes ? 'has' : 'have'} every draft as it reads: nothing to copy.`);
+      return toast(`${forge().holding[0].toUpperCase()}${forge().holding.slice(1)} every draft as it reads: nothing to copy.`);
     }
     if (!await copied(text)) {
       return toast('Copying failed: the page could not reach the clipboard');
     }
     // A suggestion replaces the lines its comment is made on, and GitHub's + makes a comment on one line.
     const isRanged = state.threads.some(thread => thread.goesTo && thread.end > thread.start && thread.entries.at(-1).text.includes('```suggestion'));
-    const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines${forge().pushes ? '' : ' or its thread'}` : '';
+    const drafts = count ? `${count} draft${count === 1 ? '' : 's'}, each with the link to its lines or its thread` : '';
     const said = [`Copied ${[hasText ? 'the review\'s text' : '', drafts].filter(Boolean).join(' and ')}`,
-      left ? `left out ${left} ${forge().held} ${forge().pushes ? 'has' : 'have'}` : '', toAccept,
+      left ? `left out ${left} ${forge().holding}` : '', toAccept,
       isRanged ? `for a suggestion on several lines, ${forge().ranged} on ${forge().name} before you comment` : ''];
     const filesUrl = state.pr?.filesUrl;
     toast(said.filter(Boolean).join(' · '), filesUrl ? `Open the ${forge().change} ↗` : null, () => outside.open(filesUrl));
@@ -4486,9 +4483,9 @@ function push() {
     try {
       // review: your pending review there, which may hold the review's text alone; textLeft: why its text
       // is not the one here.
-      const { pushed, left, url, error, review, textLeft } = await asked('/github-push', {});
-      const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} ${forge().pushes ? 'in' : 'among'} ${forge().held}` : '',
-        !pushed && review && !error ? `The review's text is in ${forge().held}` : '',
+      const { pushed, left, url, error, review, textLeft } = await asked('/forge-push', {});
+      const said = [pushed ? `${pushed} comment${pushed === 1 ? '' : 's'} ${forge().heldIn}` : '',
+        !pushed && review && !error ? `The review's text is ${forge().heldIn}` : '',
         left.length ? `${left.length} not pushed: ${left[0]}` : '', textLeft || '', error ? `${forge().name}: ${error}` : ''];
       toast(said.filter(Boolean).join('; ') || 'Nothing to push.', pushed || review ? forge().thenWay : null, () => outside.open(url));
     } catch (error) {
@@ -4498,11 +4495,11 @@ function push() {
   });
 }
 
-// Resolves a PR's thread on GitHub, or reopens it: the toast offers the way back. A CL's on Gerrit, where
-// nothing is sent from here, gets a draft of the reply that does it, Gerrit's quick reply (word: Ack or
-// Done), to post with the other drafts.
+// Resolves a thread of the forge's, or reopens it, as the forge does it (forges.js's settling()): a PR's on
+// GitHub at once, and the toast offers the way back; a CL's on Gerrit by a draft of the reply that does it,
+// Gerrit's quick reply (word: Ack or Done), to post with the other drafts.
 function settle(id, resolved, word) {
-  return posted('/github-resolve', { id, resolved, ...(word ? { text: word } : {}) }, {
+  return posted('/forge-resolve', { id, resolved, ...(word ? { text: word } : {}) }, {
     taken: () => {
       const { said, undo } = forge().settled(resolved, word);
       toast(said, undo, () => settle(id, false));
@@ -4586,12 +4583,12 @@ async function main() {
   const firstListing = readListing();
   firstListing.catch(() => {});
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, githubUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, forgeUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {
     state, sides: views, api, asked, fileSignal: () => fileRead.signal, queued, posted, toast, show, act, refresh, threadBox: pageThread, threadSteps: threadStepsOf, threadLines, isThreadGone, isThreadUntold, isThreadAstray, sinceOf, shortened, workRoot,
-    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, githubUrl, isOffGitHubDiff, inTextWhy, unsentWhere,
+    takeKey, stepNow, toggleView, toggleAllDiff, keepChoice: keepView, forgeUrl, isOffForgeDiff, inTextWhy, unsentWhere,
     // How far the open doc's review is, in the doc page's bar: the rendered view's words, or none.
     drawDocCounts: nodes => byId('docCounts').replaceChildren(...(nodes || [])),
     drawProgress,
