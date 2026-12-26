@@ -185,7 +185,8 @@ export class DiffView {
     const unseen = document.body.appendChild(document.createElement('div'));
     unseen.hidden = true;
     this.comparer = monaco.editor.createDiffEditor(unseen, { ignoreTrimWhitespace: false, renderSideBySide: false, readOnly: true });
-    this.comparerRetired = [];
+    // What each of the two diff editors compares now (compare()).
+    this.comparisons = new Map();
     this.marginMarks = this.shown.createDecorationsCollection();
     // The lines of the changes accepted already, muted (page.css); the removed ones, which the editor draws in
     // zones of its own, are muted in those, anew each time it draws them.
@@ -210,9 +211,6 @@ export class DiffView {
     this.changes = [];
     // The current change, the one the keys act on: its place in changes, -1 with none.
     this.current = -1;
-    // The texts shown before, let go once the editor has compared those shown now: it may still be
-    // comparing them, and fails ("no diff result available") on texts let go meanwhile.
-    this.retired = [];
     // The strip beside the code, the changes' marks and the part on screen (strip.js), in place of the editor's.
     const root = element.querySelector('.monaco-diff-editor');
     this.strip = new CodeStrip(this.shown, root, id => getComputedStyle(root).getPropertyValue(id.startsWith('redpen.')
@@ -283,22 +281,9 @@ export class DiffView {
     this.changes = [];
     this.afterDiff = () => this.settle(place, was);
     this.isDiffHidden = isDiffHidden;
-    this.editor.setModel({
-      original: monaco.editor.createModel(isDiffHidden ? right : left, language),
-      modified: monaco.editor.createModel(right, language),
-    });
-    if (old) {
-      this.retired.push(old);
-    }
+    this.compare(this.editor, isDiffHidden ? right : left, right, language);
     if (isDiffHidden) {
-      const compared = this.comparer.getModel();
-      this.comparer.setModel({
-        original: monaco.editor.createModel(left, 'plaintext'),
-        modified: monaco.editor.createModel(right, 'plaintext'),
-      });
-      if (compared) {
-        this.comparerRetired.push(compared);
-      }
+      this.compare(this.comparer, left, right, 'plaintext');
     }
     if (place === 'kept') {
       this.scrollTo(was.top);
@@ -322,6 +307,24 @@ export class DiffView {
       this.openLeftBox();
     }
     this.markUnsent();
+  }
+
+  // Has a diff editor compare two texts, in place of those it had, which are let go. Their comparison goes first:
+  // the editor leaves it going, one an edit asked for still to start, and it fails ("no diff result available")
+  // on texts let go.
+  compare(by, left, right, language) {
+    const was = this.comparisons.get(by);
+    const comparison = by.createViewModel({
+      original: monaco.editor.createModel(left, language),
+      modified: monaco.editor.createModel(right, language),
+    });
+    by.setModel(comparison);
+    this.comparisons.set(by, comparison);
+    if (was) {
+      was.dispose();
+      was.model.original.dispose();
+      was.model.modified.dispose();
+    }
   }
 
   // The same file shown again as it is now ('kept'), its text changed (an accept moved the base, say): each text
@@ -895,12 +898,6 @@ export class DiffView {
   // are none yet; by is the editor or, with the diff hidden, the comparer.
   drawBars(by) {
     const changes = by.getLineChanges();
-    if (changes) {
-      for (const { original, modified } of (by === this.editor ? this.retired : this.comparerRetired).splice(0)) {
-        original.dispose();
-        modified.dispose();
-      }
-    }
     // With the diff hidden, the editor compares the right text with itself: its finding is none.
     if (by !== (this.isDiffHidden ? this.comparer : this.editor)) {
       return;

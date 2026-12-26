@@ -3315,9 +3315,14 @@ function reviewFoot(review, count) {
     return foot;
   }
   if (!forge().takesReview) {
-    // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone.
+    // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone, of those it
+    // has not as they read, as the bar's (drawPush()).
+    if (!state.toPush) {
+      row.remove();
+      return foot;
+    }
     row.append(span('spring', ''));
-    button(row, `Push ${count - unaccepted} to ${forge().name}`, push, 'main').title = forge().pushTitle;
+    button(row, `Push ${state.toPush} to ${forge().name}`, push, 'main').title = forge().pushTitle;
     return foot;
   }
   const event = reviewEvents[state.reviewEvent];

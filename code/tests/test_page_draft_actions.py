@@ -192,7 +192,8 @@ class DraftActions(unittest.TestCase):
     def test_the_server_s_gerrit_token_changes_no_draft_s_own(self):
         at = self.cl({'REDPEN_GERRIT_TOKEN': 'test'})
         self.assert_offered(at, 'Gerrit', ['Accept & resolve', 'Leave open'], ['Resolve'])
-        self.assertEqual(at['bar'], ['Push 2 to Gerrit · 2 not accepted', 'Copy all as Markdown'])
+        # As many in the drawer as in the bar: neither counts those pending there, which a push leaves as they are.
+        self.assertEqual((at['bar'], at['review']), (['Push 2 to Gerrit · 2 not accepted', 'Copy all as Markdown'], ['Push 2 to Gerrit']))
 
 
 if __name__ == '__main__':
