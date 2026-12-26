@@ -415,6 +415,17 @@ th.reviewed::after {
   box-shadow: none;
 }
 
+/* Find's matches (docsearch.js), over any other mark: in the orange the editor's Find marks the source's with,
+   and the current one in a solid one, dark on it in either theme. */
+::highlight(foundMatch) {
+  background-color: #ea5c0055;
+}
+
+::highlight(currentMatch) {
+  background-color: #f7a663;
+  color: #1f1e1c;
+}
+
 /* The blocks the overview block opened is in: a bar in the margin. */
 .outlined {
   box-shadow: -10px 0 0 var(--ground), -13px 0 0 var(--changed);

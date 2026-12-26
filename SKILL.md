@@ -81,7 +81,11 @@ lines muted, with **Unaccept**, **Accept** for one to review, and "To review aga
 **Show since** (what changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
 **Accept** for what of them is pending and **Unaccept** for what is accepted. Text selected in a change's
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
-Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest.
+Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest. In a doc shown
+rendered, Cmd+F or the bar's magnifier opens the page's own Find, in **Before**, **Diff** and **After**: a phrase is
+found as the doc reads now, over struck-out words in it, and struck-out text too; matches are counted ("1 of 6") and
+marked, Enter and Shift+Enter step through them, Esc closes it. If Cmd+F searches the chat instead, the app's keys are
+there: a click in the page first, or the magnifier.
 
 **Edit**, in the file bar of a changed text file, lets the user edit the file itself on the page, in its source (a
 doc shown rendered goes there at the same place, and is rendered again after), in a

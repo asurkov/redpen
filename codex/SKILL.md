@@ -90,7 +90,10 @@ back, and a comment is on them); the bar, one row, has the current change's plac
 name says its place among the docs and lists them, and **⋯** has the source (`v`), the whole doc's
 actions, the accepted changes shown, the list of docs, Overview and History. **Copy** there (and
 in a doc's bar in any review; code has none) copies the doc as Markdown or formatted text with its links pointing at
-the remote, and its link on GitHub, in the PR or to its Google Doc. In a review that is not of docs
+the remote, and its link on GitHub, in the PR or to its Google Doc. Cmd+F (Ctrl+F) in the page, or the bar's
+magnifier, opens the page's own Find over a doc shown rendered, in **Before**, **Diff** and **After**: a phrase is
+found as the doc reads now, over struck-out words in it, and struck-out text too; matches are counted ("1 of 6") and
+marked, Enter and Shift+Enter step through them, Esc closes it. In a review that is not of docs
 alone, a doc shown rendered has the same ends and states, the tab picking which changes show open.
 
 **Comments.** The comments the user sends from the page reach you with their next message: the

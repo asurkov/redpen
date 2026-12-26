@@ -46,9 +46,10 @@ const shownRounds = 10;
 // The two texts each action reads, whatever view it is asked from (review.py's actions): a rendered doc
 // accepts and unaccepts from one view, its ends not the tab's.
 const actionSides = { accept: ['base', 'disk'], unaccept: ['orig', 'base'] };
-// The icons buttons show in place of their words where the room is short, and the Rendered toggle's and the
+// The icons buttons show in place of their words where the room is short, and the Rendered toggle's, Find's and the
 // commit message's Redraft and Edit at all times: Icons8's iOS line icons (https://icons8.com), each a path on a 50 by 50 grid.
 const iconPaths = {
+  find: 'M 21 3 C 11.621094 3 4 10.621094 4 20 C 4 29.378906 11.621094 37 21 37 C 24.710938 37 28.140625 35.804688 30.9375 33.78125 L 44.09375 46.90625 L 46.90625 44.09375 L 33.90625 31.0625 C 36.460938 28.085938 38 24.222656 38 20 C 38 10.621094 30.378906 3 21 3 Z M 21 5 C 29.296875 5 36 11.703125 36 20 C 36 28.296875 29.296875 35 21 35 C 12.703125 35 6 28.296875 6 20 C 6 11.703125 12.703125 5 21 5 Z',
   files: 'M 2 6 A 1.0001 1.0001 0 0 0 1 7 L 1 43 A 1.0001 1.0001 0 0 0 2 44 L 48 44 A 1.0001 1.0001 0 0 0 49 43 L 49 7 A 1.0001 1.0001 0 0 0 48 6 L 2 6 z M 3 8 L 47 8 L 47 42 L 3 42 L 3 8 z M 6 10 A 1.0001 1.0001 0 0 0 5 11 L 5 39 A 1.0001 1.0001 0 0 0 6 40 L 10 40 A 1.0001 1.0001 0 0 0 11 39 L 11 11 A 1.0001 1.0001 0 0 0 10 10 L 6 10 z M 7 12 L 9 12 L 9 38 L 7 38 L 7 12 z',
   unchanged: 'M 35 6 C 33.355469 6 32 7.355469 32 9 L 32 12.5 L 18 23 L 18 21 C 18 19.355469 16.644531 18 15 18 L 3 18 C 1.355469 18 0 19.355469 0 21 L 0 29 C 0 30.644531 1.355469 32 3 32 L 15 32 C 16.644531 32 18 30.644531 18 29 L 18 27 L 32 37.5 L 32 41 C 32 42.644531 33.355469 44 35 44 L 47 44 C 48.644531 44 50 42.644531 50 41 L 50 33 C 50 31.355469 48.644531 30 47 30 L 35 30 C 33.355469 30 32 31.355469 32 33 L 32 35 L 18.6875 25 L 32 15 L 32 17 C 32 18.644531 33.355469 20 35 20 L 47 20 C 48.644531 20 50 18.644531 50 17 L 50 9 C 50 7.355469 48.644531 6 47 6 Z M 35 8 L 47 8 C 47.554688 8 48 8.445313 48 9 L 48 17 C 48 17.554688 47.554688 18 47 18 L 35 18 C 34.445313 18 34 17.554688 34 17 L 34 9 C 34 8.445313 34.445313 8 35 8 Z M 3 20 L 15 20 C 15.554688 20 16 20.445313 16 21 L 16 29 C 16 29.554688 15.554688 30 15 30 L 3 30 C 2.445313 30 2 29.554688 2 29 L 2 21 C 2 20.445313 2.445313 20 3 20 Z M 35 32 L 47 32 C 47.554688 32 48 32.445313 48 33 L 48 41 C 48 41.554688 47.554688 42 47 42 L 35 42 C 34.445313 42 34 41.554688 34 41 L 34 33 C 34 32.445313 34.445313 32 35 32 Z',
   reviewed: 'M 37.90625 8.96875 C 37.863281 8.976563 37.820313 8.988281 37.78125 9 C 37.554688 9.054688 37.355469 9.1875 37.21875 9.375 L 12.9375 38.5 L 1.71875 27.28125 C 1.320313 26.882813 0.679688 26.882813 0.28125 27.28125 C -0.117188 27.679688 -0.117188 28.320313 0.28125 28.71875 L 12.28125 40.71875 C 12.484375 40.921875 12.765625 41.03125 13.050781 41.011719 C 13.339844 40.992188 13.605469 40.851563 13.78125 40.625 L 38.78125 10.625 C 39.058594 10.3125 39.113281 9.863281 38.917969 9.492188 C 38.722656 9.125 38.320313 8.914063 37.90625 8.96875 Z M 48.90625 8.96875 C 48.863281 8.976563 48.820313 8.988281 48.78125 9 C 48.554688 9.054688 48.355469 9.1875 48.21875 9.375 L 23.9375 38.5 L 21.375 35.96875 C 21.132813 35.671875 20.746094 35.535156 20.371094 35.621094 C 20 35.707031 19.707031 36 19.621094 36.371094 C 19.535156 36.746094 19.671875 37.132813 19.96875 37.375 L 23.28125 40.71875 C 23.484375 40.921875 23.765625 41.03125 24.050781 41.011719 C 24.339844 40.992188 24.605469 40.851563 24.78125 40.625 L 49.78125 10.625 C 50.058594 10.3125 50.113281 9.863281 49.917969 9.492188 C 49.722656 9.125 49.320313 8.914063 48.90625 8.96875 Z',
@@ -1226,6 +1227,10 @@ async function drawFile(file, key, place, signal) {
   const modes = shown?.modes?.(ctx, place) || [];
   const modeHome = modes.length > 1 ? byId('fileActions').appendChild(span('modes', '')) : byId('fileActions');
   modeButtons(modeHome, modes);
+  // A view's own Find, in reach of a click: Cmd+F does not reach the page while the app's chat has the keys.
+  if (shown?.find) {
+    iconed(button(byId('fileActions'), 'Find', () => shown.find(), 'quiet iconOnly'), 'find').title = 'Find: look for words in the doc (Cmd+F)';
+  }
   if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
     button(byId('fileActions'), pageWords().verb, revise).title = pageWords().title('file');
@@ -2088,8 +2093,8 @@ function threadStepsOf(thread) {
 
 // The page's keys: n or j and p or k step through the changes, as Alt+↓ and Alt+↑ do; a carries out
 // the current change's own action and stays, Space that and on to the next change; r opens a comment on the selected text, or else on that change; t and Shift+t step through the
-// threads; d shows or hides All's diff; Cmd+Z (Ctrl+Z) undoes the last Accept or Unaccept, Cmd+Shift+Z
-// redoes it.
+// threads; d shows or hides All's diff; Cmd+F (Ctrl+F) opens the Find of a view that has its own; Cmd+Z (Ctrl+Z)
+// undoes the last Accept or Unaccept, Cmd+Shift+Z redoes it.
 // Whether the focus came by Tab, not by a pointer: the keys show where it is.
 let isFocusTabbed = false;
 
@@ -2107,6 +2112,13 @@ function takeKey(event) {
         saveEdit();
       }
     }
+    return;
+  }
+  // Cmd+F over a view with a Find of its own, from a field too, and the keys of its box while it is open: not
+  // the browser's, nor the app's, whose Find would open beside it.
+  if (state.shown?.takeFindKey?.(event)) {
+    event.preventDefault();
+    event.stopPropagation();
     return;
   }
   // A letter typed into a field is the field's; the editor's own text is no such field.

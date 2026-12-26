@@ -100,6 +100,14 @@
     <div id="images" hidden></div>
     <div id="rendered" hidden>
       <div id="renderedBar" class="changeBar current"></div>
+      <!-- Find in the doc (docsearch.js): a row over it, which covers none of it. -->
+      <div id="renderedFind" role="search" hidden>
+        <input type="text" placeholder="Find in the doc" aria-label="Find in the doc" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <span class="count" role="status"></span>
+        <button class="previous quiet" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>↑</button>
+        <button class="next quiet" title="Next match (Enter)" aria-label="Next match" disabled>↓</button>
+        <button class="close quiet" title="Close (Esc)" aria-label="Close Find">✕</button>
+      </div>
       <!-- The page reaches into the frame; nothing in it runs, so a doc's markup cannot act as the page. -->
       <iframe id="renderedDoc" sandbox="allow-same-origin" title="The file rendered"></iframe>
       <div id="renderedThreads" hidden></div>

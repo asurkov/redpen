@@ -8,6 +8,7 @@
 // their quote; its threads stand at their changes or at the blocks shown unchanged their lines are in,
 // under the doc with its Revise box. A change of a spec's other file opens there by its key ({change});
 // a thread on that file's lines stands in the doc all the same, whichever of the spec's files it is open by.
+import { DocSearch } from '../docsearch.js';
 import { inertBody, RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, githubButton, isNestedReply, lastSaid, modeNames } from '../editor.js';
 import { forgeOf } from '../forges.js';
@@ -16,7 +17,7 @@ import { byId, span } from '../ui.js';
 import { newUnsentId, unsentList } from '../unsent.js';
 
 // What the page gives the view (see createRenderedView()): its state, and what it does for the view.
-let shell, state, renderedView;
+let shell, state, renderedView, docSearch;
 let asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot;
 // What the doc shows: its changes marked (diff), or one of its two ends as it reads, nothing marked
 // (before, after); kept from file to file till the page loads again. A place named (a line, a thread, an
@@ -95,6 +96,9 @@ export const renderedFileView = {
       showMode(mode === 'before' ? 'diff' : 'before');
     }
   },
+  // Find in the doc: its box opened, and its keys.
+  find: () => docSearch.open(),
+  takeFindKey: event => docSearch.takeKey(event),
   reviseFile: target => openRenderedBox(target),
   focusThread: thread => (focusThread(thread), true),
   // Before, Diff, After: the doc as it was, with its changes marked, or as it is now; and Since, while the
@@ -201,6 +205,7 @@ export function createRenderedView(given) {
       }
     },
   });
+  docSearch = new DocSearch(renderedView, byId('renderedFind'));
   window.addEventListener('popstate', event => returnTo(event.state?.docPlace));
   return renderedFileView;
 }
@@ -375,6 +380,7 @@ async function drawRendered(key, place) {
   const isLine = typeof place === 'number';
   const isPlaceKept = place === 'kept' || Boolean(place?.reading);
   await renderedView.show(diff.html, isPlaceKept ? 'kept' : isLine || place && typeof place === 'object' ? undefined : place);
+  docSearch.watch();
   if (place?.reading) {
     // Another of the doc's modes, where the reader was: back in the diff, at the change that was current.
     restoreReading(place.reading);

@@ -732,6 +732,49 @@ body.listHidden #splitter {
   border: 0;
 }
 
+/* Find in the doc (docsearch.js), from the left, where no drawer floating over the page's right covers it. */
+#renderedFind {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+#renderedFind[hidden] {
+  display: none;
+}
+
+#renderedFind input {
+  flex: 0 1 320px;
+  min-width: 80px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+}
+
+#renderedFind input:focus {
+  outline: 1px solid var(--link);
+  outline-offset: -1px;
+}
+
+#renderedFind .count {
+  min-width: 9ch;
+  padding: 0 4px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#renderedFind.none .count {
+  color: var(--removed);
+}
+
 #renderedThreads {
   max-height: 40%;
   overflow: auto;

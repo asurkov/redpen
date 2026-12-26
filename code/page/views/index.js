@@ -5,6 +5,8 @@
 //
 // What the page asks of a view: rank(ctx), show(ctx, place), hide(); go(direction), current,
 // goTo(index) for n and p and after an action (afterAct); takeKey(key, event) for a, Space, r and d;
+// find() and takeFindKey(event), of a view with a Find of its own (the rendered one's; the code view's is the
+// editor's): its box opened by the file bar's Find, and Cmd+F and the keys its box has, true for one it took;
 // reviseFile() for the file bar's Revise; focusThread(thread), in place, where it can; redraw(), as a
 // poll finds new threads; topLine(), where the page loaded again goes back to; lineInSight(), of a view
 // drawn over another, the file's line Edit begins at in that one; isThreadBehind(thread),
