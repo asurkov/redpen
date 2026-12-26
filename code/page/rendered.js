@@ -60,6 +60,7 @@ export class RenderedView {
     } else {
       await this.load(html);
     }
+    this.handlers.drawn?.(this.main);
     const doc = this.frame.contentDocument;
     const groups = new Map();
     for (const mark of doc.querySelectorAll('[data-g]')) {
@@ -615,11 +616,42 @@ export class RenderedView {
     }
   }
 
+  // Brings the place of the doc an id names into view and edges it for a moment: a heading, a definition, or the
+  // block that had the id before a change took it (data-old-ids, base/rendered_diff.py). Of several (a block in its
+  // old text and in its new) the one shown; one out of sight has what hides it opened, a fold or the accepted
+  // change it was removed by. No id, or a "top" nothing is named, is the doc's top. Says whether there is such a place.
+  goToNamed(id) {
+    const name = CSS.escape(id);
+    const places = id ? [...this.main.querySelectorAll(`[id="${name}"], a[name="${name}"]`), ...this.main.querySelectorAll(`[data-old-ids~="${name}"]`)] : [];
+    const place = places.find(isShown) || places[0];
+    if (!place) {
+      const isTop = !id || id === 'top';
+      if (isTop) {
+        this.frame.contentWindow.scrollTo(0, 0);
+      }
+      return isTop;
+    }
+    for (let fold = place.closest('details:not([open])'); fold; fold = fold.parentElement.closest('details:not([open])')) {
+      fold.open = true;
+    }
+    if (!isShown(place)) {
+      this.pick(this.changes.findIndex(change => change.marks.some(mark => mark.contains(place))));
+    }
+    place.scrollIntoView();
+    const landed = place.textContent.trim() ? place : blockOf(place);
+    landed.classList.remove('landed');
+    // Laid out without it, so that the same place followed to again is edged again.
+    landed.getBoundingClientRect();
+    landed.classList.add('landed');
+    return true;
+  }
+
   // A click on a change picks it, and so does one elsewhere in a block it changes; one on a block shown
   // unchanged picks it for its thread, if it has one; with text selected, what the selection ends in is
-  // picked. A link in the doc to a place in it scrolls there, which the page hears of (handlers.jumped(from,
-  // to), how far down the doc was and is); one to the web opens apart from
-  // the page; any other (a file beside it, say) is the page's to follow (handlers.linked(href)).
+  // picked. A link in the doc to a place in it scrolls there (goToNamed()), which the page hears of
+  // (handlers.jumped(from, to), how far down the doc was and is), as it does of one to a place the doc has not
+  // (handlers.missed(id)); one to the web opens apart from the page; any other (a file beside it, say) is the
+  // page's to follow (handlers.linked(href)).
   follow(event) {
     if (this.chip?.contains(event.target)) {
       return;
@@ -642,13 +674,15 @@ export class RenderedView {
       return;
     }
     event.preventDefault();
-    const href = link.getAttribute('href');
+    // As the doc gives it: its address is one of the page's by now, where it leads into the review (handlers.drawn()).
+    const href = link.dataset.docHref ?? link.getAttribute('href');
     if (href.startsWith('#')) {
-      const target = this.frame.contentDocument.getElementById(decodeURIComponent(href.slice(1)));
-      if (target) {
-        const from = this.frame.contentWindow.scrollY;
-        target.scrollIntoView();
+      const id = decodeURIComponent(href.slice(1));
+      const from = this.frame.contentWindow.scrollY;
+      if (this.goToNamed(id)) {
         this.handlers.jumped?.(from, this.frame.contentWindow.scrollY);
+      } else {
+        this.handlers.missed?.(id);
       }
     } else if (/^https?:/i.test(href)) {
       outside.open(href);
@@ -706,6 +740,9 @@ export function inertBody(markup) {
   }
   return doc.body;
 }
+
+// Whether an element of the doc is there to be seen: not in a closed fold, nor in what an accepted change removed.
+const isShown = element => element.checkVisibility();
 
 // The block a mark of a change is in, which a bar in the margin stands beside: a table's row by its
 // first cell, one bar to a row.

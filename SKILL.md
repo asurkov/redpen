@@ -52,7 +52,8 @@ change, whoever made it. The page names the session's agent, Claude or Codex, ov
 
 **Links into the page.** `<page URL>#<path>:<line>` opens the page at that file and line, in a view
 that has it (the path from the repository's top, or absolute; `:<line>` and a range's `-<line>` may be
-left out); a file of the tree with no change opens as it is. To show the user a change you speak of,
+left out); a file of the tree with no change opens as it is. `#<path>:#<id>` opens a doc at the heading or
+definition of that id. To show the user a change you speak of,
 `navigate` the Browser pane's tab to such a link: the page opens it without loading again, and takes
 the link off its address, so the same link opens it again later. Where the page shows Markdown or a
 ReSpec spec rendered (**Rendered**, the file bar's icon of a page with an eye, or `v`), a link to a line

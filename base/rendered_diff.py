@@ -42,6 +42,10 @@ ALGORITHM = re.compile(r'<div\s(?:[^>]*?\s)?class="(?:[^"]*\s)?algorithm[\s"]')
 # host. GitHub drops them too; style attributes stay (pandoc aligns table cells with them). An unclosed
 # <style> goes to the end.
 PAGE_WIDE_TAGS = re.compile(r'<style(?=[\s/>]).*?(?:</style\s*>|$)|<(?:meta|link)(?=[\s/>])[^>]*>', re.S | re.I)
+# A link's opening tag, and the id of a place links lead to: a heading's or a definition's, not a link's own,
+# which ReSpec numbers anew with each link added before it.
+LINK = re.compile(r'<a\s(?:[^>]*\s)?href=', re.I)
+PLACE_ID = re.compile(r'<(?!a\s(?:[^>]*\s)?href=)\w[^>]*?\sid="([^"]+)"', re.I)
 
 
 def render(markdown):
@@ -95,6 +99,13 @@ def nesting(page):
     return out
 
 
+def ends_in_link(tokens, in_link):
+    """Whether a text is inside a link after these tokens, given whether it was before them."""
+    for t in tokens:
+        in_link = t != '</a>' and (in_link or bool(LINK.match(t)))
+    return in_link
+
+
 def diff(old, new, gid):
     a, b = TOKEN.findall(old), TOKEN.findall(new)
     key = lambda t: t if is_tag(t) else t.strip()
@@ -108,13 +119,17 @@ def diff(old, new, gid):
     sig, last = {}, []
     # (group number, old text, new text) per opcode, 0 for unchanged text: what applying one change needs.
     parts = []
+    # Whether the new text so far is inside a link, which can hold no other.
+    in_link = False
 
     def wrap(tokens, tag, keep_tags):
-        run = []
+        # The old text's tags are left out, but for its links: removed words that were a link are one still.
+        run, link = [], ''
 
         def flush():
             if ''.join(run).strip():
-                out.append(f'<{tag} class="chg" data-g="{gid}-{n}">{"".join(run)}</{tag}>')
+                marked = f'<{tag} class="chg" data-g="{gid}-{n}">{"".join(run)}</{tag}>'
+                out.append(f'{link}{marked}</a>' if link else marked)
                 shown.add(n)
             else:
                 out.extend(run)
@@ -124,6 +139,10 @@ def diff(old, new, gid):
                 flush()
                 if keep_tags:
                     out.append(t)
+                elif t == '</a>':
+                    link = ''
+                elif LINK.match(t) and not in_link:
+                    link = t
             else:
                 run.append(t)
         flush()
@@ -138,6 +157,7 @@ def diff(old, new, gid):
                 sig[n] += ['|', *text[:CONTEXT]] if split else ['=', *text]
             last = text
             out.extend(seg)
+            in_link = ends_in_link(seg, in_link)
             parts.append((0, ''.join(a[i1:i2]), ''.join(seg)))
             continue
         if split:
@@ -149,6 +169,7 @@ def diff(old, new, gid):
             wrap(a[i1:i2], 'del', False)
         if j2 > j1:
             wrap(b[j1:j2], 'ins', True)
+            in_link = ends_in_link(b[j1:j2], in_link)
     # A change that opens block tags a later one closes (list items folded into a paragraph, say) is one
     # change with it: accepted alone, either would leave the accepted copy's tags unbalanced.
     olds, news, head, merged = {}, {}, None, {}
@@ -404,7 +425,12 @@ def block_diff(old, new, gid):
                 # A block of another kind than it was, a list's item now a paragraph say: words removed from
                 # its start go inside it. Before its tag they would be a block of their own to the page, which
                 # finds the doc's blocks by their place among them.
-                body = re.sub(r'^((?:<del class="chg"[^>]*>.*?</del>\s*)+)(<(?:p|li|d[td]|h[1-6])\b[^>]*>)', r'\2\1', body, flags=re.S)
+                body = re.sub(r'^((?:(?:<a\s[^>]*>)?<del class="chg"[^>]*>.*?</del>(?:</a>)?\s*)+)(<(?:p|li|d[td]|h[1-6])\b[^>]*>)', r'\2\1', body, flags=re.S)
+                # The ids the block's places had and have no more (a heading's, reworded): the links to them,
+                # the old text's say, lead to the block still.
+                old_ids = [i for i in dict.fromkeys(PLACE_ID.findall(o[1])) if i not in PLACE_ID.findall(w[1])]
+                if old_ids:
+                    body = re.sub(r'<(?!(?:del|ins)\b)\w+', lambda m: f'{m.group(0)} data-old-ids="{" ".join(old_ids)}"', body, count=1)
                 items.append((lst, para(w[1], body)))
                 pieces.append((o[0], w[0], [(owned.get(key), x, y) for key, x, y in parts]))
                 n += k

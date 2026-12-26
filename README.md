@@ -310,6 +310,11 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   review rendered, at the heading named or at its top; a file the review has no change in as it is, in
   its source, at the line of the heading named (found by the id GitHub makes of a heading's words, or
   an `id` the text gives), else at its top. A link to the web opens apart from the page.
+  The place a link led to is edged for a moment (`.landed`), and one the doc has not is told of in the toast.
+  Such a link's address is a link into the page (`addressLinks()`), so the browser's own **Open Link in New Tab**
+  opens redpen there too. A link among the words a change removed is one still, struck, and a place only the
+  old text names (a heading reworded since) is found by its old id (`data-old-ids`, which `rendered_diff.py` puts on the
+  block it became).
 - **The doc page.** A review of docs alone is laid out as a doc to read, not as a patch: one scoped to
   its docs (`--docs`: a work tree's, a PR's, the Google Docs'), or any whose work files are all Markdown
   or a spec's. It has one bar over the doc, the file's, and no header, tabs or list; the docs show
@@ -685,7 +690,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   prompt does not count it, and the session's next edit of it is all of its diff, not edited elsewhere.
   Nothing is taken so while a shell command of the session's runs: what it writes is the session's, and
   the recorder says so only as the command ends.
-- A link into the page, `<page URL>#<path>:<line>`, opens it at that file and line (see SKILL.md).
+- A link into the page, `<page URL>#<path>:<line>`, opens it at that file and line, and `#<path>:#<id>` at the
+  heading or definition of that id (see SKILL.md).
 
 ### A git review
 

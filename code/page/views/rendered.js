@@ -172,7 +172,7 @@ export const renderedFileView = {
 
 // The view, given the page's shell: {state, api, asked, queued, posted, toast, holdToast, show, act, refresh,
 // threadBox, threadLines, isThreadGone, isThreadUntold, isThreadAstray, sinceOf, shortened, workRoot, takeKey,
-// stepNow, keepChoice, toggleView, drawDocCounts, drawProgress, open, openPlain}.
+// stepNow, keepChoice, toggleView, drawDocCounts, drawProgress, open, openPlain, linkedHref}.
 export function createRenderedView(given) {
   shell = given;
   ({ state, asked, queued, posted, toast, show, act, refresh, threadBox, threadLines, shortened, workRoot } = shell);
@@ -190,7 +190,9 @@ export function createRenderedView(given) {
       history.replaceState({ ...history.state, docPlace: { key: state.key, top: from } }, '');
       history.pushState({ docPlace: { key: state.key, top: to } }, '');
     },
+    missed: tellMissed,
     linked: followFile,
+    drawn: main => addressLinks(main),
     talked: id => {
       const isShown = state.thread === id && shutAt === null && areThreadsShown();
       state.thread = isShown ? null : id;
@@ -210,11 +212,31 @@ export function createRenderedView(given) {
   return renderedFileView;
 }
 
-// Where a link of the open doc to a file leads: {path, id}, the file's path and the id of the place in it
-// the link names, if any. A path from the top (/docs/x.md) is from the review's top, as GitHub reads it; any
-// other is from the doc's folder. Null for a link that is no file's (mailto:, say).
-function linkedPlace(href) {
-  const from = href.startsWith('/') ? state.top : state.files.find(file => file.key === state.key)?.path;
+// Says why a link to a place of the doc shown (its id) leads nowhere.
+function tellMissed(id) {
+  toast(`The doc shown has no place #${id}.`);
+}
+
+// Gives the links of a doc's text (root, an element of it; the doc, by its key) that lead into the review, to a place
+// in the doc or to a file, their addresses as links into the page, for what opens a link by its address (the
+// browser's menu, the middle button). Their own, #heading or other.md, are read against the page's address: there the
+// one names no file, and the other is no page. A click takes what the doc gives, kept beside (RenderedView.follow()).
+function addressLinks(root, key = state.key) {
+  for (const link of root.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    const place = linkedPlace(href, key);
+    if (place) {
+      link.dataset.docHref = href;
+      link.setAttribute('href', shell.linkedHref(place.path, place.id));
+    }
+  }
+}
+
+// Where a link of a doc (the open one, or by its key) to a file leads: {path, id}, the file's path and the id of
+// the place in it the link names, if any. A path from the top (/docs/x.md) is from the review's top, as GitHub reads
+// it; any other is from the doc's folder. Null for a link that is no file's (mailto:, say).
+function linkedPlace(href, key = state.key) {
+  const from = href.startsWith('/') ? state.top : state.files.find(file => file.key === key)?.path;
   if (!from || /^[a-z][a-z0-9+.-]*:/i.test(href)) {
     return null;
   }
@@ -255,13 +277,9 @@ async function followFile(href) {
   if (state.key !== file.key) {
     return history.back();
   }
-  if (frame.offsetParent) {
-    const target = place.id && frame.contentDocument.getElementById(place.id);
-    if (target) {
-      target.scrollIntoView();
-    } else {
-      frame.contentWindow.scrollTo(0, 0);
-    }
+  if (frame.offsetParent && !renderedView.goToNamed(place.id)) {
+    frame.contentWindow.scrollTo(0, 0);
+    tellMissed(place.id);
   }
   history.replaceState({ docPlace: { key: file.key, top: frame.contentWindow.scrollY } }, '');
 }
@@ -405,6 +423,10 @@ async function drawRendered(key, place) {
       toast('Its lines read the same rendered: v shows them in the source.');
     }
     drawRenderedBar();
+  } else if (place?.id) {
+    if (!renderedView.goToNamed(place.id)) {
+      tellMissed(place.id);
+    }
   } else if (place?.change || place === undefined && state.files.find(file => file.key === key)?.isSpec) {
     // A spec's change named, else the file's own first one n stops at: its other files' come before it, say.
     // A place said in a word ('first', 'last': n and p come into the doc from another file, or go round it)
@@ -469,17 +491,20 @@ async function quotedViews(key, asking) {
     await renderedSpec(made.pending);
     made = await asked(`/quoted/${key}`, asking);
   }
-  return made.diff === undefined ? null : Object.fromEntries(Object.keys(modeNames).map(name => [name, quotedBlocks(made[name])]));
+  return made.diff === undefined ? null : Object.fromEntries(Object.keys(modeNames).map(name => [name, quotedBlocks(made[name], key)]));
 }
 
-// Blocks of the doc (html) to stand in a thread: none of the doc's own, whose changes and places are found in it by
-// data-g and by id, and what was removed open to read, as it is what the thread is about. Null for no blocks.
-function quotedBlocks(html) {
+// Blocks of the doc (html; the doc, by its key) to stand in a thread: none of the doc's own, whose changes and places
+// are found in it by data-g and by id, and what was removed open to read, as it is what the thread is about. Null for
+// no blocks.
+function quotedBlocks(html, key) {
   const blocks = document.createElement('div');
   blocks.className = 'doc';
   blocks.append(...inertBody(html).childNodes);
-  for (const node of blocks.querySelectorAll('[id], [data-g], details.was')) {
+  addressLinks(blocks, key);
+  for (const node of blocks.querySelectorAll('[id], [data-old-ids], [data-g], details.was')) {
     node.removeAttribute('id');
+    node.removeAttribute('data-old-ids');
     node.removeAttribute('data-g');
     node.removeAttribute('data-k');
     if (node.matches('details.was')) {

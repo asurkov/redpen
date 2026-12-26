@@ -478,7 +478,8 @@ function takeLink() {
 }
 
 // Opens what a link into the page names, #<path>[:<line>], the path absolute or from the review's top
-// (a range, :<line>-<line>, opens at its first line): a file of the review at the line, in a view that
+// (a range, :<line>-<line>, opens at its first line), or #<path>:#<id>, a place of a doc by its id (a heading,
+// a spec's definition: linkedHref()): a file of the review at the line or the place, in a view that
 // has it; a file of the tree it has no change in, as it is.
 function openLinked() {
   let target;
@@ -487,22 +488,29 @@ function openLinked() {
   } catch {
     return;
   }
-  const [, where, line] = /^(.*?)(?::(\d+)(?:-\d+)?)?$/.exec(target) || [];
+  const [, where, line, id] = /^(.*?)(?::(?:(\d+)(?:-\d+)?|#(.+)))?$/.exec(target) || [];
   if (!where) {
     return;
   }
   takeLink();
   const root = state.top || workRoot() || '/';
   const path = where.startsWith('/') ? where : `${root}${where.replace(/^\.\//, '')}`;
-  const number = line ? Number(line) : undefined;
+  const place = id ? { id } : line ? Number(line) : undefined;
   const file = state.files.find(candidate => candidate.path === path) || state.files.find(candidate => candidate.path.endsWith(`/${where}`));
   if (file) {
-    return open({ key: file.key, line: number });
+    return open({ key: file.key, line: place });
   }
   if (state.top && path.startsWith(state.top)) {
-    return queued(() => openPlain(path, number));
+    return queued(() => openPlain(path, place));
   }
   toast(`The review has no file ${where}.`);
+}
+
+// The link into the page (openLinked()) to a file, by its path from the review's top, and to a place in it by its id,
+// if one is named.
+function linkedHref(path, id) {
+  const root = state.top || workRoot() || '';
+  return `#${encodeURI(root && path.startsWith(root) ? path.slice(root.length) : path)}${id ? `:#${encodeURIComponent(id)}` : ''}`;
 }
 
 // How the view stands to the review: when the server last answered the page's read of it, when the read
@@ -1978,7 +1986,8 @@ async function stepNow(direction) {
   await show(neighbour.key, direction === 'next' ? 'first' : 'last');
 }
 
-// Opens the change Claude made in answer to a comment: its file at its line.
+// Opens the change Claude made in answer to a comment: its file at its line. Or a file at what a link into the
+// page names in it (openLinked()), a line or a place by its id ({id}).
 function open({ key, line }) {
   const listedFile = state.files.find(candidate => candidate.key === key);
   if (listedFile) {
@@ -3942,10 +3951,8 @@ function commentHref(thread) {
   if (!thread.path || thread.item != null || thread.folder != null) {
     return '#';
   }
-  const root = state.top || workRoot() || '';
-  const path = root && thread.path.startsWith(root) ? thread.path.slice(root.length) : thread.path;
   const { start, end } = listedPlace(thread);
-  return `#${encodeURI(path)}${thread.isFile ? '' : `:${start}${end > start ? `-${end}` : ''}`}`;
+  return `${linkedHref(thread.path)}${thread.isFile ? '' : `:${start}${end > start ? `-${end}` : ''}`}`;
 }
 
 // A PR review's comments in their own drawer, Comments, the list the strip at the bottom is for another
@@ -4594,6 +4601,7 @@ async function main() {
     drawProgress,
     open,
     openPlain,
+    linkedHref,
     showSince,
     holdToast: () => clearTimeout(toastTimer),
     forceDiff: key => queued(() => {

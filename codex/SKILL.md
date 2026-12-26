@@ -76,7 +76,8 @@ tree; a git review (below) shows a work tree's every change, whoever made it.
 
 **Links into the page.** `<page URL>#<path>:<line>` opens the page at that file and line, in a view
 that has it (the path from the repository's top, or absolute; `:<line>` and a range's `-<line>` may be
-left out); a file of the tree with no change opens as it is.
+left out); a file of the tree with no change opens as it is. `#<path>:#<id>` opens a doc at the heading or
+definition of that id.
 
 **A review of docs.** A review of docs alone (`--docs`, or any whose work files are all Markdown or a
 spec's) opens as the doc page: one bar over the rendered doc, no tabs or list. **Before**, **Diff** and

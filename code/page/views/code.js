@@ -2,6 +2,7 @@
 // each with its bar of actions, its threads in the editor. A view drawn over it (the rendered one) leaves
 // it the file, where what is done to its changes is done too.
 import { DiffView, spans, spansWithin } from '../editor.js';
+import { headingLine } from '../places.js';
 
 // Whether a step's lines, start to end in one text (counted from 0, the end left out), meet a change's, from
 // to to there: lines in common, or where either has none, the place it stands at within the other's, its
@@ -130,8 +131,9 @@ export function createCodeView(diffView, shell) {
         canSplice: DiffView.splits(ctx.left.text) && DiffView.splits(ctx.right.text),
         sides: { left: ctx.sides.left, right: ctx.sides.right },
         threads: state.threads.filter(thread => thread.key === ctx.key),
-        // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any.
-        place: place && typeof place === 'object' ? place.line : place,
+        // A place in the rendered doc ({outlined} or {thread}) has its line in the source with it, if any; one a link
+        // names by its id ({id}) is at the line that gives it.
+        place: place?.id ? headingLine(ctx.right.text, place.id) : place && typeof place === 'object' ? place.line : place,
         isDiffHidden: state.sourceView === 'all' && !state.isAllDiffShown,
         // All has no actions of its own: each change has those its review comes to.
         reviewOf: state.sourceView === 'all' && !state.isReadOnly && !ctx.file.isLink && state.opened
