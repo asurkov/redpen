@@ -212,6 +212,34 @@ ws.close();
 process.exit(0);
 """
 
+# The steps for paragraphs between blank lines: Reviewed turned on, then the pending one accepted, the accepted
+# one unaccepted.
+alike_driver = driver[:driver.index("// Each change's bar")] + r"""
+const bars = `[...document.querySelectorAll('#editor .changeBar')].map(bar => [bar.querySelector('.said')?.textContent || '', ...[...bar.querySelectorAll('button')].map(button => button.textContent)])`;
+const press = (index, word) => evaluate(`([...document.querySelectorAll('#editor .changeBar')[${index}].querySelectorAll('button')].find(button => button.textContent === ${JSON.stringify(word)})?.click(), true)`);
+await until(`document.querySelectorAll('#editor .changeBar').length === 1`, 'Pending drawn');
+await evaluate(`(document.getElementById('reviewedButton').click(), true)`);
+await until(`document.querySelectorAll('#editor .changeBar').length === 2`, "All's two changes");
+steps['all'] = await evaluate(bars);
+const [added, removed] = await evaluate(`monaco.editor.getDiffEditors()[0].getLineChanges().map(change => [change.originalStartLineNumber, change.modifiedStartLineNumber])`);
+const opened = await evaluate(`fetch(location.pathname.replace('/s/', '/api/') + 'files').then(answer => answer.json()).then(({ files }) => fetch(location.pathname.replace('/s/', '/api/') + 'file/' + files[0].key)).then(answer => answer.json())`);
+// As the editor gives them: an insertion by the old line it stands after, a removal by the new one.
+steps['added at, in the editor'] = added[0];
+steps['added at, from the server'] = opened.steps.accepted[0].leftStart;
+steps['removed at, in the editor'] = removed[1];
+steps['removed at, from the server'] = opened.steps.pending[0].rightStart;
+await press(1, 'Accept');
+await sleep(1000);
+steps['after accept'] = await evaluate(bars);
+await press(0, 'Unaccept');
+await sleep(1000);
+steps['after unaccept'] = await evaluate(bars);
+steps['errors'] = errors;
+console.log(JSON.stringify({ steps }));
+ws.close();
+process.exit(0);
+"""
+
 
 def free_port():
     with socket.socket() as taken:
@@ -366,6 +394,38 @@ class UndoneInTheBrowser(InTheBrowser):
         self.assertEqual(steps['rows'], [['other.txt', True, '−1'], ['undone.txt', False, '−1']])
         self.assertEqual(steps['shown'], ['undone.txt', '+0 −1', ['Accept']])
         self.assertTrue(steps['removed lines'])
+        self.assertEqual(steps['errors'], [])
+
+
+class BesideAlikeLinesInTheBrowser(InTheBrowser):
+    def made(self):
+        """a.txt, paragraphs with a blank line after each: one put in and accepted, then another taken away. Which
+        of the blank lines around it a paragraph came or went with, the server and the editor each say their own way."""
+        before = [f'line {at}' for at in range(20)] + ['', 'next', '', 'gone', 'gone too', '', 'last', '']
+        added = before[:21] + ['added', 'added too', ''] + before[21:]
+        self.top = repo({'a.txt': '\n'.join(before)})
+        write(self.top, {'a.txt': '\n'.join(added)})
+        self.session = review.git_review(str(self.top), 'HEAD', '')
+        rv = review.Review(self.session)
+        key = rv.listing()['files'][0]['key']
+        rv.apply(key, 'accept', None, scratch.expected(rv, key, 'accept'))
+        at = added.index('gone')
+        write(self.top, {'a.txt': '\n'.join(added[:at] + added[at + 3:])})
+
+    def test_a_paragraph_put_in_or_taken_away_between_blank_lines_says_its_review(self):
+        script = pathlib.Path(self.profile) / 'drive.mjs'
+        script.write_text(alike_driver)
+        ran = subprocess.run([node, str(script), self.ws, f'{self.base}/code/s/{self.session}/'],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(ran.returncode, 0, ran.stderr or ran.stdout)
+        steps = json.loads(ran.stdout.strip().splitlines()[-1])['steps']
+        # The two tell the paragraphs' blank lines apart differently: without that the test shows nothing.
+        self.assertNotEqual(steps['added at, in the editor'], steps['added at, from the server'])
+        self.assertNotEqual(steps['removed at, in the editor'], steps['removed at, from the server'])
+        self.assertEqual([bar[:2] for bar in steps['all']], [['Accepted', 'Unaccept'], ['', 'Accept']])
+        # Each takes its own change, and that alone.
+        self.assertEqual([bar[:2] for bar in steps['after accept']], [['Accepted', 'Unaccept'], ['Accepted', 'Unaccept']])
+        self.assertEqual([bar[:2] for bar in steps['after unaccept']], [['', 'Accept'], ['Accepted', 'Unaccept']])
         self.assertEqual(steps['errors'], [])
 
 

@@ -8,25 +8,53 @@ import { DiffView, spans, spansWithin } from '../editor.js';
 // ends included.
 const meets = (start, end, from, to) => (start === end || from === to ? from <= end && start <= to : start < to && from < end);
 
+// Whether they have lines in common.
+const overlaps = (start, end, from, to) => Math.max(start, from) < Math.min(end, to);
+
+// Where lines of the accepted text, start to end, stand in the text that steps lead to or from: moved by what
+// the steps above them added and removed, those of a step within them or around them taken with it. from and to
+// name the accepted text's side of the steps and the other's.
+function carriedLines(start, end, steps, from, to) {
+  const carried = [start, end];
+  for (const step of steps) {
+    const [stepStart, stepEnd, otherStart, otherEnd] = [step[`${from}Start`], step[`${from}End`], step[`${to}Start`], step[`${to}End`]];
+    if (stepEnd <= start) {
+      carried[0] = start + otherEnd - stepEnd;
+    } else if (stepStart < start) {
+      carried[0] = otherStart;
+    }
+    if (stepEnd <= start || stepStart < end) {
+      carried[1] = stepEnd <= end ? end + otherEnd - stepEnd : otherEnd;
+    }
+  }
+  return carried;
+}
+
 // In All, where the file before the review is compared with the file now: how far the review of each change
 // is, and what can be done to it, from what of its lines was accepted and what is pending (reviewOf() of
 // DiffView.show()). Accept takes the steps from the accepted text to the file that meet the change's lines in
 // the file, Unaccept those from the text before to the accepted one that meet its lines there; a file
 // accepted in part has them from the server (opened.steps), one with nothing accepted, or nothing pending,
 // has the change itself as its one step. A change with both is to review again: an edit made after an
-// accept, or one beside lines accepted, which Show since shows alone, in Pending.
+// accept, or one beside lines accepted, which Show since shows alone, in Pending. The server and the editor
+// each compare the texts their own way, and may put lines added or removed between two alike (blank ones, say)
+// a line or more apart: in the text that has none of them the place alone then misses, so a step is also found
+// by its lines in the other one, where it has them.
 function reviewSteps(opened, showSince) {
   const { orig, base, disk } = opened.texts;
   const isAcceptedNone = orig.sha === base.sha;
   const isPendingNone = base.sha === disk.sha;
   // What the toast says a list of spans was, a change's own, not the selected lines (whatOf() in page.js).
   const asChange = taken => Object.assign(taken, { what: 'a change' });
+  const steps = opened.steps || { pending: [], accepted: [] };
   const reviewOf = change => {
     const own = spans(change);
     const accept = isPendingNone ? [] : isAcceptedNone ? [own]
-      : (opened.steps?.pending || []).filter(step => meets(step.rightStart, step.rightEnd, own.rightStart, own.rightEnd));
+      : steps.pending.filter(step => meets(step.rightStart, step.rightEnd, own.rightStart, own.rightEnd)
+        || overlaps(...carriedLines(step.leftStart, step.leftEnd, steps.accepted, 'right', 'left'), own.leftStart, own.leftEnd));
     const unaccept = isAcceptedNone ? [] : isPendingNone ? [own]
-      : (opened.steps?.accepted || []).filter(step => meets(step.leftStart, step.leftEnd, own.leftStart, own.leftEnd));
+      : steps.accepted.filter(step => meets(step.leftStart, step.leftEnd, own.leftStart, own.leftEnd)
+        || overlaps(...carriedLines(step.rightStart, step.rightEnd, steps.pending, 'left', 'right'), own.rightStart, own.rightEnd));
     if (accept.length) {
       const isAgain = unaccept.length > 0;
       return {
@@ -47,7 +75,6 @@ function reviewSteps(opened, showSince) {
   // pending steps lies in them, Unaccept what of the accepted steps lies in the lines of the accepted text
   // they stand for, as spansWithin() takes a change's part. Accept first, and on a: lines edited after an
   // accept have both. A file with nothing accepted, or nothing pending, has the changes shown as its steps.
-  const steps = opened.steps || { pending: [], accepted: [] };
   reviewOf.selected = (start, end, changes) => {
     const pending = isPendingNone ? [] : isAcceptedNone ? changes : steps.pending.map(asLines);
     const accepted = isAcceptedNone ? [] : isPendingNone ? changes : steps.accepted.map(asLines);

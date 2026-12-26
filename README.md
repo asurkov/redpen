@@ -400,7 +400,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   the pending steps); `a` takes Accept where there is one. The file bar has **Accept file** and **Unaccept file** as the file has something pending
   and something accepted. For a file accepted in part the server sends the steps from the text before to
   the accepted one and from that to the file (`opened()`'s `steps`), and the page takes those that meet a
-  change's lines (`reviewSteps()` in `page/views/code.js`). **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
+  change's lines in either text (`reviewSteps()` in `page/views/code.js`), as the server and the editor may put
+  lines added between two alike a line apart. **Diff** in the file bar, or `d`, switches to the file as it is, its changes marked
   in the margin (green added, blue changed, a red notch where lines were removed) and in the strip beside it,
   the current change's lines tinted; again, back to the colours. The strip beside the
   code (`page/strip.js`) has the comments' marks, the lines removed and those added, and the gray box, the
