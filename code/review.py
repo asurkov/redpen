@@ -712,7 +712,7 @@ def text_lines(place, place_signature):
 
 def shares_accepts(act):
     """An action of the page that moves what is accepted: where the review's kind has another view of the
-    same changes (a CL work tree's since its latest patch set), what it did is done there too
+    same changes (a PR's or a CL's since an older version of it), what it did is done there too
     (share_accepts() in plugins/revisions.py)."""
     @functools.wraps(act)
     def shared_act(self, *args, **named):
@@ -1020,8 +1020,8 @@ class Review:
                 if None not in (mode[a], mode[b]) and mode[a] != mode[b]:
                     files[-1][view] = files[-1][view] or {'added': 0, 'removed': 0}
             if getattr(self.source, 'lists_unchanged', False):
-                # A view that has another review's files, those with no change in it too (a CL work tree's
-                # since its latest patch set), so that their threads open there: marked, neither listed nor
+                # A view that has another review's files, those with no change in it too (a PR's or a CL's
+                # since an older version of it), so that their threads open there: marked, neither listed nor
                 # counted as reviewed.
                 files[-1]['isUnchanged'] = files[-1]['all'] is None and files[-1]['pending'] is None
             if file.get('link'):
@@ -3043,7 +3043,7 @@ def tree_review(paths):
     """The CL's review of a work tree (--cl --tree) that holds all the files in its work tree, at least
     one, the one made last, whoever made it: a session reworking a CL edits the work tree another session
     reviews it in, and may edit files of another repository on the way (a tool it fixes), which the
-    session's own page shows. None where none does. Not its view since the latest patch set, a page of the
+    session's own page shows. None where none does. Not its view since an older patch set, a page of the
     same review."""
     found = []
     for folder, info in KINDS['revisions'].records():
@@ -3063,8 +3063,8 @@ def tree_review(paths):
 def made_reviews(session):
     """The reviews the session made (a git review, a PR's or a CL's, the Google Docs'), each as (when it was
     made, the review, when anything was last done in it: made again, commented, drafted). Not its rounds:
-    pages of what a commit took, to read; nor a CL work tree's view since the latest patch set, a page of
-    the work tree's review."""
+    pages of what a commit took, to read; nor a PR's or a CL's view since an older version of it, a page of
+    the whole change's review."""
     made = []
     for name in owned(session) if session else []:
         try:
@@ -4514,8 +4514,8 @@ def owned(session):
 
 def reader_of(name):
     """The session that last opened the review from its row, where that is not the one that made it
-    (review/reached-by): the one its comments reach. '' where none did. A view of another review (a CL work
-    tree's since its latest patch set) has that one's."""
+    (review/reached-by): the one its comments reach. '' where none did. A view of another review (a PR's or
+    a CL's since an older version of it) has that one's."""
     name = viewed(name)
     try:
         reader = (store / name / 'review' / 'reached-by').read_text().strip()
@@ -4549,8 +4549,8 @@ def reach(name, session):
 
 
 def all_views():
-    """The views of another review, of every kind, each with that one's name (a CL work tree's since its
-    latest patch set, with the work tree's)."""
+    """The views of another review, of every kind, each with that one's name (a PR's or a CL's since an older
+    version of it, with the whole change's)."""
     return [pair for kind in kinds() if hasattr(kind, 'tied_views') for pair in kind.tied_views()]
 
 
@@ -4693,7 +4693,7 @@ def respond(h, method):
         if found:
             return send_json(h, quoted(h, found.group(1), found.group(2), body))
         # A page loaded before these were any forge's asks for them as github-….
-        found = re.fullmatch(r'/api/([\w-]+)/(?:((?:forge|github)-(?:push|submit|resolve|catch-up))|(gdocs-publish|gdocs-refresh))', path)
+        found = re.fullmatch(r'/api/([\w-]+)/(?:((?:forge|github)-(?:push|submit|resolve|catch-up|version))|(gdocs-publish|gdocs-refresh))', path)
         if found:
             return send_json(h, elsewhere(h, found.group(1), found.group(3) or found.group(2).replace('github-', 'forge-'), body))
         found = re.fullmatch(r'/api/([\w-]+)/commit', path)
@@ -4825,7 +4825,8 @@ def top_of(h, session):
 
 def elsewhere(h, session, what, body):
     """What a review does in another place: a PR's or a CL's Push of its drafts, Submit of the review, Resolve
-    of a thread, or catching up with the change there (behind), each as its forge does it or refuses it
+    of a thread, catching up with the change there (behind), or an older version of it to show what changed
+    since (its commit fetched), each as its forge does it or refuses it
     (class Forge in plugins/revisions.py); a review of Google Docs' Publish or ↻ Google Docs. That place is
     asked without the lock, which the record's reads and writes take, so no other review waits on it."""
     lock = kept_lock(h)
@@ -4837,6 +4838,7 @@ def elsewhere(h, session, what, body):
               'forge-resolve': lambda: source.settle(body.get('id'), body.get('resolved') is True, lock,
                                                      body['text'] if isinstance(body.get('text'), str) else None),
               'forge-catch-up': lambda: source.catch_up(lock),
+              'forge-version': lambda: source.choose_version(body.get('id'), lock),
               'gdocs-publish': lambda: source.publish(lock),
               'gdocs-refresh': lambda: source.refresh(lock)}
     if what.startswith('forge-') and not getattr(source, 'forge', None):

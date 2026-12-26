@@ -82,7 +82,7 @@ review that is not of docs alone, a doc shown rendered has the same ends and sta
 **Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
 everything, the file before the review against it now, each change with its state: "✓ Accepted", its
 lines muted, with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and
-**Show since** (what changed since alone, **Since** going back) for one edited after an accept. Selected lines there take
+**Show since** (what changed since alone, **Since accept** going back) for one edited after an accept. Selected lines there take
 **Accept** for what of them is pending and **Unaccept** for what is accepted. Text selected in a change's
 removed lines in the source offers the same, and its **Revise** is on those removed lines.
 Cmd+F in the source finds text in removed lines too: counted, stepped to and marked as the rest. In a doc shown
@@ -309,7 +309,9 @@ then `--git "$clone" --base $base --head $head --pr <owner>/<repo>#<N>`. Base is
 GitHub, so changes that landed on main since do not show as reverted. Accept marks a change reviewed; there
 is nothing to reject into nor to commit, and the page offers neither. Run again with the PR's new head,
 what was accepted stays; once GitHub names a newer head than the review's, **behind ↻** after the PR's
-link on the page does that on a click. With `--pr`, the page links the PR on GitHub (the header's title; on the doc
+link on the page does that on a click, and its toast's **Show what changed** then shows what the pushes
+since changed. **Whole PR ▾** beside that link shows only what the PR changed since the user's last review of
+it, or since an older push (below, "Since an older version"). With `--pr`, the page links the PR on GitHub (the header's title; on the doc
 page **PR #N ↗** in its bar and in **⋯**), and each change its lines among the PR's files (**GitHub
 ↗**); the PR's comments on GitHub show as threads of their own, each with **Open on GitHub ↗**,
 **Reply**, which drafts a reply in the thread (or asks you about it, as on a CL's, below), and, with
@@ -336,6 +338,26 @@ one line on the page, with **Copy & open lines ↗**, and so does a thread their
 first, the earlier thread under it, folded. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
+
+### Since an older version of a PR or a CL
+
+**Whole PR ▾** (**Whole CL ▾**), beside the link to it on either page, switches the review to what the change
+changed since an older version of it, and back: since the user's last review there (another's, named, where
+they made none), since an older push of the PR, or since an older patch set of the CL. A version with nothing
+to show since is off and says why (nothing new, only rebased since), and with no older version there is no
+menu. Each is a page of its own, `…-since/?v=<version>`, which Back leaves and a link opens again.
+
+The older version is rebased onto the review's base for that (its own change merged into the base's texts,
+each conflict resolved as the newer text resolves it), so a branch rebased onto a newer main shows nothing
+main brought in, and where the rebase conflicted, what its resolution changed and none of main's lines taken
+away. The page lists and counts only what changed since, with **Reviewed** on too; the change's other files
+are there unchanged, so every thread opens at its lines in either view. The drafts are the same in both, on
+the lines the forge has them on; one on lines that only the older version had goes on no line, and says so.
+Accepting is one act on a change, whichever view it is made in: accepted in one, a change is accepted in the
+other, and so with **Unaccept** and **Undo**, which either view's History offers. Where a change of the whole
+holds lines of the older version and lines edited since, accepting the edit in the since view leaves the
+older version's lines to review in the whole. A version's commit is fetched when the user chooses it and the
+checkout has it not.
 
 ### A review of a Gerrit CL
 
@@ -369,18 +391,9 @@ and thread asks (**Ask Claude**) reach that session, until the one that made it 
 A session that runs `--threads` or `--draft` on a CL's review takes its asks the same way, however its
 tab reached the page; the page names the session an ask goes to.
 
-Its header's **Whole CL ▾** switches it to **Since patch set N** and back: what the work tree changed
-since the latest patch set was uploaded, as Gerrit compares two patch sets. The patch set is rebased onto
-the review's base for that (its own change merged into the base's texts, each conflict resolved as the
-work tree resolves it), so a CL rebased onto a newer main shows nothing main brought in, and where the
-rebase conflicted, what its resolution changed and none of main's lines taken away. It lists and counts
-only what changed since, with **Reviewed** on too; the CL's other files are there unchanged, so every
-thread opens at its lines in either view. Accepting is one act on a change, whichever view it is made in:
-accepted in one, a change is accepted in the other, and so with **Unaccept** and **Undo**, which either
-view's History offers. Where a change of the whole CL holds lines of the patch set and lines edited since,
-accepting the edit in **Since patch set N** leaves the patch set's lines to review in **Whole CL**. The patch set's
-commit is fetched from Gerrit's git host when the checkout has it not, the first time either page loads;
-until then the menu is not there.
+The first of its **Whole CL ▾** menu's versions (above, "Since an older version") is **Since patch set N**, the
+latest: what the work tree changed since it was uploaded. That one is read with the work tree, its commit
+fetched from Gerrit's git host the first time the page loads; until then the menu is not there.
 
 The page is a PR's review in Gerrit's words (above), with these differences:
 

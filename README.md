@@ -155,7 +155,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   still shows (a move, say) says **committed** in the list and the file bar, in place of new or gone,
   and **Commit** shows only while a file of a work tree has a change not committed as it reads
   (`hasToCommit`): a session committed from a terminal offers nothing.
-- **Rounds**, a button by the title once a commit closed one (in the doc page's ⋯ menu): the current
+- **Rounds**, a button by the title once a commit closed one (on the doc page, in the doc's bar): the current
   round, what no commit took yet, and under it the closed ones, the newest first, each by its commit,
   its subject and how many files it took; the ten newest, the rest behind "N older rounds…".
   `review.py --round` lists them, and `review.py --round COMMIT` prints the URL of that round's page. A closed round opens as a page of its own, read only
@@ -233,7 +233,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   ones' marks muted. An edit made after an accept shows to review again, where
   it is, and its change says why under it: "Edited since you accepted" where lines accepted were changed
   or removed since (`earlier_accept()`), "Accepted in part" where what waits is lines beside or among them. **Show since** there
-  shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since**, in
+  shows the doc's changes since the accepted text alone, marked on the doc (a fourth mode, **Since accept**, in
   the bar while it lasts), where Accept takes only that newer edit, and the line over the doc says, as in Diff, how many source
   changes wait that the doc does not show; **Whole change**, **Diff** or `d`
   goes back, and so does the doc once nothing has changed since, or another file. The bar over the doc says how many wait and how many are accepted ("2 of 6 to review · 4
@@ -367,7 +367,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   GitHub ↗), which act in that file, and says which ("in section/terms.html"); the page reads that file's
   own placement of the doc's changes and its texts for them, again after an accept there or an edit. Where
   that file's placement cannot be read, the change says which file it is in, with **Open**, which shows
-  that file rendered at the change. Selecting part of such a change, and Since, are the open file's alone.
+  that file rendered at the change. Selecting part of such a change, and Since accept, are the open file's alone.
   A thread on that file's lines stands in the doc all the same,
   whichever of the spec's files the doc is shown by: its change, or its block shown unchanged, is
   outlined, and its box is under it while that one is current; a change that is of two of them
@@ -393,7 +393,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   compared: accepted or rejected whole. **Show the diff anyway** compares it all the same, which may
   stall the page for seconds. With Reviewed on, a file accepted and then edited a little, too changed since
   before the review to compare but not since the accepted text, shows what changed since alone, as Pending
-  does, its review being there; **Since** in its file bar says so, and turned off compares the whole change
+  does, its review being there; **Since accept** in its file bar says so, and turned off compares the whole change
   all the same.
 - **All** is everything the session changed, pending or accepted, in colour as in Pending: added lines
   green, removed ones red. Those of a change accepted already are muted, their colours faint and the text in
@@ -402,7 +402,7 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   its review is and has what that comes to:
   **Accept** for one to review, "✓ Accepted" with **Unaccept**, "To review again" with **Accept** and
   **Show since** for one edited after it was accepted, or with lines put beside ones accepted. Show since
-  shows what changed since alone, as Pending does, Reviewed left on, with **Since** in the file bar while it
+  shows what changed since alone, as Pending does, Reviewed left on, with **Since accept** in the file bar while it
   lasts, which goes back to the whole change; another file ends it. A file whose accepted change was undone
   since, the file as before the review again, has nothing in All: with Reviewed on it is listed all the same
   and shows the undoing, to accept, as Pending does (`viewIn()`). `a` and Space act on the current change
@@ -773,7 +773,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   has not is marked **behind** after its link, once GitHub, asked since the review was made, names
   another head. **behind ↻** is a button: it fetches into the clone the PR's head and the branch the PR
   is for, as GitHub has them now, and makes the review again of their merge base and that head, as
-  running the command again with them does, so what was accepted stays.
+  running the command again with them does, so what was accepted stays (`catch_up()`; a CL's likewise, at
+  its latest patch set). The toast then offers **Show what changed**: the view since the head the review
+  was of till then (`left` in `revisions.json`), but where the pushes only rebased it, which it says.
 - With `--pr`, the PR's review comments on GitHub show as threads of their own: each on the
   lines of the head (GitHub's right side) or the base (its left) it is on, the base's shown on the
   head's where they read the same there, found again by the lines it quotes where the text moved (an
@@ -936,12 +938,12 @@ review of two revisions, with Gerrit as its forge where a PR's has GitHub. What 
 review holds of a CL's, in Gerrit's words, but for what follows.
 
 A forge is a plug-in with three parts, and the comments, their drafts and what is sent go through it, whichever
-it is; by name are only how a review is opened (`--pr`, `--cl`) and what a CL alone has, its work tree's view and
-its patch sets'. The parts: a client (`base/github.py`, `base/gerrit.py`), a `Forge` on the server (`class GitHub`, `class Gerrit` in
+it is; by name are only how a review is opened (`--pr`, `--cl`) and what a CL alone has, its work tree's view.
+The parts: a client (`base/github.py`, `base/gerrit.py`), a `Forge` on the server (`class GitHub`, `class Gerrit` in
 `code/plugins/revisions.py`) and a member of `forges` on the page (`code/page/forges.js`). `Forge` says what a
 review asks of one (its abstract methods), holds what they have alike (a thread's form, `shown_thread()`;
 which drafts are posted or overtaken there, `said()` and `settled()`, by `told_threads()`), and refuses what
-one alone does (`submit()`, `catch_up()`). The page's has the words, the lines' addresses (`lineUrl()`) and
+one alone does (`submit()`). The page's has the words, the lines' addresses (`lineUrl()`) and
 what settles a thread (`settling()`). Another forge is one more of each, listed in `forges` at both ends;
 `code/tests/test_forges.py` holds the two ends to one another.
 
@@ -966,43 +968,64 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   base, as the command takes them (`cl_head()`), so a rebase of the branch moves the base with it, else
   the work tree compared with the old base differs in every file main brought in, which `gathered()`
   refuses. A refused reread is said in the server's log, once until what is refused changes.
-- Beside it, its view since the latest patch set (`since_review()`, `cl-<host>-<N>-<hash>-tree-since`),
-  read with it from the same texts at each reread: its older texts are the patch set's (its commit, as
-  Gerrit's change names it, fetched from `refs/changes/` by the git host's address where the clone has it
-  not) rebased onto the review's base, `git merge-file` of base, the patch set's parent and the patch set
+- Beside a PR's or a CL's review, whichever the page, its view since an older version of the change
+  (`since_review()`, the review's name with `-since`): one record, of one version at a time (`since` in its
+  `revisions.json`), which the page's menu chooses (`views()`, `choose_version()`) and the address names
+  (`?v=<id>`, `keepVersion()` in `page.js`), so Back and a link ask for theirs again. The versions are the
+  forge's to tell (`versions()`). A PR's: the commit of the last review submitted on GitHub, the user's where
+  they made one (by the token's user, else git's `github.user`), and the pushes to its branch since it was
+  opened, from GitHub's activity of the branch, asked once for each new head; where that tells none, the head
+  the review was of before this one. A CL's: the last patch set the user, else another reviewer, commented
+  on, and every patch set before the review's own; a work tree's starts since the latest. One with nothing to
+  show since is off and says why: by Gerrit's kinds of the patch sets after it, and for a PR where the
+  version replayed onto the base reads as the head does (`is_only_rebased()`).
+  Its older texts are the version's (its commit, fetched on the choice where the clone has it
+  not, a patch set from `refs/changes/` by the git host's address) rebased onto the review's base, `git
+  merge-file` of base, the version's parent (a PR's, where its branch left the one it is for) and the version
   (`replayed()`), each conflict resolved as the newer text comes closest to (`resolved()`: the base's side,
-  the patch set's, both in either order, or both with the lines after the conflict between them), so a
-  rebase onto a newer main adds nothing to it, where diffing the patch set itself would show all main
+  the version's, both in either order, or both with the lines after the conflict between them), so a
+  rebase onto a newer main adds nothing to it, where diffing the version itself would show all main
   changed in those files, and a conflict shows what its resolution changed, not main's lines taken away.
-  It has every file of the tree's review, those with no change since too (`lists_unchanged`), so a thread
-  stands at its lines in both; those are marked (`isUnchanged`), with nothing in All, so the page neither
+  It has every file of the whole change's review, those with no change since too (`lists_unchanged`), so a
+  thread stands at its lines in both, and each file the version alone changed; the unchanged are marked
+  (`isUnchanged`), with nothing in All, so the page neither
   lists one, but while a thread or a click has it open, nor counts it as reviewed. A thread on the base's
-  lines is found in the base's text from git. A mode the patch set gave a file is its older one there.
+  lines is found in the base's text from git. A mode the version gave a file is its older one there. It is
+  made anew with the whole's: a work tree's at each reread, another's as either page catches up.
+- The forge knows no line of the older text but those the base has too, so each place on it is told in the
+  base's lines: `review/base-runs.json` has the runs of lines each file's two texts have alike
+  (`alike_runs()`, `on_base()`; the listing's `baseRuns`, `onBase()` in `page.js`). A draft made on lines
+  taken away is kept on the base's lines, or, where only the older version had them, on that
+  version's (`version`): it shows in both views, and no push takes it. A draft on a file the change
+  alters no more goes to the head's lines as another (`commented_text()`). What the forge said and the drafts
+  are the whole change's record's, for both views (`Source.whole`); comments to the agent are the view's
+  they were made in.
 - What is accepted in one of the two views is accepted in the other (`share_accepts()`, round each action
   of the page that moves accepts: `shares_accepts` in `review.py`). Each keeps an accepted text of its own,
   as each measures the same newer text from another older one; what goes over is each line the action
   accepted, or no longer (`carried_accept()`): a line added where both views show it added, one taken away
-  where both older texts have it. So accepting what changed since the patch set leaves the patch set's own
-  lines to review in the whole CL, and a rename it made too. A line of the patch set gone since, which the
-  whole CL cannot show, goes with the whole CL's change it is in or beside, once all of that is accepted;
+  where both older texts have it. So accepting what changed since the older version leaves that version's own
+  lines to review in the whole change, and a rename it made too. A line of the version gone since, which the
+  whole cannot show, goes with the whole's change it is in or beside, once all of that is accepted;
   where it is in none, it is that view's own until the whole file is accepted. An accepted text stays as
   the work tree is edited, so an edit made after an accept is to review again in both. The other view's
   journal gets the entry with the same `id` (or `group`), and `flip()` flips both; where the other's text
   moved meanwhile, only what the flip did here goes over. Accepts made before the views shared them are
   joined at the next poll, each view given the other's and none taken back (`join_accepts()`), once
-  (`review/accepts-joined` in the since view's record), and again when a rebase or a new patch set moves an
+  (`review/accepts-joined` in the since view's record), and again when a rebase, a new head or the choice of
+  another version moves an
   older text, which may drop an accept in one view alone. A copy of one view without the other shares with none.
-  Its page is not a review a session made (`made_reviews()`, `tree_review()` leave it out); the header's
-  view menu (`views()`) is in the place of the round's button. Its comments, and a copy's, reach the
-  session the work tree review's reach (`tied_views()`, `viewed()`): its `reached-by` is the work tree
-  review's, named from the CL and the clone.
+  Its page is not a review a session made (`made_reviews()`, `tree_review()` leave it out); the menu of the
+  versions is the button the rounds of a session's review have (`drawVersions()`), hidden where there is only
+  one to choose. Its comments, and a copy's, reach the
+  session the whole change's review reaches (`tied_views()`, `viewed()`): its `reached-by` is that
+  review's, named from the change and the clone.
 - Gerrit is read with no credential, as a public change is, by its REST API: the change
   (`/changes/N/detail`), its comments (`/changes/N/comments`), and, once for each thread, the text of the
   file in the thread's patch set, from which the thread's lines are kept (`placed()`: the lines, the first
   one's number, the nearest lines over and under them) in `review/gerrit.json`. A page load asks again
-  once that is older than five minutes, behind the page. A CL work tree's two views each keep their own; the view
-  since the latest patch set goes by the one asked last (`latest_told()`), and a new patch set told of is read at
-  the page's next poll. Nothing is written to Gerrit: a push of your drafts is parked (below).
+  once that is older than five minutes, behind the page. A review and its view since an older version share
+  the one answer, and a new patch set told of is read into a work tree's view at the page's next poll. Nothing is written to Gerrit: a push of your drafts is parked (below).
 - The CL's description is a file of the review, `COMMIT_MSG` at the repository's top, as Gerrit's
   `/COMMIT_MSG` reads, its header lines counted, so a comment's line there is Gerrit's.
 - Every thread on Gerrit is a thread on the page (`Gerrit.threads()`),

@@ -114,8 +114,8 @@ const state = {
   edit: null,
   rounds: [],
   round: null,
-  // A CL work tree's review's views, a page each, which the round's button switches between in its place:
-  // [{name, label, note, title, isChosen}] (views() in plugins/revisions.py).
+  // A PR's or a CL's views, a page each, which the versions' button switches between (viewItems()): [{name,
+  // label, note, title, isChosen, id, item, isOld, hint, isOff}] (views() in plugins/revisions.py).
   changeViews: [],
   // The views the user chose in the file bar's switch, by name (rendered: a Markdown file shows rendered),
   // as kept for every review's page and apart for the doc page; whether the page is the doc page, a
@@ -726,7 +726,8 @@ async function readListing() {
 
 // Draws what a listing says changed; opens another file when the open one left the view, the next one in the
 // list.
-async function takeListing(listing) {
+async function takeListing(read) {
+  const listing = await keepVersion(read);
   const order = listed().map(file => file.key);
   state.isListed = true;
   state.files = listing.files.sort(treeOrder);
@@ -790,7 +791,7 @@ async function takeListing(listing) {
   state.rounds = listing.rounds || [];
   state.round = listing.round || null;
   state.changeViews = listing.views || [];
-  drawRounds();
+  drawVersions();
   // Not while every change it could take is committed already (from a terminal, say).
   byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
@@ -1154,7 +1155,7 @@ async function drawFile(file, key, place, signal) {
   // all of them one change: such a file is counted, not compared, and its texts are not even sent,
   // unless its diff was asked for. One with too many changed since before the review and few since the
   // accepted text (a big file accepted, then edited a little) shows what changed since alone, as Pending
-  // does: its review is there, and the Since its file bar has for it says so.
+  // does: its review is there, and the Since accept its file bar has for it says so.
   const changedIn = name => (file?.[name] && !file[name].isBinary ? file[name].added + file[name].removed : 0);
   const isTooChangedIn = name => changedIn(name) > comparedLines || state.givenUpFiles.has(`${key} ${name} ${file?.signature}`);
   const isSinceForSize = viewName === 'all' && Boolean(file?.pending) && !state.forcedDiffs.has(key) && isTooChangedIn('all') && !isTooChangedIn('pending');
@@ -1270,9 +1271,12 @@ function layPage() {
   // The drawer's button in the header, where the others go before it, before layReviewButton() places it.
   byId('historyButton').before(byId('overviewButton'));
   if (isDoc) {
+    // The versions beside what they are of, the PR, after the doc's own name.
+    byId('prLink').after(byId('versionButton'));
     // Before the bar's end, Review and ⋯, which stay together and in sight where the others wrap (page.css).
     byId('reviewButtons').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   } else {
+    byId('title').after(byId('versionButton'));
     byId('acceptAllButton').before(byId('threadSteps'));
     byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
   }
@@ -1370,7 +1374,7 @@ function drawFileName(file) {
   made.title = file.movedFrom ? `Moved from ${file.movedFrom}\nto ${file.path}` : file.path;
   made.className = file.isGone ? 'gone' : file.isNew ? 'new' : '';
   drawnNames = namesStamp();
-  if (!state.isDocPage || docSwitch().filter(item => item?.act).length < 2) {
+  if (!state.isDocPage || !isChoice(docSwitch())) {
     return;
   }
   const path = span('path', '');
@@ -1492,10 +1496,6 @@ function docMenu() {
       items.push({ label: `This doc in the ${forge().change} ↗`, title: `This doc's changes among the ${forge().change}'s files on ${forge().name}`, act: () => openApart(forgeUrl(null)) });
     }
   }
-  // The header's way between the rounds, which the doc page has not.
-  if (!byId('roundButton').hidden) {
-    items.push(null, ...roundItems().filter(Boolean));
-  }
   if (!byId('scopeButton').hidden) {
     items.push(null, { label: 'Show all the files', note: byId('scopeButton').textContent.replace(' · show all', ''), title: byId('scopeButton').title, act: () => byId('scopeButton').click() });
   }
@@ -1518,34 +1518,84 @@ function fileActionsOf(view) {
   return state.isReadOnly ? [] : view.fileActions;
 }
 
-// The way between the session's rounds, in the header: the current one, what no commit took yet, and those
-// each commit closed, a page of its own each (the server makes it as it is asked for).
-function drawRounds() {
-  const made = byId('roundButton');
-  // A CL work tree's review has views in its place, a page each: the whole CL, and what changed since the
-  // latest patch set.
-  const chosenView = state.changeViews.find(view => view.isChosen);
-  if (state.changeViews.length > 1 && chosenView) {
-    made.hidden = false;
-    made.textContent = `${chosenView.label} ▾`;
-    made.title = `${chosenView.title}. Click for the other view`;
-    made.classList.toggle('chosen', chosenView !== state.changeViews[0]);
-    return;
-  }
-  made.hidden = !state.rounds.length && !state.round;
-  made.textContent = state.round ? `Round ${state.round.commit} ▾` : 'Current round ▾';
-  made.title = state.round ? `A closed round, to read: what the commit ${state.round.commit} took of the session's changes${state.round.subject ? ` (${state.round.subject})` : ''}. Click for the other rounds`
-    : 'The current round: the session\'s changes no commit took yet. Click for the rounds its commits closed';
-  made.classList.toggle('chosen', Boolean(state.round));
+// Whether a bar's menu, by its items, has more than one to choose from: the docs', the versions'. With one
+// alone the bar has no button for it.
+const isChoice = items => items.filter(item => item?.act && (item.isChosen || !item.isOff)).length > 1;
+
+// The way among the review's versions, a button in its bar (layPage()) that names the one shown: a PR's or a
+// CL's whole change and what it changed since each older version; or a session's rounds. A page of its own each.
+function drawVersions() {
+  const made = byId('versionButton');
+  const items = versionItems();
+  const chosen = items.findIndex(item => item?.isChosen);
+  made.hidden = !isChoice(items);
+  made.textContent = `${items[chosen]?.shown} ▾`;
+  made.title = `${items[chosen]?.title}. Click for the others`;
+  made.classList.toggle('chosen', chosen > 0);
 }
 
-function roundItems(areAllShown = false) {
-  if (state.changeViews.length > 1) {
-    return state.changeViews.map(view => ({
-      label: view.label, note: view.note, title: view.title, isChosen: view.isChosen,
-      act: () => !view.isChosen && location.assign(`../${view.name}/${location.hash}`),
-    }));
+// The versions' menu, each item with its name in the bar beside (shown).
+const versionItems = () => (state.changeViews.length ? viewItems() : roundItems());
+
+// Of a PR or a CL (views() in ../plugins/revisions.py): the whole change, what it changed since your last
+// review there, and under their heading the older versions; one with nothing new since is off, and says why.
+function viewItems() {
+  const itemOf = view => ({
+    // An older one's note, a commit's subject say, is part of its name, cut where that is long.
+    ...(view.isOld ? { label: [view.item, view.note].filter(Boolean).join(' · ') } : { label: view.item || view.label, note: view.note }),
+    shown: view.label, hint: view.hint, title: view.title,
+    isChosen: view.isChosen, isOff: view.isOff && !view.isChosen, act: () => !view.isChosen && openVersion(view.id),
+  });
+  const [older, first] = [true, false].map(isOld => state.changeViews.filter(view => Boolean(view.isOld) === isOld).map(itemOf));
+  return [...first, ...(older.length ? [null, { heading: `Since an older ${forge().version}` }, ...older] : [])];
+}
+
+// Opens the page of a version of the change, at the open file: the whole change, or what it changed since the
+// version named by its id, one page for them all, which the server makes of the one asked for
+// (choose_version() in ../plugins/revisions.py). The address names it (?v=): a link to it, and Back, ask for it
+// again (keepVersion()).
+function openVersion(id) {
+  return queued(async () => {
+    try {
+      const { name } = id ? await asked('/forge-version', { id }) : state.changeViews[0];
+      const file = state.files.find(candidate => candidate.key === state.key);
+      location.assign(`../${name}/${id ? `?v=${encodeURIComponent(id)}` : ''}${file ? linkedHref(file.path) : ''}`);
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
+// The page of what a change changed since an older version is of one version at a time, and its address says
+// of which (?v=). As the page loads, the one the address names is asked for where the page is of another; from
+// then on the address follows the page, which another tab may have turned to another version: said.
+// Returns the listing to draw: read again where another version was asked for.
+let versionShown = null;
+async function keepVersion(listing) {
+  const chosenOf = ({ views }) => views?.find(view => view.isChosen && view.id);
+  const wanted = versionShown === null && new URLSearchParams(location.search).get('v');
+  let taken = listing;
+  if (wanted && chosenOf(listing) && chosenOf(listing).id !== wanted) {
+    try {
+      await asked('/forge-version', { id: wanted });
+      taken = await readListing();
+    } catch (error) {
+      toast(error.message);
+    }
   }
+  const { id, label } = chosenOf(taken) || {};
+  if (id && versionShown && versionShown !== id) {
+    toast(`Another tab turned this page to: ${label}`);
+  }
+  versionShown = id || '';
+  if (id && new URLSearchParams(location.search).get('v') !== id) {
+    history.replaceState(history.state, '', `${location.pathname}?v=${encodeURIComponent(id)}${location.hash}`);
+  }
+  return taken;
+}
+
+// Of a session: the current round, what no commit took yet, and those each commit closed.
+function roundItems(areAllShown = false) {
   const files = count => `${count} file${count === 1 ? '' : 's'}`;
   // The newest ones, and the one shown; the older ones wait behind a line of their own.
   const shown = areAllShown ? state.rounds : state.rounds.filter((round, index) => index < shownRounds || round.id === state.round?.id);
@@ -1553,13 +1603,16 @@ function roundItems(areAllShown = false) {
   return [
     {
       label: 'Current round',
+      shown: 'Current round',
       note: 'what no commit took yet',
+      title: 'The session\'s changes no commit took yet',
       isChosen: !state.round,
       act: () => state.round && location.assign(`../${state.round.session}/`),
     },
     ...(state.rounds.length ? [null] : []),
     ...shown.map(round => ({
       label: `${round.commit} ${round.subject}`.trim(),
+      shown: `Round ${round.commit}`,
       note: `${files(round.files)}${round.threads ? ` · ${round.threads} thread${round.threads === 1 ? '' : 's'}` : ''}`,
       title: `What the commit ${round.commit} took of the session's changes, to read${round.threads ? ', with the threads open on its files' : ''}`,
       isChosen: state.round?.id === round.id,
@@ -1568,7 +1621,7 @@ function roundItems(areAllShown = false) {
     ...(older ? [{
       label: `${older} older round${older === 1 ? '' : 's'}…`,
       title: 'List every round a commit closed',
-      act: () => setTimeout(() => toggleMenu(byId(state.isDocPage ? 'moreButton' : 'roundButton'), roundItems(true).filter(item => item || !state.isDocPage))),
+      act: () => setTimeout(() => toggleMenu(byId('versionButton'), roundItems(true))),
     }] : []),
   ];
 }
@@ -3701,15 +3754,18 @@ function drawPr(listing) {
 
 // Brings a PR's review up to the PR as GitHub has it now, its "behind" pressed: the server fetches the PR's
 // head and makes the review again of it (catch_up() in ../plugins/revisions.py), what was accepted staying;
-// the page then reads the review anew.
+// the page then reads the review anew, and offers what changed since the version it was of till then, where
+// something did and it does not show that already.
 function catchUpWithPr() {
   for (const behind of document.querySelectorAll('button.state.again')) {
     Object.assign(behind, { disabled: true, textContent: 'catching up…' });
   }
   return queued(async () => {
     try {
-      const { head, isMoved } = await asked('/forge-catch-up', {});
-      toast(`The review is of the ${forge().change} as ${forge().name} has it ${isMoved ? `now, at ${head.slice(0, 7)}: what you accepted stays` : 'already'}`);
+      const { at, isMoved, left } = await asked('/forge-catch-up', {});
+      const isOffered = left && !left.hint && left.id !== state.changeViews.find(view => view.isChosen)?.id;
+      toast(isMoved ? `Now at ${at}${left?.hint ? `, ${left.hint}` : ''}. What you accepted stays.` : `The review is of the ${forge().change} as ${forge().name} has it already`,
+        isOffered ? 'Show what changed' : undefined, () => openVersion(left.id));
     } catch (error) {
       toast(error.message);
     }
@@ -3738,15 +3794,28 @@ function prWords() {
 // head's), moved by what the hunks before them added and took away, as on_head() in
 // ../plugins/revisions.py does it. Of the base's lines the diff takes away in part, the first run taken
 // away is linked, one hunk's, as GitHub finds a range of them by such lines alone (taken_away() there).
-// The file alone with no such lines; none in a review of no PR.
+// Where the page shows what changed since an older version, lines of that are the base's by onBase(). The
+// file alone with no such lines; none in a review of no PR.
 function forgeUrl(target) {
   const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
   return state.pr?.filesUrl && file?.prAnchor ? forge().lineUrl(state.pr.filesUrl, file.prAnchor, forgeLines(file, target) || undefined) : null;
 }
 
+// Lines of a file's older text, {start, end}, as its text at the change's base has them, which a forge knows
+// them by. In the view of what changed since an older version the two differ: the file's baseRuns, [the older
+// text's first line, the base's, how many], are the runs alike in both. Null where the base has them not, all
+// in one run, as on_base() in ../plugins/revisions.py tells it.
+function onBase(file, { start, end }) {
+  if (!file?.baseRuns || !start) {
+    return { start, end };
+  }
+  const run = file.baseRuns.find(([older, , count]) => older <= start && end < older + count);
+  return run ? { start: start + run[1] - run[0], end: end + run[1] - run[0] } : null;
+}
+
 // The lines forgeUrl() names of a place in a file, [L or R, first, last]; none for a place with no lines.
 function forgeLines(file, target) {
-  let { side, start, end } = target || {};
+  let { side, start, end } = { ...target, ...(target?.side === 'orig' ? onBase(file, target) || { side: null } : {}) };
   // GitHub's alone, by the file's hunks: Gerrit goes to any line of the base's text.
   if (side === 'orig' && start && file.prHunks) {
     const hunks = file.prHunks;
@@ -3778,19 +3847,19 @@ function isOffForgeDiff(target) {
 // review's text, for want of a line GitHub takes a comment on, as goesWords() says it: 'place', it is on
 // the whole file; 'lines', its lines are in no one hunk of the file's diff as GitHub shows it (the file's
 // prShownHunks, each [first, count, first, count] with its context, the base's lines then the head's),
-// as is_in_hunk() in ../plugins/revisions.py tells a draft's. Null for one that goes on its lines, and in
-// a review of no PR.
+// as is_in_hunk() in ../plugins/revisions.py tells a draft's; or, on Gerrit too, they are an older version's
+// alone (onBase()). Null for one that goes on its lines, and in a review of no PR.
 function inTextWhy(target) {
-  const hunks = state.files.find(file => file.key === (target?.key ?? state.key))?.prShownHunks;
-  if (!forge()?.needsLines || !target) {
+  const file = state.files.find(candidate => candidate.key === (target?.key ?? state.key));
+  if (!forge() || !target) {
     return null;
   }
   if (target.isFile) {
-    return 'place';
+    return forge().needsLines ? 'place' : null;
   }
-  const at = target.side === 'orig' ? 0 : 2;
-  const isInHunk = !hunks || !target.start || hunks.some(hunk => hunk[at] <= target.start && target.end <= hunk[at] + hunk[at + 1] - 1);
-  return isInHunk ? null : 'lines';
+  const [at, lines] = target.side === 'orig' ? [0, onBase(file, target)] : [2, target];
+  const isInHunk = !file?.prShownHunks || !lines?.start || file.prShownHunks.some(hunk => hunk[at] <= lines.start && lines.end <= hunk[at] + hunk[at + 1] - 1);
+  return lines && (isInHunk || !forge().needsLines) ? null : 'lines';
 }
 
 // Opens an address elsewhere apart from the page, which stays.
@@ -4621,7 +4690,7 @@ async function main() {
   state.isFlat = keptFlatChoice();
   actOnClick(byId('flatButton'), () => showFlat(!state.isFlat));
   byId('moreButton').addEventListener('click', () => toggleMenu(byId('moreButton'), docMenu()));
-  byId('roundButton').addEventListener('click', () => toggleMenu(byId('roundButton'), roundItems()));
+  byId('versionButton').addEventListener('click', () => toggleMenu(byId('versionButton'), versionItems()));
   // Not openCopy itself, which would take the click for the button its menu goes under.
   byId('copyButton').addEventListener('click', () => openCopy());
   byId('filePath').addEventListener('click', () => {
@@ -4744,7 +4813,13 @@ async function main() {
   document.addEventListener('visibilitychange', () => (document.hidden ? (hiddenAt = Date.now()) : catchUp(Date.now() - hiddenAt)));
   // A comment written, sent or let go in another tab of the review is listed or left out here too.
   window.addEventListener('storage', event => event.key === `redpenUnsent${location.pathname}` && drawUnsent());
-  window.addEventListener('pageshow', event => event.persisted && catchUp());
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      // Back to it: of the version its address names again (keepVersion()).
+      versionShown = null;
+      catchUp();
+    }
+  });
   let isLookWaiting = false;
   setInterval(() => {
     if (document.hidden) {

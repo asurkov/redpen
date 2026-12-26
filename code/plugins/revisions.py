@@ -24,9 +24,13 @@ code for both, and each forge says what is its own, where its threads are and wh
 A CL's review differs so: its drafts are pushed to Gerrit as drafts of the user's there (Gerrit.push()),
 or copied out to post by hand, and sent there by the user alone, so a thread is resolved by a reply
 drafted in it; its work tree's review (--tree) keeps
-the same drafts as the CL's own (drafts_place()), and has a view beside it of what changed since the
-latest patch set (since_review()); and the CL's description is a file of the
+the same drafts as the CL's own (drafts_place()); and the CL's description is a file of the
 review, COMMIT_MSG, numbered as Gerrit numbers it, with the threads on it and on the patch set as a whole.
+
+Either's review has a view beside it of what the change changed since an older version of it, chosen on the
+page (views()): your last review, an older push of a PR, an older patch set of a CL. That version is taken
+as if it were rebased onto the review's base (since_review()), so that what the branch went on with does
+not show; what is accepted in either page is accepted in both, and the drafts are the same ones.
 
 A kind of review for review.py (see load_kinds() there): redpen is review.py's names."""
 import abc, datetime, difflib, functools, json, os, pathlib, re, subprocess, sys, threading, time, urllib.parse
@@ -52,7 +56,9 @@ def opened(review):
 def info_of(record):
     """What the review in the record is of: revisions.json, {repo, base, head, pr, title, owner, updated};
     a CL's, with no pr, {cl: its Gerrit host and number, <host>#<N>, project, patchSet: the CL's latest when
-    the review was made}. None for another kind's record."""
+    the review was made}; left, the head it was of before this one, once that moved; since, of a view since
+    an older version of the change, that version ({id, commit, parent, label, …}, since_review()). None for
+    another kind's record."""
     info = redpen.read_json(record / 'revisions.json', None)
     return info if isinstance(info, dict) and all(isinstance(info.get(n), str) for n in ('repo', 'base', 'head')) else None
 
@@ -68,16 +74,17 @@ def owned_by(session):
 
 
 def tied_views():
-    """The views of another review, each with that one's name, whose session their comments reach: a CL
-    work tree's view since its latest patch set (since_review()), or a copy of one, the work tree review's,
-    named from the CL and the clone. One whose work tree review is gone is left out."""
+    """The views of another review, each with that one's name, whose session their comments reach: a PR's or
+    a CL's view since an older version of it (since_review()), or a copy of one, the whole change's review,
+    named from the change and the clone. One whose whole change's review is gone is left out."""
     found = []
     for folder, info in records():
-        if info.get('since') and info.get('cl'):
-            slug, number = info['cl'].split('#')
-            tree = change_name('cl', slug, number, info['repo']) + '-tree'
-            if tree != folder.name and (redpen.store / tree / 'files').is_dir():
-                found.append((folder.name, tree))
+        kind = next((kind for kind in ('pr', 'cl') if info.get(kind)), None)
+        if info.get('since') and kind:
+            slug, number = info[kind].split('#')
+            whole = change_name(kind, slug, number, info['repo']) + ('-tree' if info.get('tree') else '')
+            if whole != folder.name and (redpen.store / whole / 'files').is_dir():
+                found.append((folder.name, whole))
     return found
 
 
@@ -170,13 +177,14 @@ def checked_out_head(top):
                  for args in (('rev-parse', '--verify', '--quiet', 'HEAD'), ('symbolic-ref', '-q', 'HEAD')))
 
 
-def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
+def revisions_review(folder, base, head, pr, owner, cl=None, tree=False, told=None):
     """Makes the review of the repository's base..head (the commits both name), or brings the one there
     is up to them: of a PR or a CL, the one of that change, whatever its revisions; else the one of those
     revisions. With no base, of the head's own change, from its parent. owner is the session its comments
     reach. With tree, of a CL only: the newer texts are the work tree's as they are now, the CL's commit
     with the edits not committed yet, so that its threads stand at their lines in the code being reworked;
-    a review of its own beside the CL's, read anew as its page loads (reread()). Returns the record's name."""
+    a review of its own beside the CL's, read anew as its page loads (reread()). told, what Gerrit says of
+    the CL, where it was just asked. Returns the record's name."""
     top = redpen.git(folder, 'rev-parse', '--show-toplevel')
     if top is None:
         raise redpen.Refusal(404, f'{folder} is in no git repository.')
@@ -203,11 +211,14 @@ def revisions_review(folder, base, head, pr, owner, cl=None, tree=False):
     info = {'repo': str(top), **commits, 'pr': f'{slug}#{number}' if pr else None, 'title': title, 'owner': owner,
             'updated': redpen.now(), **({'rebased': old['rebased']} if old and old.get('rebased') else {}),
             **({'tree': True} if tree else {})}
+    left = old and (old['head'] if old['head'] != commits['head'] else old.get('left'))
+    if left and slug and not tree:
+        info['left'] = left
     described = None
     if cl:
         # The change as Gerrit has it now, asked before the review is made: its project names it, and its
         # description is one of the review's files.
-        told = Gerrit.asked(record, slug, number)
+        told = told or Gerrit.asked(record, slug, number)
         change = told['data']['change']
         info.update(cl=f'{slug}#{number}', project=change['project'], patchSet=change['patchSet'],
                     title=f"{change['project']}#{number}" + (' in the work tree' if tree else ''))
@@ -266,125 +277,223 @@ def tree_texts(info):
 
 
 def reread(review, lock):
-    """Reads a work tree's CL review anew from the work tree, behind its page, which shows the new texts
-    at its next poll, at most once in reread_gap seconds: git is only read, outside the records' lock,
-    which every review's page waits on, and the record is written under it. Gerrit's description is the
-    one it had. Its view since the latest patch set (since_review()) is read with it, from the same texts,
-    whichever of the two pages loads."""
+    """Reads a work tree's CL review anew from the work tree, behind its page (read_behind()): git is only
+    read, outside the records' lock, which every review's page waits on, and the record is written under
+    it. Gerrit's description is the one it had. Its view since an older patch set (since_review()) is
+    read with it, whichever of the two pages loads."""
     tree_record = review.record.with_name(review.record.name.removesuffix(since_suffix))
-    with fetching_lock:
-        if tree_record.name in rereading or time.monotonic() - reread_at.get(tree_record.name, -reread_gap) < reread_gap:
-            return
-        rereading.add(tree_record.name)
-        reread_at[tree_record.name] = time.monotonic()
 
     def run():
-        try:
-            info = old = info_of(tree_record)
-            moved = moved_commits(info)
-            # Another branch checked out: nothing is read, the texts read last stay, and the page says why.
-            # A move of the CL's branch waits too, to be taken with the work tree it is read with.
-            why = elsewhere({**info, **(moved or {})})
-            elsewhere_said[tree_record.name] = why
-            if why:
+        info = old = info_of(tree_record)
+        moved = moved_commits(info)
+        # Another branch checked out: nothing is read, the texts read last stay, and the page says why.
+        # A move of the CL's branch waits too, to be taken with the work tree it is read with.
+        why = elsewhere({**info, **(moved or {})})
+        elsewhere_said[tree_record.name] = why
+        if why:
+            return
+        # What is checked out as the read starts: a checkout or rebase under way moves HEAD while git
+        # reads, and a read across it mixes the two branches' files, the other's taken for the CL's.
+        checked = checked_out_head(pathlib.Path(info['repo']))
+        if moved:
+            info = {**old, **moved, 'updated': redpen.now()}
+            if moved['base'] != old['base']:
+                info['rebased'] = {'from': old['base'], 'to': moved['base'], 'time': redpen.now(), 'isAhead': False}
+        described = redpen.read_bytes(tree_record / 'head' / redpen.key(str(pathlib.Path(info['repo']) / Gerrit.message_file)))
+        if described is not None:
+            described = described.decode('utf-8', 'replace')
+            texts = tree_texts(info)
+            # git read outside the lock; only the record's own files are written under it.
+            names = sorted(texts) + [Gerrit.message_file]
+            newest = lambda name: (described.encode() if name == Gerrit.message_file else
+                                   texts[name] if name in texts else redpen.read_bytes(pathlib.Path(info['repo']) / name))
+            known = gathered(tree_record, info, names, newest)
+            if checked_out_head(pathlib.Path(info['repo'])) != checked or moved_commits(old) != moved:
+                # HEAD or the CL's branch moved while it was read: nothing written, read again at a later poll.
+                read_again_soon(tree_record.name)
                 return
-            # What is checked out as the read starts: a checkout or rebase under way moves HEAD while git
-            # reads, and a read across it mixes the two branches' files, the other's taken for the CL's.
-            checked = checked_out_head(pathlib.Path(info['repo']))
-            if moved:
-                info = {**old, **moved, 'updated': redpen.now()}
-                if moved['base'] != old['base']:
-                    info['rebased'] = {'from': old['base'], 'to': moved['base'], 'time': redpen.now(), 'isAhead': False}
-            described = redpen.read_bytes(tree_record / 'head' / redpen.key(str(pathlib.Path(info['repo']) / Gerrit.message_file)))
-            if described is not None:
-                described = described.decode('utf-8', 'replace')
-                texts = tree_texts(info)
-                # git read outside the lock; only the record's own files are written under it.
-                names = sorted(texts) + [Gerrit.message_file]
-                newest = lambda name: (described.encode() if name == Gerrit.message_file else
-                                       texts[name] if name in texts else redpen.read_bytes(pathlib.Path(info['repo']) / name))
-                known = gathered(tree_record, info, names, newest)
-                if checked_out_head(pathlib.Path(info['repo'])) != checked or moved_commits(old) != moved:
-                    # HEAD or the CL's branch moved while it was read: nothing written, read again at a later poll.
-                    with fetching_lock:
-                        reread_at.pop(tree_record.name, None)
-                    return
-                with lock:
-                    read_cl(tree_record, info, old, described, texts, known)
-                    if moved:
-                        write_changed(tree_record / 'revisions.json', json.dumps(info, indent=1).encode())
-                since_review(tree_record, info, described, texts, lock)
-            refused.pop(tree_record.name, None)
+            with lock:
+                read_cl(tree_record, info, old, described, texts, known)
+                if moved:
+                    write_changed(tree_record / 'revisions.json', json.dumps(info, indent=1).encode())
+            since_review(tree_record, lock)
+
+    read_behind(tree_record.name, run)
+
+
+def read_behind(name, run):
+    """Reads a review anew behind its page (run()), which shows the new texts at its next poll, at most once
+    in reread_gap seconds, name the whole change's review of the page's."""
+    with fetching_lock:
+        if name in rereading or time.monotonic() - reread_at.get(name, -reread_gap) < reread_gap:
+            return
+        rereading.add(name)
+        reread_at[name] = time.monotonic()
+
+    def told():
+        try:
+            run()
+            refused.pop(name, None)
         except (redpen.Refusal, OSError) as e:
             # Behind the page, which keeps showing what it had: said in the server's log, once until it
             # changes, as the poll asks again every reread_gap seconds.
-            if refused.get(tree_record.name) != str(e):
-                refused[tree_record.name] = str(e)
-                print(f'redpen: {tree_record.name} not read again: {e}', file=sys.stderr)
+            if refused.get(name) != str(e):
+                refused[name] = str(e)
+                print(f'redpen: {name} not read again: {e}', file=sys.stderr)
         finally:
             with fetching_lock:
-                rereading.discard(tree_record.name)
+                rereading.discard(name)
 
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=told, daemon=True).start()
 
 
-def since_review(tree_record, info, described, texts, lock):
-    """Makes, or brings up to the work tree, the view of a work tree's CL review since the CL's latest patch
-    set on Gerrit: a review of its own beside it (its name the tree's and since_suffix), of the same newer
-    texts, whose older ones are the patch set's as if it were rebased onto the review's base (replayed()),
-    so that it shows what the work tree changed since that upload and nothing the base brought in. Every
-    file of the tree's review is in it, the unchanged ones too, so that a thread stands at its lines in
-    both. The patch set's commit is fetched from Gerrit's git host where the clone has it not: git, then
-    a fetch, outside the records' lock. Nothing where Gerrit has not told the latest patch set's commit."""
-    told = latest_told(tree_record)
-    change = (told.get('data') or {}).get('change') or {}
-    commit, patch_set = change.get('revision'), change.get('patchSet')
-    if not (isinstance(commit, str) and patch_set):
-        return
-    top, record = pathlib.Path(info['repo']), tree_record.with_name(tree_record.name + since_suffix)
-    old = info_of(record)
-    host, number = info['cl'].split('#')
-    project = change.get('project') or info.get('project')
-    if redpen.git(top, 'cat-file', '-t', commit) is None and project:
-        # Gerrit's git host is its review host's name without -review: chromium-review.googlesource.com's,
-        # chromium.googlesource.com. Fetched by its address, no remote of the clone named or changed.
-        with fetched_lock:
-            fetched(top, f"https://{host.replace('-review.', '.', 1)}/{project}",
-                    f'refs/changes/{int(number) % 100:02d}/{number}/{patch_set}')
-    parent = (redpen.git(top, 'rev-parse', '--verify', '--quiet', f'{commit}^') or b'').decode().strip()
+def read_again_soon(name):
+    """Has the review read anew at its page's next poll, not reread_gap seconds after its last read."""
+    with fetching_lock:
+        reread_at.pop(name, None)
+
+
+def since_review(whole, lock, version=None):
+    """Makes, or brings up to the whole change's review (its record, whole), the view of it since an older
+    version of the change: a review of its own beside it (its name the whole's and since_suffix), of the
+    same newer texts, whose older ones are that version's as if it were rebased onto the review's base
+    (replayed()), so that it shows what the change changed since and nothing the base brought in. Every
+    file of the whole's review is in it, the unchanged ones too, so that a thread stands at its lines in
+    both. version, one of the forge's versions(), else the one it is of (Source.current_version()): its
+    commit is fetched where the clone has it not, and git read, outside the records' lock. Made for
+    another version, what was accepted stays where its text does. Whether there is a version to make it of."""
+    record = whole.with_name(whole.name + since_suffix)
+    with making_lock:
+        source = redpen.Review(whole.name).source
+        version = version or source.current_version()
+        # Read again where the whole's review was made of other commits meanwhile.
+        for _ in range(3):
+            info = info_of(whole)
+            if not version or not info:
+                return False
+            top, base, commit = pathlib.Path(info['repo']), info['base'], version['commit']
+            if redpen.git(top, 'cat-file', '-t', commit) is None:
+                source.forge.bring(version)
+                for kept in (subject_of, is_only_rebased):
+                    kept.cache_clear()
+            parent = source.forge.parent_of(commit, base)
+            if not parent:
+                return False
+            since = {**info, 'title': f"{source.forge.label()} {version['label'][:1].lower()}{version['label'][1:]}",
+                     'since': {**{name: said for name, said in version.items() if name not in ('hint', 'isOff')}, 'parent': parent}}
+            changed = changed_in(top, parent, commit)
+            texts = functools.cache(lambda name: whole_texts(whole, info, name))
+            names = sorted(kept_names(whole, top) | set(changed))
+            # The description is of the change as it is now, no version's.
+            older = lambda name: (texts(name)[1] if name == Gerrit.message_file and info.get('cl') else
+                                  replayed(top, base, parent, commit, name, texts(name)[1]))
+            known = gathered(record, since, names, lambda name: texts(name)[1], older)
+            # A file the version made executable, or no longer, or made at all: its mode there, not the base's.
+            for name, (was_mode, mode, *_) in changed.items():
+                if was_mode != mode and name in known:
+                    known[name][2]['base'] = mode == redpen.executable_mode
+            runs = {name: alike_runs(known[name][0], texts(name)[0]) for name in names if known[name][0] != texts(name)[0]}
+            with lock:
+                now, old = info_of(whole), info_of(record)
+                if not now or any(now[name] != info[name] for name in ('base', 'head')):
+                    continue
+                (record / 'files').mkdir(parents=True, exist_ok=True)
+                (record / 'review').mkdir(parents=True, exist_ok=True)
+                read(record, since, old, known=known, listed=set(names))
+                write_changed(record / 'review' / 'base-runs.json', json.dumps(runs).encode())
+                write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
+                share_scope(whole)
+                if not old or any(old[name] != since[name] for name in ('base', 'head')) or (old.get('since') or {}).get('commit') != commit:
+                    joined_mark(record).unlink(missing_ok=True)
+                join_accepts(redpen.Review(record.name), is_read=True)
+            return True
+        return False
+
+
+def whole_texts(whole, info, name):
+    """A file's base text and its newer one, of the whole change's review: as its record has them, else, of a
+    file it has not, the base's, which the newer text is too."""
+    k = redpen.key(str(pathlib.Path(info['repo']) / name))
+    if (whole / 'files' / f'{k}.json').exists():
+        return redpen.read_bytes(whole / 'review/orig' / k), redpen.read_bytes(whole / 'head' / k)
+    return (redpen.checked_out(pathlib.Path(info['repo']), info['base'], name),) * 2
+
+
+def alike_runs(older, base):
+    """The runs of lines an older version's text has alike with the base's, [[the first there, the first in
+    the base, how many]], by which a place on the one is told on the other (Source.on_base())."""
+    texts = [(text or b'').decode('utf-8', 'replace').split('\n') for text in (older, base)]
+    blocks = difflib.SequenceMatcher(None, *texts, autojunk=False).get_matching_blocks()
+    return [[block.a + 1, block.b + 1, block.size] for block in blocks if block.size]
+
+
+def share_scope(whole):
+    """Scopes the view since an older version, where there is one, to what the whole change's review is."""
+    place = whole.with_name(whole.name + since_suffix) / 'review' / 'scope.json'
+    if place.parent.is_dir():
+        scope = redpen.read_bytes(whole / 'review' / 'scope.json')
+        if scope is None:
+            place.unlink(missing_ok=True)
+        else:
+            write_changed(place, scope)
+
+
+@functools.lru_cache(maxsize=512)
+def subject_of(top, commit, head):
+    """The first line of a commit's message, None where the clone has it not: kept too, as every listing
+    asks, till the review's head, head, is another, or a version is fetched."""
+    said = redpen.git(top, 'log', '-1', '--format=%s', commit, '--')
+    return said.decode('utf-8', 'replace').strip() if said else None
+
+
+def changed_in(top, older, newer):
+    """The files two commits differ in, with git's word of each: {name: [its mode in the older, in the newer,
+    its text's hash in the older, in the newer, what became of it]}."""
+    said = (redpen.git(top, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', older, newer, '--') or b'').split(b'\0')
+    return {os.fsdecode(name): of.lstrip(b':').split() for of, name in zip(said[::2], said[1::2])}
+
+
+@functools.lru_cache(maxsize=512)
+def is_only_rebased(top, base, commit, head):
+    """Whether a PR changes at its head what an older version of it changed, on another base alone: that
+    version put onto the review's base (replayed()) is the head, so the view since it has nothing to show.
+    Not by the two diffs, whose lines around a change are the base's. Kept as subject_of() keeps it."""
+    parent = (redpen.git(top, 'merge-base', commit, base) or b'').decode().strip()
     if not parent:
-        return
-    since = {**info, 'since': {'patchSet': patch_set, 'commit': commit, 'parent': parent},
-             'title': f"{project or host}#{number} since patch set {patch_set}"}
-    # Each file of the patch set, with git's word of it: its mode before and in the patch set first.
-    said = (redpen.git(top, 'diff', '--raw', '-z', '--no-renames', '--no-ext-diff', parent, commit, '--') or b'').split(b'\0')
-    uploaded = {os.fsdecode(name): of.lstrip(b':').split() for of, name in zip(said[::2], said[1::2])}
-    names = sorted(set(texts) | kept_names(tree_record, top) | set(uploaded))
-    names = [name for name in names if name != Gerrit.message_file] + [Gerrit.message_file]
-    newest = lambda name: texts[name] if name in texts else redpen.read_bytes(top / name)
-    older = lambda name: replayed(top, info['base'], parent, commit, name, newest(name))
-    known = gathered(record, since, names, lambda name: described.encode() if name == Gerrit.message_file else newest(name),
-                     lambda name: described.encode() if name == Gerrit.message_file else older(name))
-    # A file the patch set made executable, or no longer, or made at all: its mode there, not the base's.
-    for name, (was_mode, mode, *_) in uploaded.items():
-        if was_mode != mode and name in known:
-            known[name][2]['base'] = mode == redpen.executable_mode
-    with lock:
-        (record / 'files').mkdir(parents=True, exist_ok=True)
-        (record / 'review').mkdir(parents=True, exist_ok=True)
-        if not (record / 'review' / 'gerrit.json').exists():
-            redpen.write_atomic(record / 'review' / 'gerrit.json', json.dumps(told, ensure_ascii=False).encode())
-        read(record, since, old, known=known, listed=set(names))
-        write_changed(record / 'revisions.json', json.dumps(since, indent=1).encode())
-        join_accepts(redpen.Review(record.name), is_read=True)
+        return False
+    was, now = changed_in(top, parent, commit), changed_in(top, base, head)
+    merged = []
+    for name in was.keys() | now.keys():
+        older, newer = was.get(name), now.get(name)
+        if older and newer and older[1] != newer[1]:
+            return False
+        if not (older and newer) or older[2] != newer[2]:
+            merged.append(name)
+        elif older[3] != newer[3]:
+            return False
+    # What the base changed too, or one of the two alone, last: git is run for each.
+    texts = ((name, redpen.checked_out(top, head, name)) for name in merged)
+    return all(replayed(top, base, parent, commit, name, text) == text for name, text in texts)
 
 
-def latest_told(tree_record):
-    """What Gerrit last said of a work tree's CL, of what the CL's two views keep (review/gerrit.json): each
-    page asks Gerrit for its own as it loads, so the one read last may know a patch set the other does not."""
-    kept = [redpen.read_json(record / 'review' / 'gerrit.json', {}) or {}
-            for record in (tree_record, tree_record.with_name(tree_record.name + since_suffix))]
-    return max(kept, key=lambda told: told.get('fetched') or 0)
+def user_of(top, name):
+    """Who the user is, by the clone's git configuration (name, github.user or user.name); read again as a
+    page loads."""
+    slot = (top, name)
+    if slot not in users:
+        users[slot] = (redpen.git(top, 'config', name) or b'').decode('utf-8', 'replace').strip() or None
+    return users[slot]
+
+
+def day_of(time, is_timed=False):
+    """A forge's time as the menu of versions says it, here: Dec 14, its year where it is not this one, and
+    with is_timed its hour; '' where it is none."""
+    at = moment(time)
+    if not at:
+        return ''
+    at = at.astimezone()
+    year = '' if at.year == datetime.datetime.now().year else f' {at.year}'
+    return f"{at:%b} {at.day}{year}{f', {at:%H:%M}' if is_timed else ''}"
 
 
 def replayed(top, base, parent, commit, name, newer=None):
@@ -698,16 +807,16 @@ def span_changed(before, after):
 
 
 def joined_mark(record):
-    """The file that says what was accepted in either of a CL work tree's two views is accepted in both, kept
-    beside the view since the latest patch set."""
+    """The file that says what was accepted in either of a change's two views is accepted in both, kept
+    beside the view since an older version."""
     return record.with_name(record.name.removesuffix(since_suffix) + since_suffix) / 'review' / 'accepts-joined'
 
 
 def join_accepts(review, is_read=False):
-    """Accepts in each of a CL work tree's two views what is accepted in the other: once for reviews made
-    before the views shared their accepts, and again where a rebase or a new patch set moved a text what was
+    """Accepts in each of a change's two views what is accepted in the other: once as the view since an older
+    version is made, and again where a rebase, a new head or another version moved a text what was
     accepted is measured from, which may have dropped it in one view alone. Nothing is taken back. From then
-    on each action is done in both (share_accepts()). Under the records' lock; not while the work tree is
+    on each action is done in both (share_accepts()). Under the records' lock; not while the review is
     read anew, one view written and the other not yet, but as that read ends (is_read)."""
     mark = joined_mark(review.record)
     if mark.exists() or not mark.parent.is_dir() or not is_read and review.record.name.removesuffix(since_suffix) in rereading:
@@ -793,7 +902,7 @@ def read(record, info, old=None, names=None, newer=None, known=None, listed=()):
         is_on = was['base'] if was.get('base') is not None and was['base'] != was.get('orig') else modes['base']
         write_changed(record / 'files' / f'{k}.json', json.dumps(
             {'path': str(place), 'new': orig is None, 'executable': {'orig': modes['base'], 'base': is_on}}).encode())
-    if is_moved and info.get('tree'):
+    if is_moved and (info.get('pr') or info.get('cl')):
         # An accept that did not fit the new text may still stand in the other view: joined again.
         joined_mark(record).unlink(missing_ok=True)
 
@@ -861,7 +970,7 @@ class Source:
         # The forge its change is on, a PR's GitHub or a CL's Gerrit; None for two revisions that are neither's.
         self.forge = next((forge(self) for forge in forges if info.get(forge.told_by)), None)
         self.known_drafts = set()
-        # A CL work tree's view since its latest patch set lists the CL's files with no change since too.
+        # A view since an older version lists the change's files with no change since too.
         self.lists_unchanged = bool(info.get('since'))
 
     def info(self):
@@ -870,15 +979,25 @@ class Source:
     def reached_session(self):
         return self.of.get('owner') or ''
 
+    @functools.cached_property
+    def whole(self):
+        """The source of the whole change's review, of a view since an older version of it (since_review());
+        itself of another review, and of a copy of such a view with no whole one beside it."""
+        name = self.review.record.name.removesuffix(since_suffix)
+        info = info_of(self.review.record.with_name(name)) if self.of.get('since') and name != self.review.record.name else None
+        is_its = bool(info) and not info.get('since') and all(info.get(n) == self.of.get(n) for n in ('repo', 'pr', 'cl', 'tree'))
+        return redpen.Review(name).source if is_its else self
+
     def twin(self):
-        """The other view of a work tree's CL review, the whole CL's or the one since the latest patch set,
-        whose accepts are this one's too (share_accepts()); None for another review, or a copy of one view
-        alone, which has none."""
+        """The other view of a PR's or a CL's review, the whole change's or the one since an older version of
+        it, whose accepts are this one's too (share_accepts()); None for another review, a copy of one view
+        alone, which has none, and while the view since is still of the commits the whole's was of before."""
         name = self.review.record.name
         other = name.removesuffix(since_suffix) if self.of.get('since') else name + since_suffix
-        info = info_of(self.review.record.with_name(other)) if self.of.get('tree') else None
+        info = info_of(self.review.record.with_name(other)) if self.forge else None
         is_other = bool(info) and bool(info.get('since')) != bool(self.of.get('since'))
-        return redpen.Review(other) if is_other and all(info.get(n) == self.of.get(n) for n in ('repo', 'cl', 'tree')) else None
+        same = ('repo', 'pr', 'cl', 'tree') + (() if self.of.get('tree') else ('base', 'head'))
+        return redpen.Review(other) if is_other and all(info.get(n) == self.of.get(n) for n in same) else None
 
     def accepts(self):
         """What is accepted of each file, before an action of the page (share_accepts()); None where no
@@ -963,11 +1082,11 @@ class Source:
         line_url() makes them), and what the forge last said of it, once asked: its title, its state (open,
         draft, merged or closed; a CL's, open, wip, merged or abandoned) and who opened it (prTitle,
         prState, prAuthor), and whether it has commits the review has not (prBehind, the forge's
-        is_behind()). A work tree's CL review, the views of it to choose between (views()), and why it shows
-        the texts read last where the work tree is another branch's (treeElsewhere, elsewhere())."""
+        is_behind()). Of either's, the views of it to choose between (views()). A work tree's CL review, why
+        it shows the texts read last where the work tree is another branch's (treeElsewhere, elsewhere())."""
         forge = self.forge
         extra = {'isGit': True, 'canReject': False, 'canCommit': False, 'hasTree': False, 'pr': forge.label() if forge else None,
-                 'rebased': self.of.get('rebased'), **({'views': self.views()} if self.of.get('tree') else {}),
+                 'rebased': self.of.get('rebased'), **({'views': self.views()} if forge else {}),
                  **({'treeElsewhere': f'{why}: showing the last read'} if self.of.get('tree') and (why := elsewhere_said.get(
                      self.review.record.name.removesuffix(since_suffix))) else {})}
         if not forge:
@@ -985,25 +1104,107 @@ class Source:
                 **({'prBehind': True} if forge.is_behind() else {})}
 
     def views(self):
-        """A work tree's CL review's views, a page each, for the header's menu: the whole CL, its base to the
-        work tree, and what changed since the latest patch set (since_review()), once that is read:
-        [{name, label, note, title, isChosen}]."""
-        tree = self.review.record.name.removesuffix(since_suffix)
-        since = info_of(self.review.record.with_name(tree + since_suffix))
-        whole = {'name': tree, 'label': 'Whole CL', 'note': 'base → work tree', 'isChosen': not self.of.get('since'),
-                 'title': "The CL's whole change: its base to the work tree, the CL's commit with the edits not committed yet"}
-        if not since:
-            return [whole]
-        patch_set = since['since']['patchSet']
-        return [whole, {'name': tree + since_suffix, 'label': f'Since patch set {patch_set}', 'note': f'patch set {patch_set} → work tree',
-                        'isChosen': bool(self.of.get('since')),
-                        'title': f"What the work tree changed since patch set {patch_set} was uploaded: that patch set rebased onto the "
-                                 f"base to the work tree, so nothing the base brought in shows; the CL's other files are there unchanged"}]
+        """A PR's or a CL's review's views, for the page's menu: the whole change, its base to its head (a work
+        tree's, to the work tree), and what it changed since each older version of it (the forge's
+        versions()), one page (since_review()) which is of the version chosen last (choose_version()):
+        [{name, label, note, title, isChosen, id, the version's, with item, its short name in the menu, isOld,
+        listed among the older ones, hint, what is said of it, and isOff, that it is not to choose}]. A work
+        tree's, the whole CL alone until the other is read."""
+        change, is_tree, whole = self.forge.change, bool(self.of.get('tree')), self.whole.review.record.name
+        now = 'work tree' if is_tree else 'now'
+        # The first such views, all a work tree's, were since its latest patch set and do not name it.
+        chosen = {'id': 'latest', **self.of['since']} if self.of.get('since') else None
+        listed = [{'name': whole, 'label': f'Whole {change}', 'note': f'base → {now}', 'isChosen': not chosen,
+                   'title': f"The {change}'s whole change: its base to the work tree, the CL's commit with the edits not committed yet" if is_tree
+                            else f"The {change}'s whole change: its base to its last commit"}]
+        if is_tree and not info_of(self.review.record.with_name(whole + since_suffix)):
+            return listed
+        versions = self.whole.forge.versions()
+        if chosen and all(version['id'] != chosen['id'] for version in versions):
+            # One the forge tells no more of, as it was when it was chosen; the first a review kept, a patch set by its number.
+            versions = [{'label': f"Since patch set {chosen.get('patchSet')}", **chosen}, *versions]
+        for version in versions:
+            is_chosen = bool(chosen) and version['id'] == chosen['id']
+            listed.append({**{name: version[name] for name in ('id', 'label', 'item', 'note', 'isOld', 'hint', 'isOff') if version.get(name)},
+                           'name': whole + since_suffix, 'isChosen': is_chosen,
+                           'title': f"What the {'work tree' if is_tree else change} changed {version['label'][:1].lower()}{version['label'][1:]}: that version "
+                                    f"rebased onto the base, so nothing the base brought in shows; the {change}'s other files are there unchanged"})
+        return listed
+
+    def current_version(self):
+        """Of the whole change's review, the older version the view beside it is since: the one chosen, as the
+        forge tells it now (your last review may be a later one), else as it was; of a work tree's with none
+        chosen, its latest patch set. None where there is no such view, or no version."""
+        kept = (info_of(self.review.record.with_name(self.review.record.name + since_suffix)) or {}).get('since') or {}
+        wanted = kept.get('id') or ('latest' if self.of.get('tree') else None)
+        found = next((version for version in self.forge.versions() if version['id'] == wanted and not version.get('isOff')), None)
+        return found or (kept if kept.get('commit') and kept.get('label') else None)
+
+    def choose_version(self, wanted, lock):
+        """Makes the view since an older version one since the version wanted, on the user's choice in the
+        page's menu: by its id there, or by its commit. Its commit is fetched outside the lock where the
+        clone has it not. Returns {name, id}: the view's review and the version's id."""
+        whole = self.whole
+        version = next((each for each in whole.forge.versions() if wanted in (each['id'], each['commit'])), None) if self.forge else None
+        if not version:
+            raise redpen.Refusal(404, f'The {self.forge.change if self.forge else "review"} has no such version.')
+        if version.get('isOff'):
+            raise redpen.Refusal(409, f"{version['label']}: {version['hint']}.")
+        if not since_review(whole.review.record, lock, version):
+            raise redpen.Refusal(502, f"{version['label']}: the clone has not what it was made on. Try again.")
+        return {'name': whole.review.record.name + since_suffix, 'id': version['id']}
+
+    @functools.cached_property
+    def base_runs(self):
+        """Of a view since an older version, the lines each file's older text there has alike with the base's
+        (alike_runs()), by its path in the repository, those alone whose two texts differ; None of another review."""
+        return redpen.read_json(self.review.folder / 'base-runs.json', {}) or {} if self.of.get('since') else None
+
+    def on_base(self, relative, start, end, is_back=False):
+        """Lines of the older text a view since an older version shows, in the base's text, (start, end); is_back,
+        the base's in the older one's. None where the other text has not all of them, one after the other."""
+        runs = (self.base_runs or {}).get(relative)
+        if runs is None:
+            return start, end
+        for older, base, count in runs:
+            here, there = (base, older) if is_back else (older, base)
+            if here <= start and end < here + count:
+                return start + there - here, end + there - here
+        return None
+
+    def base_text(self, key, relative):
+        """A file's text at the review's base, which is the older text of the whole change's review alone."""
+        if self.of.get('since'):
+            return redpen.kept_checked_out(pathlib.Path(self.of['repo']), self.of['base'], relative)
+        return redpen.read_bytes(self.review.record / 'review/orig' / key)
+
+    def commented_text(self, key, relative, side):
+        """The lines of a file's text a comment is on, side's, orig or disk; none where it is no text. A file the
+        change leaves as the base has it is in no record of the whole change's: a comment on it was made in the
+        view since an older version, which had changed it."""
+        if (self.review.record / 'files' / f'{key}.json').exists():
+            return self.review.lines_of(key).get(side) or []
+        text = whole_texts(self.review.record, self.of, relative)[side == 'disk']
+        return text.decode('utf-8', 'replace').split('\n') if text else []
+
+    def on_older(self, relative, place):
+        """A place on lines the change took away from the base (on_newer()'s), as this review shows it: on its
+        older text's lines, and in a view since an older version whose text has them not, gone, at the
+        newer text's line they stood at."""
+        there = self.on_base(relative, place['start'], place['end'], is_back=True)
+        if there:
+            return {**place, 'start': there[0], 'end': there[1]}
+        line = place.get('anchor') or 1
+        return {**{name: at for name, at in place.items() if name not in ('anchor', 'anchorSide')},
+                'side': 'disk', 'start': line, 'end': line, 'isGone': True}
 
     def file_extra(self, relative):
         """What the listing says of a file of a PR or a CL, by its path in the repository: its place among
-        the change's files on the forge (prAnchor) and its diff's hunks, as the forge's file_listing() tells them."""
-        return self.forge.file_listing(relative) if self.forge else {}
+        the change's files on the forge (prAnchor) and its diff's hunks, as the forge's file_listing() tells
+        them; and in a view since an older version, the lines its older text has alike with the base's
+        (baseRuns), which the forge knows a line taken away by."""
+        runs = (self.base_runs or {}).get(relative)
+        return {**self.forge.file_listing(relative), **({'baseRuns': runs} if runs is not None else {})} if self.forge else {}
 
     def changes_named(self):
         return (f"the changes of the {self.forge.change} {self.forge.label()}" if self.forge else
@@ -1037,6 +1238,8 @@ class Source:
             redpen.write_atomic(review.folder / 'scope.json', json.dumps({'time': redpen.now(), 'paths': kept, 'docs': bool(docs)}, indent=1).encode())
         else:
             (review.folder / 'scope.json').unlink(missing_ok=True)
+        if not self.of.get('since'):
+            share_scope(review.record)
         return kept, missed
 
     def scope_said(self, kept, docs):
@@ -1055,11 +1258,11 @@ class Source:
     def drafts_place(self):
         """Where the drafts for the forge are kept: review/github-drafts.json, review/gerrit-drafts.json. A
         work tree's CL review keeps them where the CL's own review does, in that review's record, so that a
-        draft made on either page is on both; its view since the latest patch set, too."""
-        folder = self.review.folder
-        if self.of.get('tree'):
-            folder = folder.parent.with_name(folder.parent.name.removesuffix(since_suffix).removesuffix('-tree')) / folder.name
-        return folder / f'{self.forge.key}-drafts.json'
+        draft made on either page is on both; a view since an older version, where the whole change's does."""
+        record = self.review.record
+        name = record.name.removesuffix(since_suffix) if self.of.get('since') else record.name
+        name = name.removesuffix('-tree') if self.of.get('tree') else name
+        return record.with_name(name) / self.review.folder.name / f'{self.forge.key}-drafts.json'
 
     def drafts(self):
         """The comments made on a PR's or a CL's review, for its forge, {comments, last}: each comment as
@@ -1129,10 +1332,64 @@ class Source:
             if not self.reached_session():
                 raise redpen.Refusal(409, f'No session made this review: there is no one to ask. Draft it for {self.forge.name}.')
             return False
+        self.put_on_whole(comment)
         drafts = self.drafts()
         drafts['comments'].append(comment)
         self.keep_drafts(drafts)
         return True
+
+    def put_on_whole(self, comment):
+        """Puts a comment made in a view since an older version on the texts of the whole change's review, whose
+        drafts are the view's too. One on the newer text's lines is on them in both. One on lines taken away
+        is on the base's, where the base has them all, as the forge has them; else it stays on the version's,
+        and names it (version, {commit, name}): the change had put them in by then, and took them away since."""
+        since, key = self.of.get('since'), comment.get('key')
+        side, start, end = (comment.get(name) for name in ('side', 'start', 'end'))
+        if not since or not key or comment.get('isFile') or side not in ('orig', 'base') or side == 'base' and not comment.get('anchorSide'):
+            return
+        texts, moved = self.review.lines_of(key), self.review.move_of(key)
+        if None in texts.values():
+            return
+        relative = os.path.relpath(moved[1]['path'] if moved else comment['path'], self.of['repo'])
+        text = {name: '\n'.join(lines).encode() for name, lines in texts.items()}
+        if side == 'base':
+            place = on_newer(text['base'], text['orig'], start, end)
+            if place['side'] != 'disk':
+                # Lines of neither text, which only what was accepted has.
+                return
+            start, end = place['start'], place['end']
+        older, there = text['orig'], self.on_base(relative, start, end)
+        if there:
+            older, (start, end) = self.base_text(key, relative) or b'', there
+        place = on_newer(older, text['disk'], start, end)
+        lines = texts['disk'] if place['side'] == 'disk' else older.decode('utf-8', 'replace').split('\n')
+        for name in ('anchor', 'anchorSide', 'nth', 'before', 'after'):
+            comment.pop(name, None)
+        comment.update(place, **copy_of(lines, comment.get('quote') or '', place['start'], place['end']))
+        if not there and place['side'] == 'orig':
+            name = f"patch set {since['patchSet']}" if since.get('patchSet') else since['commit'][:7]
+            comment['version'] = {'commit': since['commit'], 'name': name}
+
+    def drafted_place(self, draft):
+        """Where a draft that answers no thread is in this review's texts, of those of the whole change's that it
+        is kept by (put_on_whole()): one on lines an older version had stands on them in the view since that
+        version alone, and one on the base's lines, in such a view, where its older text has them."""
+        where = {name: draft.get(name) for name in placed_by}
+        since, version, line = self.of.get('since') or {}, draft.get('version'), draft.get('anchor') or 1
+        gone = {**where, 'side': 'disk', 'start': line, 'end': line, 'anchor': None, 'anchorSide': None, 'isGone': True}
+        if version:
+            return where if version.get('commit') == since.get('commit') else gone
+        is_on_removed = draft.get('side') == 'orig' or draft.get('side') == 'base' and draft.get('anchorSide')
+        if not since or not is_on_removed or draft.get('isFile') or not (self.review.record / 'files' / f"{draft.get('key')}.json").exists():
+            return where
+        stood = self.whole.stood_on_base(draft) if draft['side'] == 'base' else self.whole.stood(draft)
+        if stood.get('isGone'):
+            return gone
+        moved = self.review.move_of(draft['key'])
+        place = self.on_older(os.path.relpath(moved[1]['path'] if moved else draft['path'], self.of['repo']),
+                              {name: stood.get(name) for name in placed_by})
+        lines = self.review.lines_of(draft['key'])['orig'] if place['side'] == 'orig' else None
+        return {**place, **(copy_of(lines, draft.get('quote') or '', place['start'], place['end']) if lines else {})}
 
     def answered_here(self):
         """The threads the review adds that take a reply here, by their ids, while a session made the review
@@ -1217,6 +1474,7 @@ class Source:
         where = {name: thread[name] for name in placed_by if thread.get(name) is not None}
         draft = {**where, 'id': thread_id, 'time': redpen.now(), 'text': (said or thread['entries'][0])['text'].strip()[:4000],
                  **({'draftedBy': self.review.agent()} if said else {})}
+        self.put_on_whole(draft)
         drafts['comments'].append(draft)
         self.keep_drafts(drafts)
         return draft
@@ -1324,6 +1582,9 @@ class Source:
         reworded first."""
         if not self.forge:
             raise redpen.Refusal(400, 'Only a review of a PR or a CL takes drafts: what you have to say of another review, say in the chat.')
+        if self.whole is not self:
+            # The base's lines are named, which a view since an older version has not: the whole change's review has.
+            return self.whole.add_drafts(data)
         items = data.get('comments') if isinstance(data, dict) else None
         if not isinstance(items, list) or not items:
             raise redpen.Refusal(400, 'No comments: {"comments": [{"path", "start", "end", "text"}]}.')
@@ -1521,7 +1782,7 @@ class Source:
             answered = theirs.get(c.get('replyTo'))
             # A reply is where the thread it answers is now, in this review's texts: the thread may have
             # moved since, and the draft may be of the CL's other review, whose lines are others.
-            where = {name: (answered or c).get(name) for name in placed_by}
+            where = {name: answered.get(name) for name in placed_by} if answered else self.drafted_place(c)
             has_lines = bool(c.get('path')) and not c.get('isFile') and isinstance(c.get('start'), int) and isinstance(c.get('end'), int)
             where.update({name: True for name in ('isPlaced', 'isGone') if answered and answered.get(name)})
             form = self.pushed_form(c)
@@ -1551,11 +1812,11 @@ class Source:
 
     def forge_cache(self):
         """What the forge last said of the change, as the record keeps it (review/github.json,
-        review/gerrit.json), which on_page_load() brings up to date."""
-        return redpen.read_json(self.review.folder / f'{self.forge.key}.json', {}) or {}
+        review/gerrit.json), which on_page_load() brings up to date; the whole change's record, for a view of it."""
+        return redpen.read_json(self.whole.review.folder / f'{self.forge.key}.json', {}) or {}
 
     def keep_forge_cache(self, cache):
-        redpen.write_atomic(self.review.folder / f'{self.forge.key}.json', json.dumps(cache, ensure_ascii=False).encode())
+        redpen.write_atomic(self.whole.review.folder / f'{self.forge.key}.json', json.dumps(cache, ensure_ascii=False).encode())
 
     def push(self, lock):
         """Sends the drafts to the forge, never submitted: to a PR as your pending review (base/github.py's
@@ -1626,8 +1887,11 @@ class Source:
     def stood(self, comment):
         """A draft on the lines its text stands at now (Review.standing()), as the page shows it and a push
         sends it: the change may have moved them since it was made. As it was made where it is a reply, which
-        is in its thread, and in a work tree's review, whose text is not the one on the forge."""
-        if self.of.get('tree') or comment.get('replyTo'):
+        is in its thread, or on an older version's lines, whose text stays, and in a work tree's review, whose
+        text is not the one on the forge. In the whole change's texts, by which the drafts are kept."""
+        if self.whole is not self:
+            return self.whole.stood(comment)
+        if self.of.get('tree') or comment.get('replyTo') or comment.get('version'):
             return comment
         if comment.get('side') == 'base' and comment.get('anchorSide'):
             return self.stood_on_base(comment)
@@ -1664,7 +1928,8 @@ class Source:
         as they stand now (stood(); side L, the base's; R, the head's) where the forge takes a comment there
         (its takes(): GitHub, in one of the diff's hunks alone; Gerrit, on any line of the change's files and
         on a whole file), and in the thread it answers, of either's; else, and on an item of the overview or a
-        folder, by its place for the review's text. One whose lines are gone, or rewritten so that nothing
+        folder, by its place for the review's text; so too one on lines that an older version alone had, said to
+        be that version's. One whose lines are gone, or rewritten so that nothing
         tells where they are, is on none, and says so (why)."""
         comment = self.stood(comment)
         repo = self.of['repo']
@@ -1675,12 +1940,13 @@ class Source:
         is_on_file = bool(relative) and comment.get('item') is None and comment.get('folder') is None
         why = self.unplaced_why(comment) if has_lines and not comment.get('replyTo') else None
         # A reply is in its thread, wherever that is.
-        is_placed = is_on_file and not why and (
+        version = comment.get('version')
+        is_placed = is_on_file and not why and not version and (
             bool(comment.get('replyTo')) or self.forge.takes(relative, side, *((start, end) if has_lines else (None, None))))
         lines = '' if not has_lines else f':{start}' if start == end else f':{start}-{end}'
         where = (f"Overview: {comment['item']}" if comment.get('item') is not None
                  else os.path.relpath(comment['folder'].rstrip('/'), repo) + '/' if comment.get('folder') is not None
-                 else f"{relative}{lines}{' (base)' if has_lines and side == 'L' else ''}"
+                 else f"{relative}{lines}" + (f" (as in {version['name']}, gone since)" if version else ' (base)' if has_lines and side == 'L' else '')
                       + ('' if not why else ', its lines gone since' if comment.get('isGone') else ', its lines rewritten since'))
         if comment.get('replyTo'):
             settles = {True: ', resolving it', False: ', reopening it'}.get(comment.get('settles'), '')
@@ -1709,8 +1975,8 @@ class Source:
         comment = self.stood(comment)
         relative = os.path.relpath(comment['path'], self.of['repo'])
         start, end = comment.get('start'), comment.get('end')
-        # The file alone where nothing tells which lines: those of its numbers have other text.
-        has_lines = not comment.get('isFile') and not comment.get('isUntold') and isinstance(start, int) and isinstance(end, int)
+        # The file alone where nothing tells which lines, or an older version alone has them: those of its numbers have other text.
+        has_lines = not any(comment.get(name) for name in ('isFile', 'isUntold', 'version')) and isinstance(start, int) and isinstance(end, int)
         lines = ('R', start, end) if has_lines else ()
         if has_lines and comment.get('side') == 'orig':
             there = on_head(self.hunks(relative), start, end)
@@ -1812,17 +2078,19 @@ class Source:
     def on_page_load(self, lock):
         """A PR's comments on GitHub, a CL's on Gerrit, are asked for again as its page loads, once they are
         older than the forge's FRESH, behind the page: it shows those it has at once. A work tree's CL
-        review reads the work tree again."""
+        review reads the work tree again, and a view since an older version what it is behind in (follow())."""
         if not self.forge:
             return
-        if self.of.get('tree'):
-            reread(self.review, lock)
+        users.clear()
+        self.follow(lock)
         if time.time() - (self.forge_cache().get('checked') or 0) <= self.forge.api.FRESH:
             return
+        # One at a time for the whole change's page and the view's, which keep one answer.
+        name = self.whole.review.session
         with fetching_lock:
-            if self.review.session in fetching:
+            if name in fetching:
                 return
-            fetching.add(self.review.session)
+            fetching.add(name)
 
         def run():
             try:
@@ -1830,31 +2098,44 @@ class Source:
                 got = self.ask_forge()
                 if self.of.get('tree') and ((got.get('data') or {}).get('change') or {}).get('revision') != was.get('revision'):
                     # A new patch set, told of after the reread above began: read again at the page's next
-                    # poll, not reread_gap seconds later, for the view since it.
-                    with fetching_lock:
-                        reread_at.pop(self.review.record.name.removesuffix(since_suffix), None)
+                    # poll, for the view since it.
+                    read_again_soon(name)
             except (OSError, ValueError):
                 pass
             finally:
                 with fetching_lock:
-                    fetching.discard(self.review.session)
+                    fetching.discard(name)
 
         threading.Thread(target=run, daemon=True).start()
 
+    def follow(self, lock):
+        """Reads again, behind the page, what the review is behind in: a work tree's CL review, the work tree
+        (reread()); a view since an older version, the whole change's review where that was made of a newer
+        head, and the version where it is another now, your last review's commit once you reviewed again."""
+        whole = self.whole
+        if self.of.get('tree'):
+            reread(self.review, lock)
+        elif whole is not self:
+            version = whole.current_version() or {}
+            if any(whole.of[name] != self.of[name] for name in ('base', 'head')) or version.get('commit') != self.of['since']['commit']:
+                read_behind(whole.review.record.name, lambda: since_review(whole.review.record, lock))
+
     def ask_git(self):
         """Has what git says of the forge's threads (the file one was renamed to, the base's text one is on)
-        kept, for the listing to find under the records' lock (Review.ask_git())."""
+        and of the change's older versions kept, for the listing to find under the records' lock
+        (Review.ask_git())."""
         if self.forge:
             self.forge.threads()
+            self.whole.forge.versions()
 
     def on_poll(self, lock):
-        """A work tree's CL review reads the work tree again behind its open page too, at most once in
+        """What the review is behind in is read again behind its open page too (follow()), at most once in
         reread_gap seconds: else an edit made while the page is open, one a comment asked for, shows only
-        once the page loads again. What was accepted in one of its two views alone, before they shared
-        their accepts, is first joined (join_accepts()): the poll has the records' lock."""
-        if self.forge and self.of.get('tree'):
+        once the page loads again. What was accepted in one of its two views alone is first joined
+        (join_accepts()): the poll has the records' lock."""
+        if self.forge:
             join_accepts(self.review)
-            reread(self.review, lock)
+            self.follow(lock)
 
     def fresh_forge(self):
         """Asks the forge again where what the record has of it is older than the forge's FRESH, as a page
@@ -1872,10 +2153,24 @@ class Source:
 
     def catch_up(self, lock):
         """Brings the review up to the change as its forge has it now, on the user's click (the page's
-        behind), as the forge does it (its catch_up())."""
+        behind), as the forge does it (its catch_up()), and its view since an older version with it, where
+        there is one. Returns the forge's answer, with the version the review is of now by its name (at),
+        and the one it was of before (left, {id, and hint where nothing changed since}), where the page can
+        show what changed since."""
         if not self.forge:
             raise redpen.Refusal(400, 'Not a PR review: there is no PR to catch up with.')
-        return self.forge.catch_up(lock)
+        whole = self.whole
+        got = whole.forge.catch_up(lock)
+        now = redpen.Review(whole.review.record.name).source
+        if info_of(whole.review.record.with_name(whole.review.record.name + since_suffix)):
+            try:
+                since_review(whole.review.record, lock)
+            except redpen.Refusal:
+                # The review is up to the change; its view follows behind its page (follow()).
+                pass
+        left = next((version for version in now.forge.versions() if version['commit'] == whole.of['head']), None)
+        return {**got, 'at': now.forge.head_name(),
+                **({'left': {name: left[name] for name in ('id', 'hint') if left.get(name)}} if got['isMoved'] and left else {})}
 
 
 def said_form(text):
@@ -1974,9 +2269,28 @@ class Forge(abc.ABC):
         raise redpen.Refusal(400, f"A {self.change}'s review is not brought up from the page: make it again.")
 
     def is_behind(self):
-        """Whether the change has commits the review has not; False where that is not told, as of a CL, whose
-        review is of a commit of the clone, which Gerrit's patch sets are not."""
+        """Whether the change has commits the review has not; False where that is not told."""
         return False
+
+    @abc.abstractmethod
+    def head_name(self):
+        """What the version of the change the review is of is called: the Dec 18 push, patch set 14; a commit
+        by its hash where the forge tells no more of it."""
+
+    @abc.abstractmethod
+    def versions(self):
+        """The older versions of the change that the review can show what changed since, for the page's menu:
+        your last review's first, else another's, then the others, the newest first (isOld): each {id,
+        commit, label, item, its name in the menu, note, patchSet, a CL's}, and where there is nothing to
+        show since it, why (hint, isOff). None in the menu twice."""
+
+    @abc.abstractmethod
+    def bring(self, version):
+        """Fetches a version's commit into the clone."""
+
+    @abc.abstractmethod
+    def parent_of(self, commit, base):
+        """The commit a version of the change is made on, base the review's; '' where the clone has none."""
 
     @abc.abstractmethod
     def url(self):
@@ -2075,7 +2389,7 @@ class GitHub(Forge):
         return self.of['pr']
 
     def facts(self):
-        """What GitHub last said of the PR: {title, state, author, head, base}."""
+        """What GitHub last said of the PR: {title, state, author, head, base, branch, repo, opened}."""
         return self.data().get('pr') or {}
 
     def can_push(self):
@@ -2199,6 +2513,74 @@ class GitHub(Forge):
             return False
         return bool(head) and head != self.of['head'] and (cache.get('fetched') or 0) > made
 
+    def head_name(self):
+        day = next((day_of(push.get('time')) for push in self.data().get('pushes') or [] if push['commit'] == self.of['head']), '')
+        return f'the {day} push' if day else self.of['head'][:7]
+
+    def versions(self):
+        """By what GitHub tells of the PR's reviews, each with the commit it was made on, and of the pushes to
+        its branch: those since it was opened, and the one it was opened with, before the review's head.
+        Where GitHub tells no pushes, the head the review was of before this one."""
+        repo, head, base = self.of['repo'], self.of['head'], self.of['base']
+        pr, data = self.facts(), self.data()
+        opened, pushes = moment(pr.get('opened')), []
+        for push in data.get('pushes') or []:
+            pushes.append(push)
+            if opened and (moment(push.get('time')) or opened) <= opened:
+                break
+        at = next((n for n, push in enumerate(pushes) if push['commit'] == head), -1)
+        pushes = pushes[at + 1:]
+        if self.of.get('left') and not data.get('pushes'):
+            pushes = [{'commit': self.of['left'], 'time': None}]
+        pushes = list({push['commit']: push for push in reversed(pushes) if push['commit'] != head}.values())[::-1]
+        days = [day_of(push['time']) for push in pushes]
+        off = lambda commit: {'hint': 'only rebased since', 'isOff': True} if is_only_rebased(repo, base, commit, head) else {}
+        out, review = [], self.last_review()
+        if review:
+            commit = review['commit_id']
+            whose = 'your' if review['isYours'] else f"@{review['user']['login']}'s"
+            count = review['count']
+            said = [day_of(review.get('submitted_at')), f"{count} comment{'s' if count != 1 else ''}" if count else '']
+            out.append({'id': 'review', 'commit': commit, 'label': f'Since {whose} review', 'item': f'Since {whose} review',
+                        'note': ', '.join(filter(None, said)), **({'hint': 'nothing new since', 'isOff': True} if commit == head else off(commit))})
+        for push, day in zip(pushes, days):
+            if push['commit'] == (review or {}).get('commit_id'):
+                continue
+            when = day_of(push['time'], is_timed=days.count(day) > 1) or push['commit'][:7]
+            out.append({'id': push['commit'], 'commit': push['commit'], 'label': f'Since the {when} push' if day else f'Since {when}', 'item': when,
+                        'note': subject_of(repo, push['commit'], head) or '', 'isOld': True, **off(push['commit'])})
+        return out[:versions_listed]
+
+    def last_review(self):
+        """The last review of the PR submitted on GitHub, yours where you made one: as GitHub gives it, with
+        whether it is yours (isYours: by the token's user, else git's github.user) and how many comments that
+        reviewer made on that commit (count). Not the author's, a bot's, nor one that is a reply alone."""
+        data, author = self.data(), self.facts().get('author')
+        you = (self.source.forge_cache().get('me') or user_of(self.of['repo'], 'github.user') or '').lower()
+        said = {}
+        for comment in data.get('review') or []:
+            said.setdefault(comment.get('pull_request_review_id'), []).append(comment)
+        is_reply = lambda review: review.get('state') == 'COMMENTED' and not review.get('body') and bool(said.get(review['id'])) \
+            and all(comment.get('in_reply_to_id') for comment in said[review['id']])
+        reviews = [review for review in data.get('reviews') or []
+                   if review.get('commit_id') and review.get('state') != 'PENDING' and (review.get('user') or {}).get('login')
+                   and review['user'].get('type') != 'Bot' and review['user']['login'] != author and not is_reply(review)]
+        of_you = [review for review in reviews if review['user']['login'].lower() == you]
+        last = max(of_you or reviews, key=lambda review: review.get('submitted_at') or '', default=None)
+        if not last:
+            return None
+        count = sum(len(said.get(review['id']) or ()) for review in reviews
+                    if review['user']['login'] == last['user']['login'] and review['commit_id'] == last['commit_id'])
+        return {**last, 'isYours': bool(of_you), 'count': count}
+
+    def bring(self, version):
+        with fetched_lock:
+            fetched(self.of['repo'], remote_of(self.of['repo'], self.ref()[0]), version['commit'])
+
+    def parent_of(self, commit, base):
+        """Where the PR's branch left the one it is for, at that commit."""
+        return (redpen.git(self.of['repo'], 'merge-base', commit, base) or b'').decode().strip()
+
     def threads(self):
         """Each on the lines of the head (a comment on GitHub's right side) or the base (its left) it is on,
         found again by the lines it quotes where the text moved (commented_lines()); resolved from here where
@@ -2233,8 +2615,10 @@ class GitHub(Forge):
         k = redpen.key(path)
         # On the base's lines: on the head's where they read the same there, else by the head's line they
         # stood at, as the page shows a comment on removed lines.
-        place = (on_newer(redpen.read_bytes(record / 'review/orig' / k), redpen.read_bytes(record / 'head' / k), start, end)
+        place = (on_newer(self.source.base_text(k, comment['path']), redpen.read_bytes(record / 'head' / k), start, end)
                  if side == 'orig' and end else {'side': side, 'start': start, 'end': end})
+        if place['side'] == 'orig':
+            place = self.source.on_older(comment['path'], place)
         is_outdated = comment.get('line') is None
         # An outdated one's lines, which GitHub says no more of: whether they were deleted, nothing put in their
         # place, as the file at the commit they were on tells, where the clone has it. It is then on the line they
@@ -2279,8 +2663,98 @@ class Gerrit(Forge):
         return f"{self.of.get('project') or self.ref()[0]}#{self.ref()[1]}"
 
     def facts(self):
-        """What Gerrit last said of the change: {project, number, title, state, author, patchSet, unresolved}."""
+        """What Gerrit last said of the change: {project, number, title, state, author, patchSet, revision,
+        patchSets, unresolved}."""
         return self.data().get('change') or {}
+
+    def is_behind(self):
+        """The review is of a patch set, by its commit, and there is a later one. Not told of a work tree's,
+        nor of one of a commit of the clone that is no patch set."""
+        sets = self.facts().get('patchSets') or []
+        return not self.of.get('tree') and any(each['revision'] == self.of['head'] for each in sets[:-1])
+
+    def catch_up(self, lock):
+        """Gerrit is asked for the CL's latest patch set, that is fetched into the clone, and the review is
+        made again of it, as the command makes it (revisions_review()), so what was accepted stays. Gerrit
+        and git are asked outside the lock."""
+        if self.of.get('tree') or all(each['revision'] != self.of['head'] for each in self.facts().get('patchSets') or []):
+            raise redpen.Refusal(400, 'The review is of a commit of the clone, not of a patch set: make it again.')
+        told = self.source.ask_forge()
+        change = self.facts()
+        head = change['revision']
+        if redpen.git(self.of['repo'], 'cat-file', '-t', head) is None:
+            self.bring({'commit': head, 'patchSet': change['patchSet']})
+        base = self.parent_of(head, None)
+        with lock:
+            revisions_review(self.of['repo'], base, head, None, self.of.get('owner'), self.url(), told=told)
+        return {'head': head, 'isMoved': (base, head) != (self.of['base'], self.of['head'])}
+
+    def head_name(self):
+        number = next((each['number'] for each in self.facts().get('patchSets') or [] if each['revision'] == self.of['head']), None)
+        return f'patch set {number}' if number else self.of['head'][:7]
+
+    def versions(self):
+        """The CL's patch sets before the review's own, or all of them where the review is of no patch set: of
+        a commit of the clone, or of a work tree, which starts since the latest one (its id latest). With the
+        last patch set a reviewer commented on, as your last review where you did."""
+        change, is_tree = self.facts(), bool(self.of.get('tree'))
+        sets = [each for each in change.get('patchSets') or [{'number': change.get('patchSet'), 'revision': change.get('revision')}]
+                if each.get('number') and isinstance(each.get('revision'), str)]
+        at = None if is_tree else next((n for n, each in enumerate(sets) if each['revision'] == self.of['head']), None)
+
+        def told(n):
+            """Of a patch set, what is the same whichever way it is listed."""
+            each, off = sets[n], {}
+            if at is not None:
+                kinds = {later.get('kind') for later in sets[n + 1:at + 1]}
+                why = ('nothing new since' if n >= at else 'only rebased since' if kinds <= {'TRIVIAL_REBASE', 'NO_CHANGE'} else
+                       'no code changed since' if kinds <= {'TRIVIAL_REBASE', 'NO_CHANGE', 'NO_CODE_CHANGE', 'TRIVIAL_REBASE_WITH_MESSAGE_UPDATE'} else None)
+                off = {'hint': why, 'isOff': True} if why else {}
+            return {'commit': each['revision'], 'patchSet': each['number'], **off}
+        out = []
+        if is_tree and sets:
+            number = sets[-1]['number']
+            out.append({'id': 'latest', 'label': f'Since patch set {number}', 'item': f'Since patch set {number}',
+                        'note': f'patch set {number} → work tree', **told(len(sets) - 1)})
+        reviewed, whose = self.last_reviewed()
+        n = next((n for n, each in enumerate(sets) if each['number'] == reviewed), None)
+        if n is not None and not (out and n == len(sets) - 1):
+            out.append({'id': 'review', 'label': f'Since {whose} review', 'item': f'Since {whose} review', 'note': f'patch set {reviewed}', **told(n)})
+        listed = {version['patchSet'] for version in out}
+        for n in range(len(sets) if at is None else at)[::-1]:
+            number = sets[n]['number']
+            if number not in listed:
+                out.append({'id': sets[n]['revision'], 'label': f'Since patch set {number}', 'item': str(number), 'note': day_of(sets[n].get('time')),
+                            'isOld': True, **told(n)})
+        return out[:versions_listed]
+
+    def last_reviewed(self):
+        """The last patch set a reviewer commented on, and whose review that is, as the menu says it: yours, by
+        git's user.name, where you commented on one; (None, '') where nobody has. Not the CL's owner's
+        comments, nor an AI's."""
+        owner, by = self.facts().get('author'), {}
+        for comment in self.data().get('comments') or []:
+            if comment.get('patchSet') and not comment.get('isAi') and comment.get('author') not in (owner, None):
+                by[comment['author']] = max(comment['patchSet'], by.get(comment['author'], 0))
+        if not by:
+            return None, ''
+        you = user_of(self.of['repo'], 'user.name')
+        who = you if you in by else max(by, key=by.get)
+        return by[who], 'your' if who == you else f"{who}'s"
+
+    def bring(self, version):
+        """From Gerrit's git host, its review host's name without -review: chromium-review.googlesource.com's,
+        chromium.googlesource.com. Fetched by its address, no remote of the clone named or changed."""
+        host, number = self.ref()
+        project = self.facts().get('project') or self.of.get('project')
+        if project:
+            with fetched_lock:
+                fetched(self.of['repo'], f"https://{host.replace('-review.', '.', 1)}/{project}",
+                        f"refs/changes/{number % 100:02d}/{number}/{version['patchSet']}")
+
+    def parent_of(self, commit, base):
+        """A patch set is one commit, on its parent."""
+        return (redpen.git(self.of['repo'], 'rev-parse', '--verify', '--quiet', f'{commit}^') or b'').decode().strip()
 
     def patch_set(self):
         """The CL's latest patch set, as Gerrit last said, which a link to a file there is of."""
@@ -2321,14 +2795,15 @@ class Gerrit(Forge):
         if revision and revision != self.of['head']:
             return {**form, 'why': f'the review is not of patch set {self.patch_set()}: run it again, then push'}
         comment = self.source.stood(comment)
-        why = self.source.unplaced_why(comment)
+        why = f"on lines {comment['version']['name']} had and the CL has no more: copy it into your Reply on Gerrit" if comment.get('version') \
+            else self.source.unplaced_why(comment)
         if why:
             return {**form, 'why': why}
         start, end = comment.get('start'), comment.get('end')
         has_lines = not comment.get('isFile') and isinstance(start, int) and isinstance(end, int)
-        side = 'orig' if comment.get('side') == 'orig' else 'disk'
-        lines = (self.source.review.lines_of(comment['key']).get(side) or []) if has_lines and end > start else []
-        return {**form, 'path': self.named(os.path.relpath(comment['path'], self.of['repo'])), 'patchSet': self.patch_set(),
+        side, relative = 'orig' if comment.get('side') == 'orig' else 'disk', os.path.relpath(comment['path'], self.of['repo'])
+        lines = self.source.whole.commented_text(comment['key'], relative, side) if has_lines and end > start else []
+        return {**form, 'path': self.named(relative), 'patchSet': self.patch_set(),
                 'side': 'PARENT' if side == 'orig' else 'REVISION', 'unresolved': True,
                 **({'line': end} if has_lines else {}),
                 **({'range': {'start_line': start, 'start_character': 0, 'end_line': end, 'end_character': len(lines[end - 1])}}
@@ -2430,8 +2905,8 @@ class Gerrit(Forge):
             text = orig if root['side'] == 'PARENT' and place else head
             # The view since a patch set has that patch set's text as its older one: a thread on the base's
             # lines is found in the base's, as git has it.
-            based = (redpen.kept_checked_out(pathlib.Path(self.of['repo']), self.of['base'], os.path.relpath(path, self.of['repo']))
-                     if text is orig and place and self.of.get('since') and path != message else None)
+            relative = os.path.relpath(path, self.of['repo'])
+            based = self.source.base_text(k, relative) if text is orig and place and self.of.get('since') and path != message else None
             if based is not None:
                 text = based.decode('utf-8', 'replace').split('\n')
             at = gerrit.found(place, text) if place and text is not None else None
@@ -2444,9 +2919,11 @@ class Gerrit(Forge):
                     older = based if based is not None else redpen.read_bytes(record / 'review/orig' / k)
                     where.update(on_newer(older, redpen.read_bytes(record / 'head' / k), start, end))
                 if based is not None and where['side'] == 'orig':
-                    # Lines the head took away, which the patch set's text need not have: on the file, outdated.
-                    where = {'side': 'disk', 'start': 1, 'end': max(1, len(head or [])), 'quote': place['quote'], 'isFile': True}
-                    is_there = False
+                    where = self.source.on_older(relative, where)
+                    if where.get('isGone'):
+                        # Lines the head took away, which the patch set's text has not: on the file, outdated.
+                        where = {'side': 'disk', 'start': 1, 'end': max(1, len(head or [])), 'quote': place['quote'], 'isFile': True}
+                        is_there = False
                 shown = head if where['side'] == 'disk' else orig
                 # An outdated one with the lines that stood over and under it, which tell the page what is between them now.
                 where.update(copy_of(shown, place['quote'], where['start'], where['end']) if is_there else
@@ -2637,14 +3114,20 @@ def deleted_under(then, now, start, end):
     return None
 
 
-# What a work tree's CL review's view since the latest patch set adds to its record's name (since_review()).
+# What the view since an older version of a change adds to the name of the whole one's record (since_review()).
 since_suffix = '-since'
-# The work trees' CL reviews being read anew now, when each was last, and how many seconds apart (reread()).
+# One such view is made at a time: its page and the whole change's, and a choice in either, may each ask for it.
+making_lock = threading.Lock()
+# How many versions of a change the page's menu lists.
+versions_listed = 20
+# Who the user is by each clone's git configuration (user_of()).
+users = {}
+# The reviews being read anew now, when each was last, and how many seconds apart (read_behind()).
 rereading = set()
 reread_at = {}
 # Of each work tree's CL review, why its last reread() found the work tree not the CL's (elsewhere()).
 elsewhere_said = {}
-# What each work tree's CL review was last refused, as its reread() logged it.
+# What each review was last refused, as its read_behind() logged it.
 refused = {}
 reread_gap = 30
 # The file each file a CL's work tree has no more was renamed to, by (record, head, name), with the texts it was found by (Gerrit.renamed_to()).

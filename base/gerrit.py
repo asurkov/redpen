@@ -86,12 +86,17 @@ def fetch(host, n, cache):
 
 def facts(detail):
     """What the page says of a change, of what Gerrit tells of it: {project, number, title, state, author,
-    patchSet, revision, unresolved}: state one of open, wip, merged and abandoned; patchSet its latest one's
-    number, revision that one's commit."""
+    patchSet, revision, patchSets, unresolved}: state one of open, wip, merged and abandoned; patchSet its
+    latest one's number, revision that one's commit; patchSets every one, [{number, revision, kind (Gerrit's
+    word of what it changed since the one before: REWORK, TRIVIAL_REBASE, NO_CODE_CHANGE, …), time}], the
+    oldest first."""
     state = {'MERGED': 'merged', 'ABANDONED': 'abandoned'}.get(detail.get('status'), 'wip' if detail.get('work_in_progress') else 'open')
     owner = detail.get('owner') or {}
     current = (detail.get('revisions') or {}).get(detail.get('current_revision')) or {}
+    patch_sets = [{'number': r['_number'], 'revision': commit, 'kind': r.get('kind'), 'time': stamp(r.get('created'))}
+                  for commit, r in (detail.get('revisions') or {}).items() if isinstance(r.get('_number'), int)]
     return {'project': detail.get('project'), 'number': detail.get('_number'), 'title': detail.get('subject'), 'state': state,
+            'patchSets': sorted(patch_sets, key=lambda each: each['number']),
             'revision': detail.get('current_revision'),
             'author': owner.get('name') or owner.get('display_name') or owner.get('email'),
             'patchSet': current.get('_number') or max([r.get('_number') or 0 for r in (detail.get('revisions') or {}).values()], default=0),

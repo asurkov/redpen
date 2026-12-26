@@ -42,7 +42,9 @@
   <button id="reviewedButton" class="quiet" title="Reviewed: show what is reviewed too, the reviewed files faded where they are and each accepted change with Unaccept; off, what is still to review alone" aria-pressed="false" data-icon="reviewed"><span class="label">Reviewed</span></button>
   <button id="flatButton" class="quiet" title="Flat: list the changed files one under another, each with its folder; off, in the tree of their folders" data-icon="flat"><span class="label">Flat</span></button>
   <span id="title"></span>
-  <button id="roundButton" class="quiet" title="Rounds: the session's changes no commit took yet, and those each commit took" aria-haspopup="menu" hidden></button>
+  <!-- Which version of the change shows, a page each: the whole PR or CL, or what it changed since an older one;
+       a session's rounds (drawVersions()). On the doc page, in the file's bar (layPage()). -->
+  <button id="versionButton" class="quiet" aria-haspopup="menu" hidden></button>
   <span id="progress"></span>
   <!-- One control: ‹ and › through the threads, between them their count, or the place of the one in sight
        ("3 of 12"), a way to their list; after it how many are answered and waiting (drawProgress()), and

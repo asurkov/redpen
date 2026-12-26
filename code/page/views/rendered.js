@@ -31,7 +31,7 @@ const modeTitles = {
   before: 'Before: the doc as it was before the review, nothing marked (b)',
   diff: 'Diff: the doc with its changes marked, those to review in colour, those accepted a bar in the margin (d)',
   after: 'After: the doc as it is now, nothing marked, to read it whole (d)',
-  since: 'Since: what changed in the doc since the text you accepted, marked; Diff shows the whole changes again (d)',
+  since: 'Since accept: what changed in the doc since the text you accepted, marked; Diff shows the whole changes again (d)',
 };
 // The lines of the file (first, last) of the change that asked for what changed since its accept: the
 // change of those lines is the current one there.
@@ -101,9 +101,9 @@ export const renderedFileView = {
   takeFindKey: event => docSearch.takeKey(event),
   reviseFile: target => openRenderedBox(target),
   focusThread: thread => (focusThread(thread), true),
-  // Before, Diff, After: the doc as it was, with its changes marked, or as it is now; and Since, while the
-  // doc shows what changed since the accepted text.
-  modes: (ctx, place) => Object.entries({ ...modeNames, ...(modeFor(place, ctx.key) === 'since' ? { since: 'Since' } : {}) }).map(([name, label]) => ({
+  // Before, Diff, After: the doc as it was, with its changes marked, or as it is now; and Since accept, while
+  // the doc shows what changed since the accepted text.
+  modes: (ctx, place) => Object.entries({ ...modeNames, ...(modeFor(place, ctx.key) === 'since' ? { since: 'Since accept' } : {}) }).map(([name, label]) => ({
     label,
     isOn: mode === name,
     title: modeTitles[name],

@@ -147,19 +147,19 @@ export function createCodeView(diffView, shell) {
     },
     goTo: index => diffView.goTo(index),
     // Its own modes: in All, the diff shown or the file as it is, its changes marked in the margin (d); after
-    // Show since, Since, what changed since the text accepted, which goes back to the whole change.
+    // Show since, Since accept, what changed since the text accepted, which goes back to the whole change.
     modes: ctx => (ctx.sides === shell.sides.all ? [{
       label: 'Diff',
       isOn: state.isAllDiffShown,
       title: 'The removed lines and the changes in colour; off, the file as it is, its changes marked in the margin (d)',
       toggle: shell.toggleAllDiff,
     }] : state.sinceKey === ctx.key ? [{
-      label: 'Since',
+      label: 'Since accept',
       isOn: true,
       title: 'What changed since the text you accepted, alone; off, the whole change, from the file before the review',
       toggle: () => shell.showSince(ctx.key, null),
     }] : state.isSinceForSize ? [{
-      label: 'Since',
+      label: 'Since accept',
       isOn: true,
       title: `What changed since the text you accepted, alone: too many lines changed since before the review to compare at once. Off, the whole change all the same, which may stall the page for seconds`,
       toggle: () => shell.forceDiff(ctx.key),

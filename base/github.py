@@ -4,7 +4,7 @@ PR's addresses on GitHub (pr_url(), files_url(), line_url()), and what a part wr
 your pending review (push()), which submit() submits on your word, a thread resolved or reopened (settle()), anything else by
 ask(). A token only from GITHUB_TOKEN, never kept. REDPEN_GITHUB_API sends every call to a stand-in for
 GitHub's API instead, a test's."""
-import hashlib, json, os, re, time, urllib.error, urllib.request
+import hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request
 
 API = os.environ.get('REDPEN_GITHUB_API') or 'https://api.github.com'
 AGENT = 'redpen (github.com/asurkov/redpen)'
@@ -19,8 +19,9 @@ class Refused(Exception):
 def fetch(slug, n, cache):
     """Asks GitHub for the PR's review comments, comments and reviews, page by page, and for the PR itself
     (data's pr, its facts()), each with its last ETag; offline or rate limited, keeps what it had and says
-    why. With a token, also its review threads (threads()), whose resolved state the REST API does not
-    give; without one, none."""
+    why. Once for each head of the PR, also what was pushed to its branch (data's pushes, pushes()). With a
+    token, also its review threads (threads()), whose resolved state the REST API does not give, and once
+    whose token it is (me); without one, none."""
     token, pages, data, now = os.environ.get('GITHUB_TOKEN'), dict(cache.get('pages', {})), {}, time.time()
 
     def page(url):
@@ -45,10 +46,10 @@ def fetch(slug, n, cache):
                 url = got['next']
         # The PR itself, for what the page says of it: of all GitHub tells, its facts() alone are kept.
         url = f'{API}/repos/{slug}/pulls/{n}'
-        if 'base' not in ((pages.get(url) or {}).get('items') or {'base': None}):
-            # Kept before its base was one of the facts: asked for anew, whatever its ETag.
+        if 'branch' not in ((pages.get(url) or {}).get('items') or {'branch': None}):
+            # Kept before its base, or its branch, was one of the facts: asked for anew, whatever its ETag.
             del pages[url]
-        data['pr'] =pages[url]['items'] = facts(page(url)['items'])
+        data['pr'] = pages[url]['items'] = facts(page(url)['items'])
     except urllib.error.HTTPError as e:
         reset = e.headers.get('X-RateLimit-Reset')
         why = (f'rate limited until {time.strftime("%H:%M", time.localtime(int(reset)))}' if e.headers.get('X-RateLimit-Remaining') == '0'
@@ -56,13 +57,26 @@ def fetch(slug, n, cache):
         return {**cache, 'checked': now, 'error': why}
     except (urllib.error.URLError, OSError, ValueError):
         return {**cache, 'checked': now, 'error': 'GitHub not reached (offline?)'}
-    ts, why = None, None
+    told, pr = cache.get('data') or {}, data['pr']
+    data.update({name: told[name] for name in ('pushes', 'pushedTo') if name in told})
+    if pr.get('repo') and pr.get('branch') and data.get('pushedTo') != pr.get('head'):
+        # Only the menu of the PR's older versions wants these: with no answer, it has those it knew. An answer
+        # that nothing changed counts as a call too with no token, so they are asked for once a push.
+        try:
+            url = f"{API}/repos/{pr['repo']}/activity?ref=refs/heads/{urllib.parse.quote(pr['branch'])}&per_page=100"
+            data.update(pushes=pushes(page(url)['items']), pushedTo=pr.get('head'))
+        except (OSError, ValueError) as e:
+            if getattr(e, 'code', None) == 404:
+                data['pushedTo'] = pr.get('head')
+        pages.pop(url, None)
+    ts, why, me = None, None, cache.get('me')
     if token:
         try:
             ts = threads(slug, n)
+            me = me or ask('GET', '/user').get('login')
         except Refused as e:
-            ts, why = cache.get('threads'), f'resolved threads not read: {e}'
-    return {**cache, 'pages': pages, 'data': data, 'threads': ts, 'fetched': now, 'checked': now, 'error': why}
+            ts, why = ts or cache.get('threads'), None if ts else f'resolved threads not read: {e}'
+    return {**cache, 'pages': pages, 'data': data, 'threads': ts, **({'me': me} if me else {}), 'fetched': now, 'checked': now, 'error': why}
 
 
 # The PR's review threads, page by page, and resolving or reopening one: GraphQL alone has threads.
@@ -126,13 +140,22 @@ def call(method, url, data=None):
 
 def facts(pr):
     """What the page says of a PR, of what GitHub tells of it (or of these facts, kept): {title, state,
-    author, head, base}, state one of open, draft, merged and closed, head its last commit, base the
-    branch it is for."""
+    author, head, base, branch, repo, opened}, state one of open, draft, merged and closed, head its last
+    commit, base the branch it is for, branch its own one and repo where that is (a fork's), opened when."""
     if not isinstance(pr, dict) or 'author' in pr:
         return pr
     state = 'merged' if pr.get('merged') else 'draft' if pr.get('draft') and pr.get('state') == 'open' else pr.get('state')
+    head = pr.get('head') or {}
     return {'title': pr.get('title'), 'state': state, 'author': (pr.get('user') or {}).get('login'),
-            'head': (pr.get('head') or {}).get('sha'), 'base': (pr.get('base') or {}).get('ref')}
+            'head': head.get('sha'), 'base': (pr.get('base') or {}).get('ref'), 'branch': head.get('ref'),
+            'repo': (head.get('repo') or {}).get('full_name'), 'opened': pr.get('created_at')}
+
+
+def pushes(activity):
+    """What was pushed to a branch, of what GitHub tells of its activity: [{commit, time}], the commit it was
+    at after each push, the newest first."""
+    return [{'commit': each['after'], 'time': each.get('timestamp')} for each in activity
+            if each.get('activity_type') in ('push', 'force_push', 'branch_creation') and (each.get('after') or '').strip('0')]
 
 
 def pr_url(slug, n):

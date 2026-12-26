@@ -11,7 +11,8 @@
 // whose reply box has Resolved to tick), the words of the replies that do, drafted at a click as Gerrit's own
 // quick replies are.
 // Of a forge, where a review's change is (by the review's delivery, review.py's Review.delivery()), and
-// its comments are drafts for: change, what a change is called there; takesReview, whether the drafts go as a
+// its comments are drafts for: change, what a change is called there, and version, one of its versions;
+// takesReview, whether the drafts go as a
 // review of their own, with its text, submitted from here (a PR's to GitHub as your pending review: Push,
 // Submit), not each as a draft of its own that the user sends there (a CL's to Gerrit: Push, or by hand,
 // each draft's own Copy); needsLines, whether it takes a comment on lines of its diff's hunks alone, any other
@@ -32,7 +33,7 @@ const place = own => ({ at: 'on', who: author => author, settling: () => [], qui
 
 export const forges = {
   github: place({
-    name: 'GitHub', change: 'PR', takesReview: true, needsLines: true, copiesAll: true, send: 'push', submitted: 'submitted',
+    name: 'GitHub', change: 'PR', version: 'push', takesReview: true, needsLines: true, copiesAll: true, send: 'push', submitted: 'submitted',
     who: author => `@${author}`,
     lineUrl: (filesUrl, anchor, [side, start, end] = []) => `${filesUrl}#${anchor}${side ? `${side}${start}${end > start ? `-${side}${end}` : ''}` : ''}`,
     heldIn: 'in your pending review on GitHub', holding: 'your pending review on GitHub has', thenWay: 'Submit it there ↗',
@@ -48,7 +49,7 @@ export const forges = {
     settled: resolved => ({ said: resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', undo: resolved ? 'Reopen' : null }),
   }),
   gerrit: place({
-    name: 'Gerrit', change: 'CL', takesReview: false, needsLines: false, copiesAll: false, send: 'post', submitted: 'sent',
+    name: 'Gerrit', change: 'CL', version: 'patch set', takesReview: false, needsLines: false, copiesAll: false, send: 'post', submitted: 'sent',
     // At the first of the lines, the base's with a b before it.
     lineUrl: (filesUrl, anchor, [side, start] = []) => `${filesUrl}/${anchor}${side ? `#${side === 'L' ? 'b' : ''}${start}` : ''}`,
     heldIn: 'among your drafts on Gerrit', holding: 'your drafts on Gerrit have', thenWay: 'Send them there ↗',
@@ -56,7 +57,9 @@ export const forges = {
     pushNeeds: 'Push, which saves them as your drafts on the CL, is parked: it needs REDPEN_GERRIT_PUSH in the environment of redpen\'s server, and depot_tools\' sign-in to Gerrit (git-credential-luci)',
     byHand: 'To post them by hand, copy each with its own Copy and paste it in its thread or at its lines on Gerrit.',
     pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
-    goes: () => 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it',
+    // On no line there: made on lines an older patch set had, which the CL has no more.
+    goes: inText => (inText === 'lines' ? 'A draft for Gerrit until you post it there: the CL has these lines no more, so Push leaves it; copy it into your Reply'
+      : 'A draft for Gerrit until you post it there: Push saves it among your drafts on the CL, Copy takes it'),
     readyTitle: 'Yours to post on Gerrit, which redpen does not do: Copy & open takes it there. Once Gerrit shows it, the page takes it off the drafts as it reads the CL again',
     ranged: 'select them',
     quickReplies: ['Ack', 'Done'],

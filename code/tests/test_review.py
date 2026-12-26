@@ -2056,7 +2056,8 @@ class Revisions(unittest.TestCase):
         with mock.patch.object(github, 'fetch', return_value=told(base='main')):
             self.assertIs(self.rv.listing().get('prBehind'), None)
             got = self.rv.source.catch_up(threading.Lock())
-        self.assertEqual(got, {'head': newer, 'isMoved': True})
+        # With the head it was of before, for the page to show what changed since.
+        self.assertEqual(got, {'head': newer, 'isMoved': True, 'at': newer[:7], 'left': {'id': self.head}})
         # Of the merge base, which the branch going on left where it was, and the PR's head now.
         rv = review.Review(self.rv.session)
         self.assertEqual([rv.source.info()[name] for name in ('base', 'head')], [self.base, newer])
@@ -2066,8 +2067,10 @@ class Revisions(unittest.TestCase):
         self.assertEqual(rv.opened(files['b.md']['key'])['texts']['disk']['text'], 'B2\n')
         self.assertIsNone(rv.listing().get('prBehind'))
         # Pressed again, nothing moved; a branch GitHub does not name, or git does not find, is said.
-        with mock.patch.object(github, 'fetch', return_value=told(base='main')):
-            self.assertEqual(rv.source.catch_up(threading.Lock()), {'head': newer, 'isMoved': False})
+        pushed = told(base='main')
+        pushed['data']['pushes'] = [{'commit': newer, 'time': f'{time.gmtime().tm_year}-12-18T12:00:00Z'}]
+        with mock.patch.object(github, 'fetch', return_value=pushed):
+            self.assertEqual(rv.source.catch_up(threading.Lock()), {'head': newer, 'isMoved': False, 'at': 'the Dec 18 push'})
         for pr, why in (({}, 'GitHub did not say which branch'), ({'base': 'gone'}, 'git could not fetch gone from https://github.com/me/docs.git')):
             with mock.patch.object(github, 'fetch', return_value=told(**pr)), self.assertRaises(review.Refusal) as refused:
                 rv.source.catch_up(threading.Lock())
@@ -2076,11 +2079,187 @@ class Revisions(unittest.TestCase):
         git(self.top, 'remote', 'add', 'hub', 'git@github.com:me/docs.git')
         self.assertEqual(revisions.remote_of(str(self.top), 'me/docs'), 'hub')
 
+    def versions_told(self, head, pushes, reviews=(), comments=()):
+        """What GitHub said of the PR last, as the record keeps it: its head, the pushes to its branch ({commit:
+        the day of December}, the newest first; the first was the PR's own, opened that day), and the reviews
+        submitted, each (id, whose, its commit, its day)."""
+        days = list(pushes.values())
+        pr = {'title': 'T', 'state': 'open', 'author': 'ana', 'head': head, 'base': 'main', 'branch': 'pr', 'repo': 'me/docs',
+              'opened': f'2026-12-{days[-1]:02}T12:30:00Z'}
+        said = [{'id': id, 'state': 'COMMENTED', 'body': 'Read.', 'user': {'login': who, 'type': 'User'}, 'commit_id': commit,
+                 'submitted_at': f'2026-12-{day:02}T12:45:00Z'} for id, who, commit, day in reviews]
+        data = {'pr': pr, 'reviews': said, 'review': list(comments), 'issue': [], 'pushedTo': head,
+                'pushes': [{'commit': commit, 'time': f'2026-12-{day:02}T12:00:00Z'} for commit, day in pushes.items()]}
+        write(self.rv.folder, {'github.json': json.dumps({'data': data, 'checked': time.time(), 'fetched': time.time()})})
+
+    def many_pushes(self):
+        """A PR of three pushes: long.md edited, and b.md; b.md edited again and long.md's edits partly taken
+        back; the same rebased onto the base's branch, which went on in c.md. Its review is of the last."""
+        lines = [f'l{n}' for n in range(1, 21)]
+        text = lambda edited: ''.join(f'{line}\n' for line in edited)
+        first = self.committed({'long.md': text(['top', *lines[:4], 'five', *lines[5:]]), 'b.md': 'B1\n'})
+        newer = {'long.md': text(lines[:9] + lines[10:]), 'b.md': 'B2\n'}
+        second = self.committed(newer, on=first)
+        main = self.committed({'c.md': 'c\n'})
+        self.base, was = main, self.base
+        self.addCleanup(setattr, self, 'base', was)
+        last = self.committed(newer)
+        self.rv = self.reviewed(last)
+        self.versions_told(last, {last: 18, second: 14, first: 3}, [(1, 'rick', first, 4)])
+        return first, second, last
+
+    def chosen(self, wanted='review'):
+        """The view since the version, as the page's menu asks for it."""
+        got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), self.rv.session, 'forge-version', {'id': wanted})
+        self.assertEqual(got['name'], f'{self.rv.session}-since')
+        return review.Review(got['name'])
+
+    def test_a_prs_menu_has_the_whole_pr_its_last_review_and_the_older_pushes(self):
+        first, second, last = self.many_pushes()
+        menu = lambda rv: [(view['label'], view.get('note'), view.get('hint'), view['isChosen']) for view in rv.listing()['views']]
+        # The last push only rebased the one before it, so there is nothing to show since that one.
+        rebased = ('Since the Dec 14 push', 'pr', 'only rebased since', False)
+        self.assertEqual(menu(self.rv), [('Whole PR', 'base → now', None, True), ("Since @rick's review", 'Dec 4', None, False), rebased])
+        # Yours, once git knows who you are on GitHub; else the last anyone's.
+        git(self.top, 'config', 'github.user', 'Rick')
+        self.versions_told(last, {last: 18, second: 14, first: 3}, [(1, 'rick', first, 4), (2, 'eve', second, 15), (3, 'ana', last, 19)],
+                           [{'id': 1, 'path': 'b.md', 'pull_request_review_id': 1}, {'id': 2, 'path': 'b.md', 'pull_request_review_id': 1}])
+        review.KINDS['revisions'].users.clear()
+        self.assertEqual(menu(self.rv)[1], ('Since your review', 'Dec 4, 2 comments', None, False))
+        since = self.chosen()
+        self.assertEqual([chosen for *_, chosen in menu(since)], [False, True, False])
+        self.assertEqual([view['name'] for view in since.listing()['views']], [self.rv.session] + [since.session] * 2)
+        # One with nothing to show since, or none of the PR's, is refused.
+        for wanted, status in ((second, 409), ('f' * 40, 404)):
+            with self.assertRaises(review.Refusal) as refused:
+                self.chosen(wanted)
+            self.assertEqual(refused.exception.status, status)
+
+    def test_a_push_only_rebased_is_told_by_what_the_view_since_it_would_show(self):
+        lines = [f'l{n}' for n in range(1, 21)]
+        text = lambda edited: ''.join(f'{line}\n' for line in edited)
+        # The base's branch went on right beside the PR's edit, whose diff has other lines around it now.
+        pushed = self.committed({'long.md': text([*lines[:9], 'ten', *lines[10:]]), 'b.md': 'B\n'})
+        main = self.committed({'long.md': text([*lines[:6], 'seven', *lines[7:]])})
+        was, self.base = self.base, main
+        self.addCleanup(setattr, self, 'base', was)
+        rebased = text([*lines[:6], 'seven', *lines[7:9], 'ten', *lines[10:]])
+        is_only_rebased = lambda head: review.KINDS['revisions'].is_only_rebased(str(self.top), main, pushed, head)
+        self.assertTrue(is_only_rebased(self.committed({'long.md': rebased, 'b.md': 'B\n'})))
+        # One line more, in a file the base has as it was, or in the one it changed; and a file left out.
+        for files in ({'long.md': rebased, 'b.md': 'B\nb\n'}, {'long.md': f'{rebased}l21\n', 'b.md': 'B\n'}, {'long.md': rebased}):
+            self.assertFalse(is_only_rebased(self.committed(files)))
+        # The clone has not the push.
+        self.assertFalse(review.KINDS['revisions'].is_only_rebased(str(self.top), main, 'f' * 40, main))
+
+    def test_a_review_that_only_answers_is_not_your_last_one(self):
+        first, second, last = self.many_pushes()
+        self.versions_told(last, {last: 18, second: 14, first: 3}, [(1, 'rick', first, 4), (2, 'rick', last, 19)],
+                           [{'id': 5, 'path': 'b.md', 'pull_request_review_id': 2, 'in_reply_to_id': 4}])
+        cache = json.loads((self.rv.folder / 'github.json').read_text())
+        cache['data']['reviews'][1]['body'] = ''
+        write(self.rv.folder, {'github.json': json.dumps(cache)})
+        self.assertEqual(self.rv.source.forge.versions()[0]['commit'], first)
+        # One on the last push is told, and has nothing since.
+        cache['data']['reviews'][1]['state'] = 'APPROVED'
+        write(self.rv.folder, {'github.json': json.dumps(cache)})
+        self.assertEqual([(each['item'], each.get('hint')) for each in self.rv.source.forge.versions()],
+                         [("Since @rick's review", 'nothing new since'), ('Dec 14', 'only rebased since'), ('Dec 3', None)])
+
+    def test_the_view_since_a_review_shows_what_the_pr_changed_since_and_none_of_what_its_base_did(self):
+        first, second, last = self.many_pushes()
+        since = self.chosen()
+        files = listed(since)
+        self.assertEqual({name: (file['isUnchanged'], file['all']) for name, file in files.items()},
+                         {'long.md': (False, {'added': 1, 'removed': 3}), 'b.md': (False, {'added': 1, 'removed': 1})})
+        self.assertEqual(since.listing()['title'], "me/docs#7 since @rick's review")
+        # What is accepted in one is in the other, and undone there.
+        since.apply(files['b.md']['key'], 'accept', None, scratch.expected(since, files['b.md']['key'], 'accept'))
+        # The base's line the version had taken away already is the whole PR's to review still.
+        self.assertEqual(listed(self.rv)['b.md']['pending'], {'added': 0, 'removed': 1})
+        self.accept('long.md')
+        self.assertIsNone(listed(since)['long.md']['pending'])
+        self.rv.flip(self.rv.journal_shown()[0]['id'])
+        self.assertTrue(all(listed(rv)['long.md']['pending'] for rv in (self.rv, since)))
+        # What GitHub said is kept once, for both; so is what the review is scoped to.
+        self.assertFalse((since.folder / 'github.json').exists())
+        self.rv.source.set_scope([str(self.top / 'b.md')], False)
+        self.assertEqual(set(listed(since)), {'b.md'})
+        # Chosen again, since another version: the same view.
+        self.rv.source.set_scope([], False)
+        self.versions_told(last, {last: 18, first: 3}, [(1, 'rick', last, 19)])
+        again = self.chosen(first)
+        self.assertEqual((again.session, again.source.of['since']['label']), (since.session, 'Since the Dec 3 push'))
+
+    def test_a_comment_on_a_line_taken_away_is_on_the_same_line_in_both_views_or_on_the_version_that_had_it(self):
+        first, second, last = self.many_pushes()
+        since = self.chosen()
+        key = listed(since)['long.md']['key']
+        on_removed = lambda rv, line, quote, text: rv.comment({'key': key, 'side': 'orig', 'start': line, 'end': line, 'quote': quote, 'anchor': line,
+                                                               'anchorSide': 'disk', 'text': text})['id']
+        # l10 is the base's line, one lower in the version, which had a line more at its top; its fifth is its own.
+        l10, five = on_removed(since, 11, 'l10', 'Why gone?'), on_removed(since, 6, 'five', 'Better so.')
+        kept = {c['id']: c for c in self.rv.source.drafts()['comments']}
+        self.assertEqual([kept[l10].get(name) for name in ('side', 'start', 'end', 'version')], ['orig', 10, 10, None])
+        self.assertEqual([kept[five].get(name) for name in ('side', 'start', 'version')], ['orig', 6, {'commit': first, 'name': first[:7]}])
+        at = lambda rv: {thread['id']: (thread['side'], thread['start'], thread['quote'], bool((thread.get('standing') or thread).get('isGone')),
+                                        thread['lineUrl'].rpartition('#diff-')[2][64:]) for thread in rv.listing()['threads'] if thread['id'] in (l10, five)}
+        self.assertEqual(at(since), {l10: ('orig', 11, 'l10', False, 'L10'), five: ('orig', 6, 'five', False, '')})
+        self.assertEqual(at(self.rv)[l10], ('orig', 10, 'l10', False, 'L10'))
+        self.assertEqual([at(self.rv)[five][n] for n in (0, 2, 3, 4)], ['disk', 'five', True, ''])
+        # One made in the whole PR's, on the base's line that the version had edited already: gone in the view since it.
+        l5 = on_removed(self.rv, 10, 'l10', 'Again.')
+        self.assertEqual([(thread['side'], thread['start']) for thread in since.listing()['threads'] if thread['id'] == l5], [('orig', 11)])
+        # Pushed, one is on the base's line; the other, whose line GitHub has nowhere, is in the review's text.
+        forms = {c['id']: rv.source.pushed_form(c) for rv in (since,) for c in rv.source.drafts()['comments']}
+        self.assertEqual((forms[l10]['path'], forms[l10]['line'], forms[l10]['side']), ('long.md', 10, 'L'))
+        self.assertIsNone(forms[five]['path'])
+        self.assertIn(f'(as in {first[:7]}, gone since)', forms[five]['where'])
+
+    def test_a_thread_on_a_line_the_pr_took_away_is_on_it_in_the_view_since_a_version_that_had_it_still(self):
+        first, second, last = self.many_pushes()
+        since = self.chosen()
+        comment = {'id': 21, 'path': 'long.md', 'side': 'LEFT', 'line': 10, 'original_line': 10, 'body': 'Keep it.', 'user': {'login': 'rick'},
+                   'diff_hunk': '@@ -7,4 +7,3 @@\n l7\n l8\n l9\n-l10', 'pull_request_review_id': 1, 'html_url': 'https://x/#r21',
+                   'created_at': '2026-12-19T10:00:00Z', 'commit_id': last}
+        self.versions_told(last, {last: 18, second: 14, first: 3}, [(1, 'rick', first, 4)], [comment])
+        at = lambda rv: [(thread['side'], thread['start']) for thread in review.Review(rv.session).listing()['threads']]
+        self.assertEqual((at(self.rv), at(since)), ([('orig', 10)], [('orig', 11)]))
+        # The page tells a line of the version by the base's, which GitHub's address has.
+        runs = listed(since)['long.md']['baseRuns']
+        self.assertEqual(runs, [[2, 1, 4], [7, 6, 16]])
+        self.assertNotIn('baseRuns', listed(self.rv)['long.md'])
+
+    def test_reviewed_again_the_view_is_since_that_review_and_behind_brings_it_up_too(self):
+        first, second, last = self.many_pushes()
+        since = self.chosen()
+        third = self.committed({'b.md': 'B3\n'}, on=last)
+        revisions = review.KINDS['revisions']
+        is_run_now = mock.patch.object(revisions.threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
+
+        def polled():
+            revisions.reread_at.clear()
+            with is_run_now:
+                review.Review(since.session).source.on_poll(threading.Lock())
+            return review.Review(since.session)
+        # The whole's review made again, of a push more: the view follows it, and shows that push's change too.
+        self.rv = self.reviewed(third)
+        since = polled()
+        self.assertEqual((since.source.of['head'], since.source.of['since']['commit']), (third, first))
+        self.assertEqual(since.opened(listed(since)['b.md']['key'])['texts']['disk']['text'], 'B3\n')
+        # Reviewed again at the push before it: since that, only its change.
+        self.versions_told(third, {third: 20, last: 18, second: 14, first: 3}, [(1, 'rick', first, 4), (2, 'rick', last, 19)])
+        since = polled()
+        self.assertEqual(since.source.of['since']['commit'], last)
+        self.assertEqual({name for name, file in listed(since).items() if not file['isUnchanged']}, {'b.md'})
+
     def test_a_prs_facts_are_its_title_its_author_its_head_its_branch_and_one_state(self):
         github = review.shared('github')
         told = lambda **more: {'title': 'T', 'state': 'open', 'draft': False, 'merged': False, 'user': {'login': 'ana'},
-                               'head': {'sha': 'abc'}, 'base': {'ref': 'main', 'sha': 'def'}, 'body': 'long', **more}
-        self.assertEqual(github.facts(told()), {'title': 'T', 'state': 'open', 'author': 'ana', 'head': 'abc', 'base': 'main'})
+                               'head': {'sha': 'abc', 'ref': 'fix', 'repo': {'full_name': 'ana/docs'}}, 'base': {'ref': 'main', 'sha': 'def'},
+                               'created_at': '2026-12-01T10:00:00Z', 'body': 'long', **more}
+        self.assertEqual(github.facts(told()), {'title': 'T', 'state': 'open', 'author': 'ana', 'head': 'abc', 'base': 'main', 'branch': 'fix',
+                                                'repo': 'ana/docs', 'opened': '2026-12-01T10:00:00Z'})
         states = [github.facts(told(**more))['state'] for more in ({'draft': True}, {'state': 'closed'}, {'state': 'closed', 'merged': True},
                                                                     {'state': 'closed', 'draft': True})]
         self.assertEqual(states, ['draft', 'closed', 'merged', 'closed'])
@@ -2099,23 +2278,33 @@ class Revisions(unittest.TestCase):
             asked.append((request.full_url, etag))
             if etag:
                 raise github.urllib.error.HTTPError(request.full_url, 304, 'Not Modified', {}, io.BytesIO())
-            pr = {'title': 'Upper case', 'state': 'open', 'draft': True, 'user': {'login': 'ana'}, 'head': {'sha': 'abc'},
-                  'base': {'ref': 'main'}, 'body': 'long'}
-            return Answer(json.dumps(pr if request.full_url.endswith('/pulls/7') else []).encode())
+            pr = {'title': 'Upper case', 'state': 'open', 'draft': True, 'user': {'login': 'ana'}, 'created_at': '2026-12-01T10:00:00Z',
+                  'head': {'sha': head, 'ref': 'fix/case', 'repo': {'full_name': 'ana/docs'}}, 'base': {'ref': 'main'}, 'body': 'long'}
+            pushed = lambda kind, after: {'activity_type': kind, 'after': after, 'timestamp': '2026-12-01T09:00:00Z', 'actor': {'login': 'ana'}}
+            activity = [pushed('push', 'abc'), pushed('branch_deletion', '0' * 40), pushed('branch_creation', 'aaa')]
+            return Answer(json.dumps(pr if request.full_url.endswith('/pulls/7') else activity if '/activity' in request.full_url else []).encode())
         with mock.patch.dict(os.environ), mock.patch.object(github.urllib.request, 'urlopen', side_effect=answer):
             os.environ.pop('GITHUB_TOKEN', None)
+            head = 'abc'
             first = github.fetch('me/docs', 7, {})
             again = github.fetch('me/docs', 7, first)
-            # Facts kept before the PR's branch was one of them are asked for anew, whatever their ETag.
+            # Facts kept before the PR's own branch was one of them are asked for anew, whatever their ETag.
             url = f'{github.API}/repos/me/docs/pulls/7'
-            kept = {name: fact for name, fact in first['data']['pr'].items() if name != 'base'}
+            kept = {name: fact for name, fact in first['data']['pr'].items() if name != 'branch'}
+            head = 'fed'
             anew = github.fetch('me/docs', 7, {**first, 'pages': {**first['pages'], url: {**first['pages'][url], 'items': kept}}})
-        facts = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': 'abc', 'base': 'main'}
+        facts = {'title': 'Upper case', 'state': 'draft', 'author': 'ana', 'head': 'abc', 'base': 'main', 'branch': 'fix/case', 'repo': 'ana/docs',
+                 'opened': '2026-12-01T10:00:00Z'}
         self.assertEqual((first['data']['pr'], again['data']['pr'], first['error'], again['error']), (facts, facts, None, None))
-        self.assertEqual(([url for url, _ in asked[:4]][-1], len(asked)), (f'{github.API}/repos/me/docs/pulls/7', 12))
+        self.assertEqual(([url for url, _ in asked[:4]][-1], len(asked)), (f'{github.API}/repos/me/docs/pulls/7', 14))
         # Asked again with each page's ETag, GitHub says nothing changed.
-        self.assertTrue(all(etag for _, etag in asked[4:8]))
-        self.assertEqual((anew['data']['pr'], asked[-1]), (facts, (url, None)))
+        self.assertTrue(all(etag for _, etag in asked[5:9]))
+        # What was pushed to its branch is asked for once a push, of the repository it is in.
+        pushed = (f'{github.API}/repos/ana/docs/activity?ref=refs/heads/fix/case&per_page=100', None)
+        self.assertEqual([call for call in asked if '/activity' in call[0]], [asked[4], asked[-1]])
+        self.assertEqual((asked[4], asked[-1]), (pushed, pushed))
+        self.assertEqual([each['commit'] for each in again['data']['pushes']], ['abc', 'aaa'])
+        self.assertEqual((anew['data']['pr'], anew['data']['pushedTo'], asked[-2]), ({**facts, 'head': 'fed'}, 'fed', (url, None)))
 
     def test_a_line_of_a_prs_file_has_its_address_among_the_prs_files(self):
         github = review.shared('github')
@@ -3314,6 +3503,160 @@ class GerritChange(unittest.TestCase):
     def accepted(self, rv, name):
         return rv.opened(listed(rv)[name]['key'])['texts']['base']['text']
 
+    def many_patch_sets(self):
+        """The CL's patch sets, by their numbers: the second the first rebased onto a base that went on, the
+        third with a line dropped, the fourth with another description alone. rick commented on the first."""
+        def uploaded(base, files, message):
+            git(self.top, 'checkout', '-q', base)
+            write(self.top, files)
+            git(self.top, 'add', '-A')
+            git(self.top, 'commit', '-qm', message)
+            return git(self.top, 'rev-parse', 'HEAD').strip()
+        base = uploaded(self.base, {'c.cc': 'c1\n', 'a.cc': 'one\ntwo\nthree\nfour\nfive\n'}, 'Went on')
+        first = {'a.cc': 'one\nTWO\nnew\nthree\nfour\nfive\n', 'b.cc': 'B1\n'}
+        third = {**first, 'a.cc': 'one\nTWO\nthree\nfour\nfive\n'}
+        sets = {1: self.head, 2: uploaded(base, first, 'Add things'), 3: uploaded(base, third, 'Add things'), 4: uploaded(base, third, 'Add two things')}
+        git(self.top, 'checkout', '-q', self.base)
+        return sets
+
+    def told_of(self, sets, latest):
+        """What Gerrit says of the change with the patch sets up to the latest."""
+        kinds = {1: 'REWORK', 2: 'TRIVIAL_REBASE', 3: 'REWORK', 4: 'NO_CODE_CHANGE'}
+        told = self.told()
+        told['data']['change'].update(patchSet=latest, revision=sets[latest], patchSets=[
+            {'number': n, 'revision': sets[n], 'kind': kinds[n], 'time': f'2026-12-0{n}T12:00:00Z'} for n in sets if n <= latest])
+        told['data']['comments'] = [c for c in told['data']['comments'] if c['patchSet'] == 1]
+        return told
+
+    def reviewed_at(self, sets, latest):
+        with mock.patch.object(self.gerrit, 'fetch', return_value=self.told_of(sets, latest)):
+            return review.Review(review.KINDS['revisions'].revisions_review(str(self.top), None, sets[latest], None, '', 'https://gerrit.example.com/c/proj/src/+/77'))
+
+    def chosen(self, rv, wanted):
+        got = review.elsewhere(mock.Mock(server=mock.Mock(locks={})), rv.session, 'forge-version', {'id': wanted})
+        return review.Review(got['name'])
+
+    def test_a_cls_menu_has_the_whole_cl_the_last_review_and_the_older_patch_sets(self):
+        sets = self.many_patch_sets()
+        rv = self.reviewed_at(sets, 4)
+        menu = lambda rv: [(view['label'], view.get('note'), view.get('hint'), view['isChosen']) for view in rv.listing()['views']]
+        whole, older = ('Whole CL', 'base → now', None), [('Since patch set 3', 'Dec 3', 'no code changed since', False), ('Since patch set 2', 'Dec 2', None, False)]
+        self.assertEqual(menu(rv), [(*whole, True), ("Since rick's review", 'patch set 1', None, False), *older])
+        git(self.top, 'config', 'user.name', 'rick')
+        review.KINDS['revisions'].users.clear()
+        since = self.chosen(rv, 'review')
+        self.assertEqual(menu(since), [(*whole, False), ('Since your review', 'patch set 1', None, True), *older])
+        # Nothing of what the base brought in, in a file of the CL's or in another.
+        self.assertEqual({name: (file['isUnchanged'], file['all']) for name, file in listed(since).items()},
+                         {'a.cc': (False, {'added': 0, 'removed': 1}), 'b.cc': (True, None), 'COMMIT_MSG': (True, None)})
+        with self.assertRaises(review.Refusal) as refused:
+            self.chosen(rv, sets[3])
+        self.assertEqual((refused.exception.status, str(refused.exception)), (409, 'Since patch set 3: no code changed since.'))
+
+    def test_a_comment_on_a_line_only_an_older_patch_set_had_is_said_to_be_its_and_goes_to_no_other(self):
+        rv = self.reviewed_at(self.many_patch_sets(), 4)
+        since = self.chosen(rv, 'review')
+        key = listed(since)['a.cc']['key']
+        made = since.comment({'key': key, 'side': 'orig', 'start': 3, 'end': 3, 'quote': 'new', 'anchor': 3, 'anchorSide': 'disk', 'text': 'Good.'})
+        [kept] = rv.source.drafts()['comments']
+        self.assertEqual(kept['version']['name'], 'patch set 1')
+        entry = lambda rv: next(thread for thread in rv.listing()['threads'] if thread['id'] == made['id'])
+        self.assertEqual([(entry(each)['side'], entry(each)['start']) for each in (since, rv)], [('orig', 3), ('disk', 2)])
+        self.assertIn('on lines patch set 1 had', rv.source.forge.pushed_input(kept)['why'])
+
+    def test_a_comment_on_a_file_the_cl_changes_no_more_goes_to_the_lines_it_is_on(self):
+        # The second patch set takes back what the first did to c.cc, which is in the view since the first alone.
+        git(self.top, 'checkout', '-q', self.base)
+        write(self.top, {'c.cc': 'c1\nc2\nc3\n'})
+        git(self.top, 'add', '-A')
+        git(self.top, 'commit', '-qm', 'Went on')
+        base, sets = git(self.top, 'rev-parse', 'HEAD').strip(), {}
+        for n, edited in ((1, 'c1\nC2\nc3\n'), (2, None)):
+            git(self.top, 'checkout', '-q', base)
+            write(self.top, {'b.cc': 'B1\n', **({'c.cc': edited} if edited else {})})
+            git(self.top, 'add', '-A')
+            git(self.top, 'commit', '-qm', 'Add things')
+            sets[n] = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', self.base)
+        told = self.told_of(sets, 2)
+        told['data']['change']['patchSets'][1]['kind'] = 'REWORK'
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), None, sets[2], None, '', 'https://gerrit.example.com/c/proj/src/+/77'))
+        since = self.chosen(rv, sets[1])
+        self.assertNotIn('c.cc', listed(rv))
+        since.comment({'key': listed(since)['c.cc']['key'], 'side': 'disk', 'start': 1, 'end': 2, 'quote': 'c1\nc2', 'text': 'Good.'})
+        [kept] = rv.source.drafts()['comments']
+        pushed = rv.source.forge.pushed_input(kept)
+        self.assertEqual([pushed.get(name) for name in ('why', 'path', 'side', 'line')], [None, 'c.cc', 'REVISION', 2])
+        self.assertEqual(pushed['range'], {'start_line': 1, 'start_character': 0, 'end_line': 2, 'end_character': 2})
+        # Its thread is told in both.
+        for each in (since, rv):
+            self.assertEqual([(thread['side'], thread['start'], thread['end']) for thread in each.listing()['threads'] if thread['entries'][0]['text'] == 'Good.'], [('disk', 1, 2)])
+
+    def test_behind_pressed_brings_a_cls_review_up_to_its_latest_patch_set(self):
+        sets = self.many_patch_sets()
+        rv = self.reviewed_at(sets, 3)
+        self.assertIsNone(rv.listing().get('prBehind'))
+        self.act(rv, 'b.cc')
+        since = self.chosen(rv, sets[1])
+        # Uploaded since from elsewhere: the clone has it not, Gerrit's git host does.
+        hub = self.top.parent / f'{self.top.name}-hub'
+        git(self.top, 'clone', '-q', '--mirror', str(self.top), str(hub))
+        other = self.top.parent / f'{self.top.name}-other'
+        git(self.top, 'clone', '-q', str(self.top), str(other))
+        git(other, 'config', 'user.email', 'test@example.com')
+        git(other, 'config', 'user.name', 'test')
+        git(other, 'fetch', '-q', str(self.top), sets[3])
+        git(other, 'checkout', '-q', 'FETCH_HEAD')
+        write(other, {'a.cc': 'one\nTWO\nthree\nFOUR\nfive\n'})
+        git(other, 'commit', '-qa', '--amend', '--no-edit')
+        sets[4] = git(other, 'rev-parse', 'HEAD').strip()
+        git(other, 'push', '-q', str(hub), 'HEAD:refs/changes/77/77/4')
+        git(self.top, 'config', f'url.{hub}.insteadOf', 'https://gerrit.example.com/proj/src')
+        told = self.told_of(sets, 4)
+        told['data']['change']['patchSets'][3]['kind'] = 'REWORK'
+        write(rv.folder, {'gerrit.json': json.dumps(told)})
+        self.assertIs(rv.listing().get('prBehind'), True)
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            got = since.source.catch_up(threading.Lock())
+        self.assertEqual(got, {'head': sets[4], 'isMoved': True, 'at': 'patch set 4', 'left': {'id': sets[3]}})
+        rv, since = review.Review(rv.session), review.Review(since.session)
+        self.assertIsNone(rv.listing().get('prBehind'))
+        self.assertIsNone(listed(rv)['b.cc']['pending'])
+        # The view beside it is of the new one too, and what changed since the one left is a version of its own.
+        self.assertEqual((since.source.of['head'], since.source.of['since']['commit']), (sets[4], sets[1]))
+        self.assertEqual(listed(self.chosen(rv, sets[3]))['a.cc']['all'], {'added': 1, 'removed': 1})
+        with mock.patch.object(self.gerrit, 'fetch', return_value=told):
+            self.assertEqual(rv.source.catch_up(threading.Lock()), {'head': sets[4], 'isMoved': False, 'at': 'patch set 4'})
+
+    def test_a_work_trees_view_is_since_the_patch_set_chosen_until_the_latest_is_again(self):
+        tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
+        first = self.head
+        git(self.top, 'commit', '-qa', '--amend', '--no-edit')
+        second = git(self.top, 'rev-parse', 'HEAD').strip()
+        write(self.top, {'b.cc': 'B1\nB2\n'})
+        cache = json.loads((tree.folder / 'gerrit.json').read_text())
+        cache['data']['change'].update(revision=second, patchSet=4, patchSets=[
+            {'number': n, 'revision': commit, 'kind': 'REWORK', 'time': None} for n, commit in ((3, first), (4, second))])
+        write(tree.folder, {'gerrit.json': json.dumps(cache)})
+        self.read_again(tree.session)
+        changed = lambda: {name for name, file in listed(review.Review(since.session)).items() if not file['isUnchanged']}
+        self.assertEqual(changed(), {'b.cc'})
+        labels = [(view['label'], view['isChosen']) for view in review.Review(since.session).listing()['views']]
+        self.assertEqual(labels, [('Whole CL', False), ('Since patch set 4', True), ("Since rick's review", False)])
+        # The first such views named no version: the latest, and no other beside it.
+        info = json.loads((since.record / 'revisions.json').read_text())
+        write(since.record, {'revisions.json': json.dumps({**info, 'since': {name: info['since'][name] for name in ('patchSet', 'commit', 'parent')}})})
+        self.assertEqual([(view['label'], view['isChosen']) for view in review.Review(since.session).listing()['views']], labels)
+        self.chosen(tree, 'review')
+        self.assertEqual(changed(), {'a.cc', 'b.cc'})
+        # Read anew, it stays the one chosen.
+        write(self.top, {'b.cc': 'B1\n'})
+        self.read_again(tree.session)
+        self.assertEqual(changed(), {'a.cc'})
+        self.chosen(tree, 'latest')
+        self.assertEqual(changed(), set())
+
     def test_the_view_since_the_patch_set_counts_none_of_the_files_with_no_change_since(self):
         tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nTHREE\nfour\n'})
         files = listed(since)
@@ -3424,7 +3767,7 @@ class GerritChange(unittest.TestCase):
         self.assertEqual(self.accepted(since, 'a.cc'), 'one\nTWO\nnew\nTHREE\nfour\n')
         self.assertEqual(listed(since)['a.cc']['pending'], {'added': 1, 'removed': 0})
 
-    def test_a_patch_set_the_since_view_s_page_alone_was_told_of_is_the_one_it_compares_with(self):
+    def test_a_patch_set_told_of_as_the_since_view_s_page_loads_is_the_one_it_compares_with(self):
         # Uploaded with a line the work tree then drops; the since view's page loads, the whole CL's does not.
         tree, since = self.two_views({'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
         write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\ndropped\n'})
@@ -3432,8 +3775,10 @@ class GerritChange(unittest.TestCase):
         told = self.told()
         told['data']['change'].update(revision=git(self.top, 'rev-parse', 'HEAD').strip(), patchSet=4)
         write(self.top, {'a.cc': 'one\nTWO\nnew\nthree\nfour\n'})
-        cache = json.loads((since.folder / 'gerrit.json').read_text())
-        write(since.folder, {'gerrit.json': json.dumps({**cache, 'checked': 0})})
+        # What Gerrit said is kept once, for both.
+        self.assertFalse((since.folder / 'gerrit.json').exists())
+        cache = json.loads((tree.folder / 'gerrit.json').read_text())
+        write(tree.folder, {'gerrit.json': json.dumps({**cache, 'checked': 0})})
         revisions = review.KINDS['revisions']
         is_run_now = mock.patch.object(revisions.threading, 'Thread', side_effect=lambda target, daemon: mock.Mock(start=target))
         revisions.reread_at.clear()
@@ -3444,7 +3789,6 @@ class GerritChange(unittest.TestCase):
         since = review.Review(since.session)
         self.assertEqual(since.source.of['since']['patchSet'], 4)
         self.assertEqual(listed(since)['a.cc']['all'], {'added': 0, 'removed': 1})
-        self.assertEqual(json.loads((tree.folder / 'gerrit.json').read_text())['data']['change']['patchSet'], 3)
 
     def test_a_renamed_file_s_accepts_are_shared_and_its_rename_stays_to_review_where_only_its_edit_was(self):
         lines = [f'l{n}\n' for n in range(1, 9)]
@@ -3893,7 +4237,8 @@ class GerritChange(unittest.TestCase):
         answers = {
             '/changes/77/detail?o=ALL_REVISIONS': {'project': 'proj/src', '_number': 77, 'subject': 'Add things', 'status': 'NEW',
                                                    'owner': {'name': 'me'}, 'current_revision': 'r2', 'unresolved_comment_count': 1,
-                                                   'revisions': {'r1': {'_number': 1}, 'r2': {'_number': 2}}},
+                                                   'revisions': {'r2': {'_number': 2, 'kind': 'TRIVIAL_REBASE', 'created': '2026-12-01 09:00:00.000000000'},
+                                                                 'r1': {'_number': 1, 'kind': 'REWORK'}}},
             '/changes/77/comments': {'a.cc': [line('c1', 3, 'Why?', unresolved=True, is_ai=True),
                                               line('c2', 3, 'Done.', in_reply_to='c1'),
                                               # A range ending before a line's first character has none of that line.
@@ -3912,7 +4257,9 @@ class GerritChange(unittest.TestCase):
         with mock.patch.object(self.gerrit, 'asked', answer):
             got = self.gerrit.fetch('gerrit.example.com', 77, {})
         self.assertEqual(got['data']['change'], {'project': 'proj/src', 'number': 77, 'title': 'Add things', 'state': 'open', 'author': 'me',
-                                                 'patchSet': 2, 'revision': 'r2', 'unresolved': 1})
+                                                 'patchSet': 2, 'revision': 'r2', 'unresolved': 1,
+                                                 'patchSets': [{'number': 1, 'revision': 'r1', 'kind': 'REWORK', 'time': None},
+                                                               {'number': 2, 'revision': 'r2', 'kind': 'TRIVIAL_REBASE', 'time': '2026-12-01T09:00:00Z'}]})
         self.assertEqual(got['data']['message'], 'Parent: x\n\nAdd things')
         by_id = {c['id']: c for c in got['data']['comments']}
         self.assertEqual([(c['start'], c['end'], c['side'], c['replies'], c['unresolved'], c['isAi'], c['time']) for c in (by_id['c1'], by_id['c3'])],

@@ -170,7 +170,7 @@ button.iconOnly .label {
 #reviewedButton.chosen,
 #flatButton.chosen,
 #fileActions button.chosen,
-#roundButton.chosen,
+#versionButton.chosen,
 #top button[aria-expanded='true'] {
   background: var(--chosen);
   color: var(--ink);
@@ -2259,7 +2259,8 @@ body.docPage #changeSteps {
   text-decoration: underline;
 }
 
-#prLink {
+#prLink,
+#versionButton {
   flex: none;
   white-space: nowrap;
 }
@@ -2283,13 +2284,23 @@ body:not(.docPage) #prLink,
   }
 }
 
-@container fileBar (max-width: 1000px) {
+/* From 1280 px down, so that a doc's name is whole beside the PR's versions too. */
+@container fileBar (max-width: 1280px) {
   #prLink .repo {
     display: none;
   }
 
   #prLink .short {
     display: inline;
+  }
+}
+
+/* In a phone's width the version's name is cut, not put in a row of its own. */
+@container fileBar (max-width: 420px) {
+  #versionButton {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

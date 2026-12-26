@@ -121,12 +121,12 @@ await mutedRemoved(1);
 
 // Show since on the one to review again: what changed since alone, the first change, unaccepted, there too;
 // Reviewed stays on, and Since goes back to the whole change.
-const sinceShown = `[...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since')`;
+const sinceShown = `[...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since accept')`;
 await click(1, 'Show since');
 await until(`${sinceShown} && document.querySelectorAll('#editor .changeBar').length === 2`, 'what changed since');
 steps['since'] = await barsRead();
 steps['reviewed at since'] = await evaluate(`document.getElementById('reviewedButton').getAttribute('aria-pressed')`);
-await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since').click(), true)`);
+await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since accept').click(), true)`);
 await until(`!${sinceShown} && document.querySelectorAll('#editor .changeBar').length === 3`, 'the whole change again');
 steps['after since'] = (await barsRead()).map(bar => bar[0]);
 
@@ -182,8 +182,8 @@ steps['bars'] = await evaluate(`[...document.querySelectorAll('#editor .changeBa
 steps['note'] = await evaluate(`document.getElementById('note').hidden ? '' : document.getElementById('note').textContent`);
 steps['file bar'] = await evaluate(fileBar);
 // Since off: the whole change all the same.
-await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since').click(), true)`);
-await until(`![...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since')`, 'the whole change');
+await evaluate(`([...document.querySelectorAll('#fileActions button')].find(button => button.textContent === 'Since accept').click(), true)`);
+await until(`![...document.querySelectorAll('#fileActions button')].some(button => button.textContent === 'Since accept')`, 'the whole change');
 steps['file bar, the whole change'] = await evaluate(fileBar);
 console.log(JSON.stringify({ steps }));
 ws.close();
@@ -367,7 +367,7 @@ class BigFileInTheBrowser(InTheBrowser):
         self.assertEqual(len(steps['bars']), 1)
         self.assertTrue(steps['bars'][0].startswith('Accept'), steps['bars'])
         self.assertEqual(steps['note'], '')
-        self.assertIn(['Since', True], steps['file bar'])
+        self.assertIn(['Since accept', True], steps['file bar'])
         self.assertIn(['Unaccept file', False], steps['file bar, the whole change'])
 
 
