@@ -276,8 +276,9 @@ th.reviewed::after {
   content: none;
 }
 
-/* Blocks removed alone, accepted: a tick in the margin where they were. */
+/* Blocks removed alone, accepted: a tick in the margin where they were, and no bullet of a list's item. */
 .blk.settled[data-kind=del] {
+  list-style: none;
   height: 0;
   margin-top: 0;
   margin-bottom: 0;
