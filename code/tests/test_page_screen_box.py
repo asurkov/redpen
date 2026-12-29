@@ -63,7 +63,7 @@ await send('Page.navigate', { url: pageUrl });
 const shown = `monaco.editor.getEditors().find(editor => editor.getContainerDomNode().closest('#editor') && editor.getModel()?.getValue().includes('added'))`;
 const open = async (name, lines) => {
   await until(`([...document.querySelectorAll('#list *')].find(node => node.textContent.trim() === '${name}').click(), true)`, `${name} listed`);
-  await until(`${shown}?.getModel().getLineCount() ${lines} && document.querySelector('#editor .codeStrip')`, `${name} shown`);
+  await until(`${shown}?.getModel().getLineCount() ${lines} && document.querySelector('#editor .changeStrip')`, `${name} shown`);
   await sleep(700);
 };
 // The strip as drawn, with the view scrolled to top where that is given: the box, and the marks' runs of pixels in
@@ -74,9 +74,9 @@ const look = top => evaluate(`(async () => {
     editor.setScrollTop(${top ?? 0});
   }
   await new Promise(resolve => setTimeout(resolve, 100));
-  const strip = document.querySelector('#editor .codeStrip').getBoundingClientRect();
+  const strip = document.querySelector('#editor .changeStrip').getBoundingClientRect();
   const drawn = document.querySelector('#editor .screenBox').getBoundingClientRect();
-  const canvas = document.querySelector('#editor .codeStrip > canvas');
+  const canvas = document.querySelector('#editor .changeStrip > canvas');
   const ratio = canvas.width / canvas.getBoundingClientRect().width;
   const pixels = canvas.getContext('2d').getImageData(canvas.width - Math.round(5 * ratio), 0, 1, canvas.height).data;
   const marks = [];
@@ -101,7 +101,7 @@ const look = top => evaluate(`(async () => {
     scrollHeight: editor.getScrollHeight(),
     // Where the strip is on the page, for the mouse.
     strip: [strip.right - 5, strip.top],
-    isTaken: Boolean(under.closest('.codeStrip')),
+    isTaken: Boolean(under.closest('.changeStrip')),
     others: ['.diffOverview', '.decorationsOverviewRuler', '.scrollbar.vertical']
       .map(name => getComputedStyle([...document.querySelectorAll('#editor ' + name)].at(-1)).visibility),
   };

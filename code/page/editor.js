@@ -3,7 +3,7 @@
 import { forgeOf, forges, placeOf } from './forges.js';
 import { linesTarget, placed, standingPlace } from './places.js';
 import { RemovedSearch } from './search.js';
-import { CodeStrip } from './strip.js';
+import { CodeStrip, markTokens } from './strip.js';
 import { actOnClick, heldButton, outside } from './ui.js';
 import { armSending, dropUnsent, keepUnsent, newUnsentId, raiseUnsent, unsentList, unsentOf } from './unsent.js';
 
@@ -78,11 +78,8 @@ export function commentWords(agent, delivery, canAsk) {
   };
 }
 
-// The tokens (base/tokens.css) a mark in the overview ruler takes its colour from, by its kind.
-// A comment's is its turn's (threadTurn()).
-const rulerTokens = { added: '--added', removed: '--removed', changed: '--changed', needs: '--needs', waits: '--waits', done: '--dim' };
-
-// A mark's colour in the overview ruler, by its kind: the theme's, so it turns with light and dark.
+// A mark's colour in the overview ruler, by its kind (markTokens in strip.js; a comment's is its turn's,
+// threadTurn()): the theme's, so it turns with light and dark.
 const rulerColor = kind => ({ id: `redpen.${kind}` });
 
 export function loaded() {
@@ -99,7 +96,7 @@ export function loaded() {
           base: dark.matches ? 'vs-dark' : 'vs',
           inherit: true,
           rules: [],
-          colors: Object.fromEntries(Object.entries(rulerTokens).map(([kind, token]) =>
+          colors: Object.fromEntries(Object.entries(markTokens).map(([kind, token]) =>
             [`redpen.${kind}`, tokens.getPropertyValue(token).trim()])),
         });
         monaco.editor.setTheme(name);
@@ -213,8 +210,7 @@ export class DiffView {
     this.current = -1;
     // The strip beside the code, the changes' marks and the part on screen (strip.js), in place of the editor's.
     const root = element.querySelector('.monaco-diff-editor');
-    this.strip = new CodeStrip(this.shown, root, id => getComputedStyle(root).getPropertyValue(id.startsWith('redpen.')
-      ? rulerTokens[id.slice('redpen.'.length)] : `--vscode-${id.replaceAll('.', '-')}`).trim());
+    this.strip = new CodeStrip(this.shown, root, id => getComputedStyle(root).getPropertyValue(`--vscode-${id.replaceAll('.', '-')}`).trim());
     // Once the editor has taken the other theme.
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(() => this.strip.recolor()));
     this.editor.onDidUpdateDiff(() => this.drawBars(this.editor));

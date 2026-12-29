@@ -5,6 +5,7 @@
 // the source it comes from: what is current has a card round it (placeFrame()), its buttons a toolbar on the
 // card's lower edge (the chip), or, while text is selected in the doc, at the selection, for what is selected. A change accepted reads as the doc does
 // now, a bar in the margin where it is, till it is the current one.
+import { DocStrip } from './strip.js';
 import { outside } from './ui.js';
 
 export class RenderedView {
@@ -36,6 +37,8 @@ export class RenderedView {
     this.card = null;
     // The threads of what is current, in the doc under it (placeThreads()).
     this.threadsBox = null;
+    // Beside the frame, the changes' and the comments' marks and the part on screen, as beside the code.
+    this.strip = new DocStrip(frame);
     // The doc laid out anew (its width, a picture loaded, a fold opened) has the card where it is then.
     this.sizes = new ResizeObserver(() => this.placeFrame());
   }
@@ -135,6 +138,7 @@ export class RenderedView {
       }, 200);
     });
     this.frame.contentWindow.addEventListener('resize', () => this.placeFrame());
+    this.frame.contentWindow.addEventListener('scroll', () => this.strip.draw());
     doc.addEventListener('mousedown', event => {
       if (!this.chip?.contains(event.target)) {
         this.isPointerDown = true;
@@ -298,6 +302,7 @@ export class RenderedView {
       this.threadsBox.append(...nodes);
       this.seatThreads(anchor);
     }
+    this.markStrip();
     return true;
   }
 
@@ -324,7 +329,9 @@ export class RenderedView {
   // block; as wide as the doc's column, whatever the blocks' own widths, and down to the middle of the
   // toolbar that stands under them, which so sits on its edge. It stands clear of the text over and under
   // it: closer to its own where a neighbour is close, a list's item above, say. None with nothing current.
+  // What moves the card moves the marks in the strip too.
   placeFrame() {
+    this.markStrip();
     const doc = this.frame.contentDocument;
     const win = this.frame.contentWindow;
     const marks = this.changes[this.current]?.marks;
@@ -360,6 +367,47 @@ export class RenderedView {
       top: `${top + win.scrollY}px`,
       width: `${right - left}px`,
       height: `${bottom - top}px`,
+    });
+  }
+
+  // Tells the strip where the changes and the comments stand in the doc, once all that is being drawn in it stands:
+  // anew whenever something in it moves, as the buttons do from one change to another with the doc as tall as before.
+  // What of a change is out of sight, as what an accepted one removed is, stands where the rest of the change does, or
+  // with none of it shown where the nearest around it that is.
+  markStrip() {
+    cancelAnimationFrame(this.stripTimer);
+    this.stripTimer = requestAnimationFrame(() => {
+      const win = this.frame.contentWindow;
+      // While the source shows, nothing of the doc has a place: it has one again as the doc is shown (its sizes).
+      if (!this.main || !this.frame.contentDocument?.contains(this.main) || !isShown(this.main)) {
+        return;
+      }
+      const standing = elements => {
+        const rects = elements.filter(isShown).map(element => element.getBoundingClientRect());
+        return rects.length ? { top: Math.min(...rects.map(({ top }) => top)) + win.scrollY, bottom: Math.max(...rects.map(({ bottom }) => bottom)) + win.scrollY } : null;
+      };
+      const around = element => {
+        let shown = element;
+        while (!isShown(shown) && shown !== this.main) {
+          shown = shown.parentElement;
+        }
+        return standing([shown]);
+      };
+      const changes = this.changes.map(({ marks }) => {
+        const [removedOnes, addedOnes] = ['del, .was', 'ins, .now'].map(kind => marks.flatMap(mark => [mark, ...mark.children]).filter(node => node.matches(kind)));
+        const [removed, added] = [removedOnes, addedOnes].map(standing);
+        const rest = removed || added || around(marks[0]);
+        return {
+          isAccepted: marks[0].matches('.accepted'),
+          removed: removedOnes.length ? removed || rest : null,
+          added: addedOnes.length ? added || rest : null,
+          top: Math.min((removed || rest).top, (added || rest).top),
+          bottom: Math.max((removed || rest).bottom, (added || rest).bottom),
+        };
+      });
+      const comments = [...this.main.querySelectorAll('.talk')].map(icon => ({ ...around(icon), level: icon.classList[1] }));
+      // From the top down: of two in a table's row the later may stand higher.
+      this.strip.show(changes.sort((one, other) => one.top - other.top), comments);
     });
   }
 
@@ -569,6 +617,7 @@ export class RenderedView {
       end.collapse(false);
       end.insertNode(icon);
     }
+    this.markStrip();
     for (const [name, found] of highlights ? Object.entries(ranges) : []) {
       if (found.length) {
         highlights.set(name, new win.Highlight(...found));

@@ -79,6 +79,8 @@ too: a PR's or a work tree's has the docs its session wrote and has not committe
 PR say, and a session's the reviews it made, each opened on its own page, where a comment goes where that
 page's do; Claude's own files and temporary ones stand last there, not counted, each saying what it is. In a
 review that is not of docs alone, a doc shown rendered has the same ends and states, **Reviewed** picking which changes show open.
+At its right it has the strip the code has: the whole doc's changes and comments, those accepted faded, and a gray box, the part on
+screen, which drags; a press on a mark goes to its change.
 **Reviewed**, in the header, is the page's one choice of what shows: off, what is still to review; on,
 everything, the file before the review against it now, each change with its state: "✓ Accepted", its
 lines muted, with **Unaccept**, **Accept** for one to review, and "To review again" with **Accept** and

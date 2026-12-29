@@ -3,6 +3,8 @@
 html {
   background: var(--ground);
   color: var(--ink);
+  /* The strip beside the frame (strip.js) is its scrollbar. */
+  scrollbar-width: none;
 }
 
 body {

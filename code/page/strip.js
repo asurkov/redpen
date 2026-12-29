@@ -1,5 +1,5 @@
-// The strip beside the code: the whole file from top to bottom, the marks of its changes and comments, and the
-// gray box, the part on screen.
+// The strip beside the code, and beside a doc shown rendered: the whole file from top to bottom, the marks of its
+// changes and comments, and the gray box, the part on screen.
 //
 // To scale, the screen in a file of thousands of lines is as low as one change's mark, and a box made taller by
 // itself has the marks of changes out of sight in it. So the file is not to scale here: the box is a magnifying
@@ -8,38 +8,194 @@
 // when its change is on screen. Of the marks only those in the box move with a scroll, from its one end to the
 // other: one above or below it stands still. A file short enough for the box to be that tall to scale is to scale.
 //
-// Drawn here, over the editor's own strips and in their place (page.css hides those): the comments' marks and what
-// else the editor marks on its scrollbar at the left, then the lines removed, then those added.
+// Drawn here, over the editor's own strips, or the frame's scrollbar, and in their place (page.css and rendered.css
+// hide those): the comments' marks and what else the editor marks on its scrollbar at the left, then what was
+// removed, then what was added.
 const boxHeightLeast = 32;
 const markHeightLeast = 3;
 const markGapLeast = 2;
 // How much of its colour the mark of a change accepted already keeps.
 const acceptedShare = 0.35;
 
+// The tokens (base/tokens.css) a mark takes its colour from, by its kind, 'redpen.added' say: a change's, or a
+// comment's, whose turn it is (threadTurn() in editor.js).
+export const markTokens = { added: '--added', removed: '--removed', changed: '--changed', needs: '--needs', waits: '--waits', done: '--dim' };
+
 const scrollbarWidth = 14;
 const laneWidth = 15;
-// The part of the scrollbar's width a mark of the editor's takes, by its lane (OverviewRulerLane): [left, width].
+const stripWidth = scrollbarWidth + 2 * laneWidth;
+// What of the strip's width a mark takes, [left, width]: on the scrollbar's, by the editor's lane for it
+// (OverviewRulerLane; a comment's is the center one, 2) or all of it, and beside that.
 const scrollbarLanes = { 1: [1, 4], 2: [5, 5], 4: [10, 4] };
+const scrollbarLane = [1, scrollbarWidth - 1];
+const removedLane = [scrollbarWidth, laneWidth];
+const addedLane = [scrollbarWidth + laneWidth, laneWidth];
+const changeLane = [scrollbarWidth, 2 * laneWidth];
 
-export class CodeStrip {
-  // editor: the editor whose file the strip is of; root: the node its strips stand in, at the right edge;
-  // colorOf(id): a theme colour's value.
-  constructor(editor, root, colorOf) {
-    this.editor = editor;
-    this.colorOf = colorOf;
+// The strip itself, one beside either. What it is beside says how far it is scrolled (scrollTop()), scrolls
+// (scrollTo(top), and turn(event) as the wheel does), and has its marks besides the changes' (marks(), each {top,
+// bottom, color, lane, isAccepted}, its place in the content).
+class Strip {
+  // root: the node it stands in, at the right edge.
+  constructor(root) {
     this.colors = new Map();
-    this.changes = [];
-    this.acceptedStarts = new Set();
-    this.decorations = [];
     this.scale = stripScale(0, 0, []);
     this.node = root.appendChild(document.createElement('div'));
-    this.node.className = 'codeStrip';
-    this.node.style.width = `${scrollbarWidth + 2 * laneWidth}px`;
+    this.node.className = 'changeStrip';
+    this.node.style.width = `${stripWidth}px`;
     this.box = this.node.appendChild(document.createElement('div'));
     this.box.className = 'screenBox';
     this.canvas = this.node.appendChild(document.createElement('canvas'));
     this.node.addEventListener('pointerdown', event => this.grab(event));
-    this.node.addEventListener('wheel', event => editor.delegateScrollFromMouseWheelEvent(event), { passive: false });
+    this.node.addEventListener('wheel', event => this.turn(event), { passive: false });
+  }
+
+  // Places the changes, in order, in a content contentHeight tall with viewHeight of it on screen: {removed, added},
+  // where what each removed and added stands, {top, bottom} or null, and {top, bottom} of both; isAccepted:
+  // accepted already, its marks faded.
+  place(contentHeight, viewHeight, parts) {
+    this.parts = parts;
+    this.scale = stripScale(contentHeight, viewHeight, parts);
+    this.draw();
+  }
+
+  changeMarks() {
+    return this.parts.flatMap(({ removed, added, isAccepted }) => [
+      removed && { ...removed, color: 'redpen.removed', lane: removedLane, isAccepted },
+      added && { ...added, color: 'redpen.added', lane: addedLane, isAccepted },
+    ].filter(Boolean));
+  }
+
+  // The theme changed: its colours are read anew.
+  recolor() {
+    this.colors.clear();
+    this.draw();
+  }
+
+  draw() {
+    const height = this.scale.viewHeight;
+    if (!this.parts || !height) {
+      return;
+    }
+    // Two edges at one place are drawn at one place: all are rounded to the screen's pixels alike.
+    const ratio = window.devicePixelRatio;
+    const rounded = value => Math.round(value * ratio) / ratio;
+    const scrollTop = Math.min(this.scrollTop(), this.scale.scrollHeight);
+    const boxTop = rounded(boxTopAt(this.scale, scrollTop));
+    this.node.style.height = `${height}px`;
+    this.box.style.top = `${boxTop}px`;
+    this.box.style.height = `${rounded(boxTopAt(this.scale, scrollTop) + this.scale.boxHeight) - boxTop}px`;
+    const [canvasWidth, canvasHeight] = [Math.round(stripWidth * ratio), Math.round(height * ratio)];
+    if (this.canvas.width !== canvasWidth || this.canvas.height !== canvasHeight) {
+      Object.assign(this.canvas, { width: canvasWidth, height: canvasHeight });
+      Object.assign(this.canvas.style, { width: `${stripWidth}px`, height: `${height}px` });
+    }
+    const context = this.canvas.getContext('2d');
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, stripWidth, height);
+    for (const { top, bottom, color, lane: [left, across], isAccepted } of [...this.marks(), ...this.changeMarks()]) {
+      const mark = markInStrip(this.scale, scrollTop, { top, bottom });
+      const markTop = rounded(mark.top);
+      context.globalAlpha = isAccepted ? acceptedShare : 1;
+      context.fillStyle = this.colorAt(color);
+      context.fillRect(left, markTop, across, rounded(mark.bottom) - markTop);
+    }
+  }
+
+  // A mark's colour, {id} of the theme or a colour itself, as the canvas takes it.
+  colorAt(color) {
+    const id = color.id || color;
+    if (!this.colors.has(id)) {
+      const token = markTokens[id.replace(/^redpen\./, '')];
+      this.colors.set(id, (token ? getComputedStyle(this.node).getPropertyValue(token).trim() : this.colorOf?.(id)) || id);
+    }
+    return this.colors.get(id);
+  }
+
+  // The box pressed is dragged from where it was taken. A press beside it brings what is there to the middle of the
+  // screen first, a mark's own lines where it is on a mark, and the box, now under the pointer, is dragged on.
+  grab(event) {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const pointed = ({ clientY }) => clientY - this.node.getBoundingClientRect().top;
+    const at = pointed(event);
+    const boxTop = () => boxTopAt(this.scale, this.scrollTop());
+    if (at < boxTop() || at > boxTop() + this.scale.boxHeight) {
+      this.scrollTo(this.pointedPlace(at) - this.scale.viewHeight / 2);
+    }
+    const held = at - boxTop();
+    const drag = moved => this.scrollTo(scrollTopAt(this.scale, pointed(moved) - held));
+    const drop = () => {
+      this.node.classList.remove('isDragged');
+      this.node.removeEventListener('pointermove', drag);
+    };
+    this.node.setPointerCapture(event.pointerId);
+    this.node.classList.add('isDragged');
+    this.node.addEventListener('pointermove', drag);
+    this.node.addEventListener('lostpointercapture', drop, { once: true });
+  }
+
+  // The place in the content pointed at in the strip: in the change whose mark is there, drawn taller than it is.
+  pointedPlace(at) {
+    const scrollTop = this.scrollTop();
+    const place = placeInContent(this.scale, scrollTop, at);
+    const marked = this.parts.filter(part => {
+      const { top, bottom } = markInStrip(this.scale, scrollTop, part);
+      return top - 1 <= at && at <= bottom + 1;
+    });
+    const nearest = marked.map(({ top, bottom }) => Math.max(top, Math.min(place, bottom)))
+      .sort((one, other) => Math.abs(one - place) - Math.abs(other - place))[0];
+    return nearest ?? place;
+  }
+}
+
+// Beside a doc shown rendered (rendered.js), in its frame, whose page says where the changes and the comments stand.
+export class DocStrip extends Strip {
+  constructor(frame) {
+    super(frame.parentElement);
+    this.frame = frame;
+    this.comments = [];
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.recolor());
+  }
+
+  // changes: as place() takes them; comments: {top, bottom, level} each, whose turn it is.
+  show(changes, comments) {
+    this.comments = comments;
+    const { innerHeight, document: { documentElement } } = this.frame.contentWindow;
+    this.place(documentElement.scrollHeight, innerHeight, changes);
+  }
+
+  marks() {
+    return this.comments.map(({ top, bottom, level }) => ({ top, bottom, color: `redpen.${level}`, lane: scrollbarLanes[2] }));
+  }
+
+  scrollTop() {
+    return this.frame.contentWindow.scrollY;
+  }
+
+  scrollTo(top) {
+    this.frame.contentWindow.scrollTo(0, top);
+  }
+
+  turn(event) {
+    event.preventDefault();
+    this.frame.contentWindow.scrollBy(0, event.deltaY);
+  }
+}
+
+// Beside the code, in its editor.
+export class CodeStrip extends Strip {
+  // editor: the editor whose file the strip is of; root: the node its strips stand in, at the right edge;
+  // colorOf(id): a theme colour's value.
+  constructor(editor, root, colorOf) {
+    super(root);
+    this.editor = editor;
+    this.colorOf = colorOf;
+    this.changes = [];
+    this.acceptedStarts = new Set();
+    this.decorations = [];
     editor.onDidScrollChange(event => (event.scrollHeightChanged ? this.measure() : this.draw()));
     editor.onDidLayoutChange(() => this.measure());
     editor.onDidChangeViewZones(() => this.measure());
@@ -66,12 +222,6 @@ export class CodeStrip {
     this.draw();
   }
 
-  // The theme changed: its colours are read anew.
-  recolor() {
-    this.colors.clear();
-    this.draw();
-  }
-
   // Where the changes stand in the content and the scale that follows from it: anew when either moves, a zone added
   // or the pane resized, say. A scroll changes neither.
   measure() {
@@ -82,53 +232,31 @@ export class CodeStrip {
     const lineCount = this.editor.getModel().getLineCount();
     // A change found in the text before may be past the end of the one shown now, until it is compared.
     const topOf = line => this.editor.getTopForLineNumber(Math.min(line, lineCount));
-    this.parts = this.changes.map(({ start, end, removedAfter, removedCount, isAccepted }) => {
+    const parts = this.changes.map(({ start, end, removedAfter, removedCount, isAccepted }) => {
       const added = start ? { top: topOf(start), bottom: topOf(end) + lineHeight } : null;
       const removedTop = removedAfter ? topOf(removedAfter) + lineHeight : 0;
       const removed = removedCount ? { top: removedTop, bottom: removedTop + removedCount * lineHeight } : null;
       return { isAccepted, added, removed, top: (removed || added).top, bottom: (added || removed).bottom };
     });
-    const { height } = this.editor.getLayoutInfo();
-    this.scale = stripScale(this.editor.getScrollHeight(), height, this.parts);
-    this.draw();
+    this.place(this.editor.getScrollHeight(), this.editor.getLayoutInfo().height, parts);
   }
 
   draw() {
-    const model = this.editor.getModel();
-    const height = this.scale.viewHeight;
-    if (!model || !this.parts || !height) {
-      return;
+    if (this.editor.getModel()) {
+      super.draw();
     }
-    // Two edges at one place are drawn at one place: all are rounded to the screen's pixels alike.
-    const ratio = window.devicePixelRatio;
-    const rounded = value => Math.round(value * ratio) / ratio;
-    const scrollTop = Math.min(this.editor.getScrollTop(), this.scale.scrollHeight);
-    const boxTop = rounded(boxTopAt(this.scale, scrollTop));
-    this.node.style.height = `${height}px`;
-    this.box.style.top = `${boxTop}px`;
-    this.box.style.height = `${rounded(boxTopAt(this.scale, scrollTop) + this.scale.boxHeight) - boxTop}px`;
-    const width = scrollbarWidth + 2 * laneWidth;
-    const [canvasWidth, canvasHeight] = [Math.round(width * ratio), Math.round(height * ratio)];
-    if (this.canvas.width !== canvasWidth || this.canvas.height !== canvasHeight) {
-      Object.assign(this.canvas, { width: canvasWidth, height: canvasHeight });
-      Object.assign(this.canvas.style, { width: `${width}px`, height: `${height}px` });
-    }
-    const context = this.canvas.getContext('2d');
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
-    const fill = (part, color, [left, across], isAccepted = false) => {
-      const mark = markInStrip(this.scale, scrollTop, part);
-      const top = rounded(mark.top);
-      context.globalAlpha = isAccepted ? acceptedShare : 1;
-      context.fillStyle = this.colorAt(color);
-      context.fillRect(left, top, across, rounded(mark.bottom) - top);
-    };
+  }
+
+  changeMarks() {
+    return this.isMarkedElsewhere ? [] : super.changeMarks();
+  }
+
+  // The cursor's line, and what the editor's decorations mark.
+  marks() {
     const lineHeight = this.editor.getOption(monaco.editor.EditorOption.lineHeight);
     const lines = (start, end) => ({ top: this.editor.getTopForLineNumber(start), bottom: this.editor.getTopForLineNumber(end) + lineHeight });
     const cursor = this.editor.getPosition();
-    if (cursor) {
-      fill(lines(cursor.lineNumber, cursor.lineNumber), 'redpen.done', [1, scrollbarWidth - 1]);
-    }
+    const marks = cursor ? [{ ...lines(cursor.lineNumber, cursor.lineNumber), color: 'redpen.done', lane: scrollbarLane }] : [];
     for (const { range, options: { overviewRuler: { color, position } } } of this.decorations) {
       // Gone since they were read, as while the file is typed in: the cursor moves before they are read anew.
       if (!range) {
@@ -136,65 +264,26 @@ export class CodeStrip {
       }
       // The changes' own, with the diff hidden, take the width the lines removed and added have else.
       const isChange = this.isMarkedElsewhere && position === monaco.editor.OverviewRulerLane.Left;
-      fill(lines(range.startLineNumber, range.endLineNumber), color,
-        isChange ? [scrollbarWidth, 2 * laneWidth] : scrollbarLanes[position] || [1, scrollbarWidth - 1],
-        isChange && this.acceptedStarts.has(range.startLineNumber));
+      marks.push({
+        ...lines(range.startLineNumber, range.endLineNumber),
+        color,
+        lane: isChange ? changeLane : scrollbarLanes[position] || scrollbarLane,
+        isAccepted: isChange && this.acceptedStarts.has(range.startLineNumber),
+      });
     }
-    for (const { removed, added, isAccepted } of this.isMarkedElsewhere ? [] : this.parts) {
-      if (removed) {
-        fill(removed, 'redpen.removed', [scrollbarWidth, laneWidth], isAccepted);
-      }
-      if (added) {
-        fill(added, 'redpen.added', [scrollbarWidth + laneWidth, laneWidth], isAccepted);
-      }
-    }
+    return marks;
   }
 
-  // A mark's colour, {id} of the theme or a colour itself, as the canvas takes it.
-  colorAt(color) {
-    const id = color.id || color;
-    if (!this.colors.has(id)) {
-      this.colors.set(id, this.colorOf(id) || id);
-    }
-    return this.colors.get(id);
+  scrollTop() {
+    return this.editor.getScrollTop();
   }
 
-  // The box pressed is dragged from where it was taken. A press beside it brings what is there to the middle of the
-  // screen first, a mark's own lines where it is on a mark, and the box, now under the pointer, is dragged on.
-  grab(event) {
-    if (event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    const pointed = ({ clientY }) => clientY - this.node.getBoundingClientRect().top;
-    const at = pointed(event);
-    const boxTop = () => boxTopAt(this.scale, this.editor.getScrollTop());
-    if (at < boxTop() || at > boxTop() + this.scale.boxHeight) {
-      this.editor.setScrollTop(this.pointedPlace(at) - this.scale.viewHeight / 2);
-    }
-    const held = at - boxTop();
-    const drag = moved => this.editor.setScrollTop(scrollTopAt(this.scale, pointed(moved) - held));
-    const drop = () => {
-      this.node.classList.remove('isDragged');
-      this.node.removeEventListener('pointermove', drag);
-    };
-    this.node.setPointerCapture(event.pointerId);
-    this.node.classList.add('isDragged');
-    this.node.addEventListener('pointermove', drag);
-    this.node.addEventListener('lostpointercapture', drop, { once: true });
+  scrollTo(top) {
+    this.editor.setScrollTop(top);
   }
 
-  // The place in the content pointed at in the strip: in the change whose mark is there, drawn taller than it is.
-  pointedPlace(at) {
-    const scrollTop = this.editor.getScrollTop();
-    const place = placeInContent(this.scale, scrollTop, at);
-    const marked = this.parts.filter(part => {
-      const { top, bottom } = markInStrip(this.scale, scrollTop, part);
-      return top - 1 <= at && at <= bottom + 1;
-    });
-    const nearest = marked.map(({ top, bottom }) => Math.max(top, Math.min(place, bottom)))
-      .sort((one, other) => Math.abs(one - place) - Math.abs(other - place))[0];
-    return nearest ?? place;
+  turn(event) {
+    this.editor.delegateScrollFromMouseWheelEvent(event);
   }
 }
 

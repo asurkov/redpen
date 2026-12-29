@@ -619,25 +619,26 @@ body.listHidden #splitter {
 }
 
 /* The strip beside the code (strip.js) stands where the editor's own are, its scrollbar and the changes' marks, and
-   over them: those are not to scale with it, so they are not seen. */
+   over them: those are not to scale with it, so they are not seen. Beside a doc shown rendered it has room of its own
+   (#renderedView), and the greys the editor gives it here, light and dark, which nothing sets there. */
 #editor .diffOverview,
 #editor .editor.modified .decorationsOverviewRuler,
 #editor .editor.modified .editor-scrollable > .scrollbar.vertical {
   visibility: hidden;
 }
 
-.codeStrip {
+.changeStrip {
   position: absolute;
   top: 0;
   right: 0;
   z-index: 11;
   touch-action: none;
   user-select: none;
-  border-left: 1px solid var(--vscode-editorOverviewRuler-border);
+  border-left: 1px solid var(--vscode-editorOverviewRuler-border, #7f7f7f4d);
   box-sizing: border-box;
 }
 
-.codeStrip > canvas {
+.changeStrip > canvas {
   position: absolute;
   top: 0;
   right: 0;
@@ -648,15 +649,15 @@ body.listHidden #splitter {
   position: absolute;
   left: 0;
   right: 0;
-  background: var(--vscode-scrollbarSlider-background);
+  background: var(--vscode-scrollbarSlider-background, light-dark(#64646466, #79797966));
 }
 
 .screenBox:hover {
-  background: var(--vscode-scrollbarSlider-hoverBackground);
+  background: var(--vscode-scrollbarSlider-hoverBackground, #646464b3);
 }
 
 .isDragged > .screenBox {
-  background: var(--vscode-scrollbarSlider-activeBackground);
+  background: var(--vscode-scrollbarSlider-activeBackground, light-dark(#00000099, #bfbfbf66));
 }
 
 #note {
@@ -726,9 +727,18 @@ body.listHidden #splitter {
   color: var(--dim);
 }
 
-#renderedDoc {
+/* The doc's frame, and the strip at its right (strip.js), as wide there as beside the code. */
+#renderedView {
+  position: relative;
   flex: 1;
   min-height: 0;
+  display: flex;
+  padding-right: 44px;
+}
+
+#renderedDoc {
+  flex: 1;
+  min-width: 0;
   border: 0;
 }
 
