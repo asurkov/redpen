@@ -871,6 +871,7 @@ export class DiffView {
       uncomment: this.handlers.uncomment,
       editComment: this.handlers.editComment,
       acceptDraft: this.handlers.acceptDraft,
+      unacceptDraft: this.handlers.unacceptDraft,
       draftThread: this.handlers.draftThread,
       redraw: () => this.mark(this.threads),
       resolve: this.handlers.resolve,
@@ -1414,7 +1415,7 @@ function focusLaidOut(input, focused, triesLeft = 30) {
 // written. writing: {text}, kept as typed while the box is drawn again; its field is left in writing.input,
 // for the caller to focus. on: agent and delivery; isCurrent, the thread stepped to; send(text, asked), cancel() and
 // reply(); uncomment(id), editComment(id, text) and redraw(), which draws the thread anew, for entrySaid();
-// acceptDraft(id), for draftCard(); on a PR review's page, canAsk, whether a session made it, and so can be
+// acceptDraft(id) and unacceptDraft(id), for draftCard(); on a PR review's page, canAsk, whether a session made it, and so can be
 // asked: a new comment is then asked of the agent, a conversation with it that stays here (Ask, sent with
 // asked {ask: true}), or drafted for GitHub (Draft for GitHub), and a conversation is turned into a draft
 // by draftThread(id, answer), its text the agent's answer of that time, else its last, else the comment;
@@ -1917,7 +1918,8 @@ export function openFolded(id) {
 // accept or reword; To post, once it is the user's, accepted or their own;
 // Pending, pushed to the forge and waiting there. Posted, which the forge's own comments tell, it is no draft:
 // the thread has it as its own. What is done: Accept, on the agent's, which makes it the user's as it reads
-// (on.acceptDraft(id)), and only then resolves its thread here, where it says it does; Edit, which rewords it; Ask, which opens a reply under it that asks the
+// (on.acceptDraft(id)), and only then resolves its thread here, where it says it does; Unaccept, on one accepted so,
+// which makes it the agent's again (on.unacceptDraft(id)); Edit, which rewords it; Ask, which opens a reply under it that asks the
 // agent about it (on.reply, where the agent can be asked and no reply is being written); Copy, its text to
 // paste there (copyButton()), while it is not there; and the way to it there, or to its lines there. on:
 // threadBox()'s.
@@ -1951,6 +1953,14 @@ function draftCard(thread, draft, on) {
   if (isUnaccepted && on.acceptDraft) {
     button(foot, thread.settles === true ? 'Accept & resolve' : 'Accept', () => on.acceptDraft(draft.id), 'main').title
       = `${acceptWords(thread)}: then it is yours to post`;
+  }
+  // Accepted, Accept's place has the way back, while it is a draft here alone; a reply that resolves has Reopen (below).
+  if (draft.accepted && draft.state === 'draft' && !isResolving && on.unacceptDraft) {
+    button(foot, 'Unaccept', () => {
+      // It was opened to be put back: accepted again, it folds as any does.
+      [thread.id, thread.replyTo].forEach(id => shownReady.delete(id));
+      return on.unacceptDraft(draft.id);
+    }, 'quiet').title = `Take the accept back: ${on.agent}'s again, to accept, and left out of what you copy or push to ${thread.goesTo}. Its text stays as it reads, your edits too`;
   }
   // A reply where a reply resolves its thread (a CL's on Gerrit) resolves it or not, as Gerrit's Resolved
   // says: an open one has Resolve; a resolving one is done with, so it has no Edit nor Ask, only Reopen,

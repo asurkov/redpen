@@ -1442,6 +1442,23 @@ class Source:
             raise redpen.Refusal(409, 'The draft is yours already.')
         self.keep_drafts(drafts)
 
+    def unaccept_draft(self, comment_id):
+        """Takes back the user's accept of a draft the agent made (take_draft(), as it read or reworded): the
+        agent's again, to accept, it settles no thread here and leaves with none of the others. Its text stays
+        as it reads, the user's own words with it. Not one the user wrote, which was never accepted, nor one the
+        forge has as it reads."""
+        drafts = self.drafts()
+        found = next((c for c in drafts['comments'] if c.get('id') == comment_id), None)
+        if not found:
+            raise redpen.Refusal(404, 'The page has no such draft.')
+        if not found.get('accepted'):
+            raise redpen.Refusal(409, 'The draft has no accept to take back.')
+        if (found.get('pushed') or {}).get('body') == found.get('text'):
+            raise redpen.Refusal(409, f'It is {self.forge.held}: delete it there.')
+        del found['accepted']
+        found['draftedBy'] = self.review.agent()
+        self.keep_drafts(drafts)
+
     def draft_thread(self, thread_id, answer=None):
         """Turns a conversation with the agent on the PR's page (one the user opened with ask) into a draft
         for GitHub, on the same place and under the same id, so what was said in it stays under the draft

@@ -3558,6 +3558,7 @@ function pageThread(thread, writing, on) {
     uncomment,
     editComment,
     acceptDraft,
+    unacceptDraft,
     draftThread,
     redraw: drawThreads,
     resolve,
@@ -4495,6 +4496,11 @@ function acceptDraft(id) {
   return posted('/accept-draft', { id });
 }
 
+// Takes that accept back: the agent's draft again, to accept (draftCard()'s Unaccept).
+function unacceptDraft(id) {
+  return posted('/unaccept-draft', { id });
+}
+
 // Turns a conversation with the agent on a PR's page into a draft for GitHub (threadBox()'s Draft for GitHub
 // and Draft this): answer, the time of the agent's answer it takes, else its last, else the comment.
 function draftThread(id, answer) {
@@ -4664,7 +4670,7 @@ async function main() {
   const firstListing = readListing();
   firstListing.catch(() => {});
   await loaded();
-  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, draftThread, resolve, settle, open, gaveUp, forgeUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
+  diffView = new DiffView(byId('editor'), { act, comment, uncomment, editComment, acceptDraft, unacceptDraft, draftThread, resolve, settle, open, gaveUp, forgeUrl, inTextWhy, sinceOf, copyDraft, setResolves, threadSteps: threadStepsOf, fileOf: openFileOf, whereOf: unsentWhere });
   diffView.openable = () => state.files.map(file => file.key);
   // What the views call back: the page's state, its sides (views), its API, and what it does for them.
   const shell = {

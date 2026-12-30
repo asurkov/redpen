@@ -805,7 +805,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   source's lines of the text selected or of the change. A draft stands in its thread as a block of its
   own, headed with whose draft it is and that it is for GitHub: under its text, its own foot says what
   becomes of it (a draft until a push sends it; once pushed, that it waits in your pending review), as
-  its state and not as an answer, and has **Accept**, first and filled, on one the agent made (below),
+  its state and not as an answer, and has **Accept**, first and filled, on one the agent made (below), and once
+  you accepted it **Unaccept** in that place,
   **Edit**, which rewords it in place, **Ask Claude**, and **Copy & open on GitHub ↗**,
   which copies its text as written and opens its lines among the PR's files, or the thread it answers, to paste it there. It
   names GitHub, as it is an accepted draft's one way there. On one the agent made
@@ -911,7 +912,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Claude's draft** in its thread, not You, and in its row of the drawer's Comments, before its first
   line (`Source.add_drafts()` in `plugins/revisions.py`), until you take it as it reads with **Accept**,
   at its foot (`Source.accept_draft()`, the page's POST `/accept-draft`), or reword it with **Edit**: it is
-  yours then. Accepted either way, what was said of it with the agent till then folds under it into one line that
+  yours then. **Unaccept**, first at an accepted one's foot, takes that back (`Source.unaccept_draft()`, POST `/unaccept-draft`): it is Claude's
+  again, **To accept**, in no copy, push or submit, its text as it reads, your edits too. It is not on one you
+  wrote, which was never accepted, nor on one pending on GitHub. Accepted either way, what was said of it with the agent till then folds under it into one line that
   opens it ("Discussion with Claude · 4 messages · stays here, not sent to GitHub"); a reply being
   written, or a word said since, shows it open again. And the draft itself, yours now (accepted, or your
   own), ready to post or pending on the forge, with no word said of it since, folds to one line: nothing is
@@ -1050,15 +1053,15 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   of the reply that resolves it (POST `/forge-resolve` `{id, resolved, text}`, `Source.settled_draft()`:
   `settles`), one for a thread, which the user posts on Gerrit. A thread with a draft of a reply
   (`replied`, `Source.threads()`) has neither, nor **Reply**: one reply at a time.
-- A thread whose last draft of a reply is the agent's (`draftedBy`, which Accept and Edit take off, and a rewording by
-  `--draft` puts back) has `hasUnacceptedReply` (`Source.threads()`), a PR's as a CL's: the draft resolves nothing yet,
+- A thread whose last draft of a reply is the agent's (`draftedBy`, which Accept and Edit take off, and Unaccept and a rewording by
+  `--draft` put back) has `hasUnacceptedReply` (`Source.threads()`), a PR's as a CL's: the draft resolves nothing yet,
   whatever its `settles`. The thread is neither `isResolvedHere` nor folded or dim, even where the forge has it resolved:
   it is **To accept** (`threadTurn()`), the chip on the reply, in its box and in its row of the drawer. Its draft's foot has **Accept & resolve**, or **Accept**, and **Leave open** (`set_resolves()`,
   which accepts nothing when it unticks, and accepts when it ticks: **Resolve**).
 - A draft of a reply resolves its thread or not (`resolves` in `drafted_threads()`: its `settles`, else the
   thread's state now); one of the user's that resolves an open thread marks it `isResolvedHere` (`Source.threads()`),
   which folds as any thread your reply answers does, **To post**, and its card (`draftCard()`) reads "Your reply to … that resolves
-  the thread", with **Reopen** alone,
+  the thread", with **Reopen** alone (reopened, one of Claude's you accepted has **Unaccept**),
   an open one's **Resolve** beside Edit (POST `/resolves` `{id, resolved}`, `Source.set_resolves()`, which
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.

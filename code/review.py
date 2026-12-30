@@ -1836,6 +1836,13 @@ class Review:
             raise Refusal(404, 'The page has no such draft.')
         accept(comment_id)
 
+    def unaccept_draft(self, comment_id):
+        """Takes that accept back (the source's unaccept_draft())."""
+        unaccept = getattr(self.source, 'unaccept_draft', None)
+        if not unaccept:
+            raise Refusal(404, 'The page has no such draft.')
+        unaccept(comment_id)
+
     def draft_thread(self, thread_id, answer=None):
         """Turns a conversation with the agent into a draft for GitHub, where the review's kind keeps such (a
         PR review's, the source's draft_thread())."""
@@ -4870,7 +4877,7 @@ def open_outside(url):
 
 
 def post(h, path, body):
-    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|edit|flip|comment|uncomment|edit-comment|accept-draft|draft-thread|resolves|send|resolve|describe'
+    found = re.fullmatch(r'/api/([\w-]+)/(apply-files|apply-item|accept-all|apply|edit|flip|comment|uncomment|edit-comment|accept-draft|unaccept-draft|draft-thread|resolves|send|resolve|describe'
                          r'|review-text|commit-ask|unscope|renders|round|open)', path)
     if not found:
         raise Refusal(404, 'Not found.')
@@ -4925,6 +4932,9 @@ def post(h, path, body):
         return send_json(h, {})
     if found.group(2) == 'accept-draft':
         review.accept_draft(body.get('id'))
+        return send_json(h, {})
+    if found.group(2) == 'unaccept-draft':
+        review.unaccept_draft(body.get('id'))
         return send_json(h, {})
     if found.group(2) == 'draft-thread':
         return send_json(h, review.draft_thread(body.get('id'), body.get('answer')))

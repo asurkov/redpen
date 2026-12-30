@@ -2742,6 +2742,42 @@ class Revisions(unittest.TestCase):
             review.Review(scratch.session()).accept_draft(draft['id'])
         self.assertEqual(refused.exception.status, 404)
 
+    def test_an_accept_taken_back_leaves_the_draft_the_agents_with_the_words_the_user_gave_it(self):
+        [(draft, _)] = self.rv.source.add_drafts({'comments': [{'path': 'a.md', 'start': 1, 'end': 1, 'text': 'Lower case, please.'}]})
+        mine = self.drafted('b.md', 'Why this file?')
+        entry = lambda: {thread['id']: thread for thread in self.rv.listing()['threads']}[draft['id']]['entries'][0]
+        leaves = lambda: (self.rv.listing()['toPush'], self.rv.source.drafts_text()['count'], self.rv.source.drafts_text()['unaccepted'])
+        as_made = (entry(), leaves())
+        self.assertEqual(as_made[1], (1, 1, 1))
+        self.rv.accept_draft(draft['id'])
+        self.assertEqual(leaves(), (2, 2, 0))
+        self.rv.unaccept_draft(draft['id'])
+        self.assertEqual((entry(), leaves()), as_made)
+        # Accepted by rewording it: the user's words stay in it, to accept anew.
+        self.rv.edit_comment(draft['id'], 'Lower case.')
+        self.rv.unaccept_draft(draft['id'])
+        self.assertEqual((entry()['text'], entry().get('draftedBy'), entry().get('accepted'), leaves()), ('Lower case.', 'Claude', None, (1, 1, 1)))
+        # No accept to take back: the user's own, reworded too, one that is the agent's still, one the page has not.
+        self.rv.edit_comment(mine['id'], 'Why this file at all?')
+        for comment_id, status in ((mine['id'], 409), (draft['id'], 409), ('gone', 404)):
+            with self.assertRaises(review.Refusal) as refused:
+                self.rv.unaccept_draft(comment_id)
+            self.assertEqual(refused.exception.status, status)
+        # Nor one the pending review has as it reads: reworded since, it is a draft here again, and goes back.
+        self.rv.accept_draft(draft['id'])
+        drafts = self.rv.source.drafts()
+        next(each for each in drafts['comments'] if each['id'] == draft['id'])['pushed'] = {'body': 'Lower case.'}
+        self.rv.source.keep_drafts(drafts)
+        with self.assertRaises(review.Refusal) as refused:
+            self.rv.unaccept_draft(draft['id'])
+        self.assertEqual((refused.exception.status, str(refused.exception)), (409, 'It is in your pending review on GitHub: delete it there.'))
+        self.rv.edit_comment(draft['id'], 'Lower case, all of it.')
+        self.rv.unaccept_draft(draft['id'])
+        self.assertEqual((entry()['text'], entry().get('draftedBy')), ('Lower case, all of it.', 'Claude'))
+        with self.assertRaises(review.Refusal) as refused:
+            review.Review(scratch.session()).unaccept_draft(draft['id'])
+        self.assertEqual(refused.exception.status, 404)
+
     def test_a_push_heads_the_pending_reviews_text_with_the_reviews_own(self):
         self.drafted('a.md', 'Lower case.')
         self.rv.comment({'key': listed(self.rv)['b.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1\n', 'isFile': True, 'text': 'Why this file?'})

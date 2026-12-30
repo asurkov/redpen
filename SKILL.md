@@ -210,7 +210,8 @@ their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, **To accept**, and until they accept it (**Accept**, or **Edit**) it settles no thread and leaves with
 nothing: Push, Submit and **Copy N drafts** take the user's drafts alone. Its own **Accept, copy & open on GitHub ↗**
-does it all in one click: the draft is theirs, copied, and the place to paste it open, its lines or the thread it answers. Reworded by you after that, it is to accept anew. Write the review's text from them
+does it all in one click: the draft is theirs, copied, and the place to paste it open, its lines or the thread it answers. Reworded by you after that, it is to accept anew. So it is after the
+user's **Unaccept**, on a draft of yours they accepted and that is not on GitHub yet: yours again, with their edits to its text. Write the review's text from them
 (above) once they stand.
 
 **Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
@@ -426,7 +427,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   reads **To accept**, with **Accept & resolve** (**Accept** where it resolves nothing), **Leave open** (the
   reply alone, still to accept), **Edit**, **Ask Claude** and **Accept, copy & open on Gerrit ↗**, which accepts it as it copies it. Accepted, or reworded
   by the user, it is theirs, and only then is the thread resolved here, where the reply says so. Reworded
-  by you since, it waits again. A PR's thread waits so too; a reply resolves nothing there.
+  by you since, it waits again, as it does after the user's **Unaccept** (on one that resolved its thread, once
+  **Reopen** opened it). A PR's thread waits so too; a reply resolves nothing there.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, an accepted reply that resolves, or
   **Resolve** on a draft of a reply (which accepts yours as it reads) resolves the thread here: it folds to one line, **To post** "Your reply to … that resolves the thread", with
   the draft's **Copy & open on Gerrit ↗**, as a thread any reply of the user's answers does (stepping to it keeps it folded). Opened, it has the

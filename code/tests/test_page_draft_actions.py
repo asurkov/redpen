@@ -30,7 +30,9 @@ await until(`${JSON.stringify(words)}.every(word => [...document.querySelectorAl
 await evaluate(`(document.getElementById('threadsButton').click(), true)`);
 await until(`document.querySelectorAll('#commentList li .note').length >= 9`, 'the Comments drawer');
 steps.offered = await evaluate(offered);
-steps.bar = await evaluate(`['pushButton', 'copyAllButton'].map(id => document.getElementById(id)).filter(button => !button.hidden).map(button => button.textContent)`);
+const sends = `['pushButton', 'copyAllButton'].map(id => document.getElementById(id)).filter(button => !button.hidden).map(button => button.textContent)`;
+steps.bar = await evaluate(sends);
+steps.tally = await evaluate(`document.getElementById('threadTally').textContent`);
 await evaluate(`(document.getElementById('overviewButton').click(), true)`);
 steps.review = await until(`document.querySelector('.reviewFoot') && ${labels}(document.querySelectorAll('.reviewFoot button'))`, 'the Review drawer');
 await evaluate(`(document.getElementById('threadsButton').click(), true)`);
@@ -84,6 +86,27 @@ steps.reply = await told('REPLYACCEPT');
 await copyIn('#editor .view-zones .readyFold > summary', 'NEWPOST');
 await until(`did.length === 2`, 'yours copied from its line');
 steps.yours = await told('NEWPOST');
+
+// The accepts taken back, each from its box, which its line opens; a reply that resolved its thread, reopened first.
+const cardOf = word => `[...document.querySelectorAll('${cards}')].find(node => node.textContent.includes('${word}'))`;
+const pressIn = (word, label) => evaluate(`(() => [...${cardOf(word)}.querySelectorAll('.foot button')].find(button => button.textContent === '${label}').click())()`);
+const now = `(() => ({ offered: ${offered}, tally: document.getElementById('threadTally').textContent, sends: ${sends} }))()`;
+steps.accepted = await evaluate(now);
+for (const word of ['NEWACCEPT', 'REPLYACCEPT']) {
+  await evaluate(`(${cardOf(word)}.closest('.readyFold').querySelector(':scope > summary').click(), true)`);
+  await until(`${cardOf(word)}.closest('.readyFold').open`, 'the line opened');
+  if ((await evaluate(offered))[word].card.includes('Reopen')) {
+    await pressIn(word, 'Reopen');
+    await until(`(${offered}).${word}.card.includes('Unaccept')`, 'the thread reopened');
+  }
+  await pressIn(word, 'Unaccept');
+  await until(`(${offered}).${word}.turn === 'To accept'`, 'the accept taken back');
+}
+steps.back = { ...await evaluate(now), comment: (await told('NEWACCEPT')).draft, reply: (await told('REPLYACCEPT')).draft };
+// Accepted again, it is one line again, though it was opened to be put back.
+await pressIn('NEWACCEPT', 'Accept');
+await until(`(${offered}).NEWACCEPT.turn === 'To post'`, 'accepted again');
+steps.isFoldedAgain = await evaluate(`!${cardOf('NEWACCEPT')}.closest('.readyFold').open`);
 """
 
 
@@ -171,12 +194,31 @@ class DraftActions(unittest.TestCase):
             self.assertEqual((sorted(at[step]['did']), at[step]['draft']), (did, draft), step)
             self.assertTrue(at[step]['toast'].startswith(toast), at[step]['toast'])
 
+    def assert_taken_back(self, at, forge, accepted_reply, reply=(), sends=None):
+        """What Unaccept did to Claude's comment and Claude's reply, both accepted: they are as they were before, and
+        what leaves is too (sends, what the bar says while they are accepted). accepted_reply, what the reply's box has
+        then; reply, what it has once taken back beside what any has, where it resolved its thread."""
+        copying = f'Copy & open on {forge} ↗'
+        then, back = at['accepted'], at['back']
+        self.assertEqual(then['offered']['NEWACCEPT']['card'], ['Unaccept', 'Edit', 'Ask Claude', copying])
+        self.assertEqual(then['offered']['REPLYACCEPT']['card'], [*accepted_reply, copying])
+        # Not on one the user wrote, before nor after.
+        self.assertEqual([word for word in ('NEWPOST', 'NEWPENDING', 'REPLYPOST', 'REPLYPENDING') if 'Unaccept' in then['offered'][word]['card']], [])
+        self.assertEqual((then['tally'].split(', ')[0], then['sends']), ('4 to post', sends))
+        was = at['offered']
+        if reply:
+            was = {**was, 'REPLYACCEPT': {**was['REPLYACCEPT'], 'card': [*reply, *was['REPLYACCEPT']['card'][2:]]}}
+        self.assertEqual((back['offered'], back['tally'], back['sends']), (was, at['tally'], at['bar']))
+        self.assertEqual((back['comment'], back['reply']), ({'draftedBy': 'Claude', 'isAccepted': False},) * 2)
+        self.assertTrue(at['isFoldedAgain'])
+
     def test_every_draft_of_a_pr_s_not_on_github_yet_is_copied_and_opened_there_by_one_click(self):
         at = self.pr({})
         self.assert_offered(at, 'GitHub')
         self.assertEqual((at['bar'], at['review']), (['Copy 2 drafts · 2 not accepted'], ['Copy 2 drafts · 2 not accepted', 'Open the PR ↗']))
         file = f'https://github.com/me/docs/pull/7/files/{self.head}#diff-{hashlib.sha256(b"a.py").hexdigest()}'
         self.assert_copied(at, f'{file}R10-R11', f'{file}R20', 'https://github.com/me/docs/pull/7#discussion_r1')
+        self.assert_taken_back(at, 'GitHub', ['Unaccept', 'Edit', 'Ask Claude'], sends=['Copy 4 drafts'])
 
     def test_the_server_s_github_token_changes_what_sends_them_all_and_no_draft_s_own(self):
         at = self.pr({'GITHUB_TOKEN': 'test'})
@@ -190,6 +232,8 @@ class DraftActions(unittest.TestCase):
         self.assertEqual((at['bar'], at['review']), (['Copy all as Markdown'], ['Open the CL ↗']))
         cl = 'https://gerrit.example.com/c/proj/src/+/77'
         self.assert_copied(at, f'{cl}/1/a.py#10', f'{cl}/1/a.py#20', f'{cl}/comment/c1/', ', tick Resolved')
+        # A reply that resolved its thread has Reopen alone: reopened, it is any accepted one.
+        self.assert_taken_back(at, 'Gerrit', ['Reopen'], ['Accept', 'Resolve'], ['Copy all as Markdown'])
 
     def test_the_server_s_gerrit_token_changes_no_draft_s_own(self):
         at = self.cl({'REDPEN_GERRIT_TOKEN': 'test'})
