@@ -145,13 +145,15 @@ class DraftActions(unittest.TestCase):
         """What each draft offers; accept, what takes Claude's reply, and resolve, what yours has first, which differ
         where a reply resolves its thread."""
         there, edits = f'Open on {forge} ↗', ['Edit', 'Ask Claude']
+        # The button says which forge it opens: accepted, a draft has no other way there.
+        copying, accepting = f'Copy & open on {forge} ↗', f'Accept, copy & open on {forge} ↗'
         self.assertEqual(at['offered'], {
             # Claude's: the click that copies it accepts it, so its box has the plain way there too, to look first.
-            'NEWACCEPT': {'turn': 'To accept', 'line': None, 'card': ['Accept', *edits, 'Accept, copy & open lines ↗', there], 'row': ['Accept, copy & open ↗', '✕']},
-            'REPLYACCEPT': {'turn': 'To accept', 'line': None, 'card': [*accept, *edits, 'Accept, copy & open thread ↗', there], 'row': ['Accept, copy & open ↗', '✕']},
+            'NEWACCEPT': {'turn': 'To accept', 'line': None, 'card': ['Accept', *edits, accepting, there], 'row': ['Accept, copy & open ↗', '✕']},
+            'REPLYACCEPT': {'turn': 'To accept', 'line': None, 'card': [*accept, *edits, accepting, there], 'row': ['Accept, copy & open ↗', '✕']},
             # Yours: one line, which opens to its box.
-            'NEWPOST': {'turn': 'To post', 'line': ['Copy & open lines ↗'], 'card': [*edits, 'Copy & open lines ↗'], 'row': ['Copy & open ↗', '✕']},
-            'REPLYPOST': {'turn': 'To post', 'line': ['Copy & open thread ↗'], 'card': [*resolve, *edits, 'Copy & open thread ↗'], 'row': ['Copy & open ↗', '✕']},
+            'NEWPOST': {'turn': 'To post', 'line': [copying], 'card': [*edits, copying], 'row': ['Copy & open ↗', '✕']},
+            'REPLYPOST': {'turn': 'To post', 'line': [copying], 'card': [*resolve, *edits, copying], 'row': ['Copy & open ↗', '✕']},
             # On the forge already: nothing to paste there.
             'NEWPENDING': {'turn': f'Pending on {forge}', 'line': [], 'card': [*edits, there], 'row': [f'{forge} ↗']},
             'REPLYPENDING': {'turn': f'Pending on {forge}', 'line': [], 'card': [*resolve, *edits, there], 'row': [f'{forge} ↗']},

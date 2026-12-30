@@ -1860,7 +1860,7 @@ export function copyButton(into, thread, copy, isShort = false) {
   if (state !== 'draft') {
     return null;
   }
-  const opens = thread.lineUrl ? ` & open${isShort ? '' : ` ${thread.replyTo ? 'thread' : 'lines'}`} ↗` : '';
+  const opens = thread.lineUrl ? ` & open${isShort ? '' : ` on ${thread.goesTo}`} ↗` : '';
   const copying = button(into, `${draftedBy ? `Accept${opens ? ',' : ' &'} copy` : 'Copy'}${opens}`, event => {
     event.preventDefault();
     return copy(thread);

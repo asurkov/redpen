@@ -145,6 +145,11 @@
   content: '▾';
 }
 
+/* Copy & open on the line is what is left to do with the draft: in the page's ink, not as dim as the line's words. */
+.thread .readyFold > summary button {
+  color: var(--ink);
+}
+
 /* Your draft's chip and its Copy & open, while the draft is folded: open, its card has them. */
 .thread .readyFold[open] > summary :is(.turn, button) {
   display: none;

@@ -155,13 +155,13 @@ class ReplyToAccept(test_page_answered.AnsweredInTheBrowser):
                              ('needs', 'none', ['To accept'], ['done', []], ['needs', ['To accept']], '1 to accept, 1 to resolve'), step)
             self.assertIn('Accept & resolve', at['buttons'])
             # Claude's, still to accept, is copied by nothing that does not say it accepts it.
-            self.assertEqual([word for word in at['buttons'] if 'copy' in word.lower()], ['Accept, copy & open thread ↗'], step)
+            self.assertEqual([word for word in at['buttons'] if 'copy' in word.lower()], ['Accept, copy & open on Gerrit ↗'], step)
         self.assertTrue(steps['steppedTo']['isCurrent'])
         at = steps['accepted']
         self.assertEqual((at['turn'], at['fold'], at['row'], at['reply'], at['tally']),
                          ('waits', 'folded', ['done', []], ['waits', ['To post']], '1 to resolve, 1 to post'))
         self.assertEqual(at['line'], 'To post Your reply to Ana that resolves the thread · Done, as you say.')
-        self.assertIn('Copy & open thread ↗', at['buttons'])
+        self.assertIn('Copy & open on Gerrit ↗', at['buttons'])
         self.assertEqual((steps['opened']['held'], steps['opened']['isEarlierOpen']), (['thread', 'earlierFold'], False))
         at = steps['noted']
         self.assertEqual((at['plain']['turn'], at['plain']['line'], at['tally']), ('waits', 'To post Your reply to Ana · NOTED, thanks.', '1 to accept, 1 to post'))

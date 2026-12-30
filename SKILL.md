@@ -209,8 +209,8 @@ takes a comment there alone) or lines its file does not have, and says which go 
 their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, **To accept**, and until they accept it (**Accept**, or **Edit**) it settles no thread and leaves with
-nothing: Push, Submit and **Copy N drafts** take the user's drafts alone. Its own **Accept, copy & open lines ↗** (**thread** for a
-reply) does it all in one click: the draft is theirs, copied, and the place to paste it open. Reworded by you after that, it is to accept anew. Write the review's text from them
+nothing: Push, Submit and **Copy N drafts** take the user's drafts alone. Its own **Accept, copy & open on GitHub ↗**
+does it all in one click: the draft is theirs, copied, and the place to paste it open, its lines or the thread it answers. Reworded by you after that, it is to accept anew. Write the review's text from them
 (above) once they stand.
 
 **Asked about a draft.** The user's **Ask Claude** under a draft reaches you as a comment does: it
@@ -336,7 +336,7 @@ header's count: warm and filled, it waits on the user (**To accept**, your draft
 the forge; **To redo**, a draft no push takes); slate and outlined, nothing is left to do with it here (**To post**, the
 user's draft or reply; **Pending on GitHub**; **Waits for Claude**); grey, it is over (**Answered**, **Resolved**). The
 user's draft (accepted, or their own), ready to post, with nothing said of it since, folds to
-one line on the page, with **Copy & open lines ↗**, and so does a thread their reply answers: opened, the reply stands
+one line on the page, with **Copy & open on GitHub ↗**, and so does a thread their reply answers: opened, the reply stands
 first, the earlier thread under it, folded. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
@@ -424,12 +424,12 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - A reply you drafted, with `resolved` or not, waits for the user: its thread stays open,
   neither grey nor folded, counted in the header (**N to accept**), stepped to as any other. Its draft
   reads **To accept**, with **Accept & resolve** (**Accept** where it resolves nothing), **Leave open** (the
-  reply alone, still to accept), **Edit**, **Ask Claude** and **Accept, copy & open thread ↗**, which accepts it as it copies it. Accepted, or reworded
+  reply alone, still to accept), **Edit**, **Ask Claude** and **Accept, copy & open on Gerrit ↗**, which accepts it as it copies it. Accepted, or reworded
   by the user, it is theirs, and only then is the thread resolved here, where the reply says so. Reworded
   by you since, it waits again. A PR's thread waits so too; a reply resolves nothing there.
 - Resolved is the thread's state, its draft the comment that goes with it. **Ack**, **Done**, an accepted reply that resolves, or
   **Resolve** on a draft of a reply (which accepts yours as it reads) resolves the thread here: it folds to one line, **To post** "Your reply to … that resolves the thread", with
-  the draft's **Copy & open thread**, as a thread any reply of the user's answers does (stepping to it keeps it folded). Opened, it has the
+  the draft's **Copy & open on Gerrit ↗**, as a thread any reply of the user's answers does (stepping to it keeps it folded). Opened, it has the
   reply first, with no Accept, Edit nor Ask, only **Reopen**
   (which takes Ack or Done away, and leaves a written reply open, to edit). **Copy & open**'s toast says to
   tick (untick) Resolved on Gerrit as you post it.
@@ -439,7 +439,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   or reword the thread's draft by its id (`{"id", "text", "resolved"}`), then say in a line with
   `--answer` what you drafted.
 - Nothing is posted to Gerrit from here: the user posts each draft by hand, one at a time. Its
-  **Copy & open thread ↗** (**Copy & open lines ↗** on lines; **Copy & open ↗** in the Comments drawer;
+  **Copy & open on Gerrit ↗** (**Copy & open ↗** in the Comments drawer;
   **Accept, copy & …** on one of yours not accepted yet, which it accepts)
   copies its text and opens its thread, or its lines, on Gerrit in a new tab (in the Claude app, in your
   default browser, as every link of the web on the page), to paste it there. Its

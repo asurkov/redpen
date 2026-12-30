@@ -806,9 +806,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   own, headed with whose draft it is and that it is for GitHub: under its text, its own foot says what
   becomes of it (a draft until a push sends it; once pushed, that it waits in your pending review), as
   its state and not as an answer, and has **Accept**, first and filled, on one the agent made (below),
-  **Edit**, which rewords it in place, **Ask Claude**, and **Copy & open lines ↗** (**thread** for a reply),
-  which copies its text as written and opens its lines among the PR's files, to paste it there. On one the agent made
-  it reads **Accept, copy & open lines ↗** and accepts it too: who posts it takes it as theirs; a copy that
+  **Edit**, which rewords it in place, **Ask Claude**, and **Copy & open on GitHub ↗**,
+  which copies its text as written and opens its lines among the PR's files, or the thread it answers, to paste it there. It
+  names GitHub, as it is an accepted draft's one way there. On one the agent made
+  it reads **Accept, copy & open on GitHub ↗** and accepts it too: who posts it takes it as theirs; a copy that
   fails accepts nothing. **Open on GitHub ↗** is on that one too, to look there first, and on one pending on GitHub, which has
   nothing to copy. The button is the same one (`copyButton()` in `editor.js`, `copyDraft()` in `page.js`) wherever a
   draft shows: its box, the line it folds to, its row in the Comments drawer.
@@ -915,7 +916,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   written, or a word said since, shows it open again. And the draft itself, yours now (accepted, or your
   own), ready to post or pending on the forge, with no word said of it since, folds to one line: nothing is
   left to do with it here, where it leaves with the review's others ("**To post** Your draft for GitHub ·
-  8 with Claude · its first words", **Copy & open lines ↗** on the line; `isDoneHere()` in `editor.js`). So does a thread of
+  8 with Claude · its first words", **Copy & open on GitHub ↗** on the line, in ink where the line's words are dim; `isDoneHere()` in `editor.js`). So does a thread of
   the forge's whose reply it is, whole ("**To post** Your reply to @ann · its first words"): opened, the reply stands
   first, as it is what is still to post, and the thread it answers under it, **Earlier thread**, one line that opens it with its lines since and
   its words. What stays
