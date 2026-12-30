@@ -80,6 +80,34 @@ function sharedWords(a, b) {
   return pairs;
 }
 
+// The words selected in a rendered doc for a comment (shown), as the comment's own text reads them, by the lines it
+// quotes (quote). A comment made before the page told a diff's two texts apart kept the words a change removed
+// run into those it added ("return failurethe result"): the letters its lines have not are left out, where two
+// words ran together so and the rest reads as the lines do. Else the words are as they were kept: a render may have
+// words its lines have not, a link's that is empty in them.
+export function unmixedWords(shown, quote) {
+  const letters = [...shown.matchAll(/[\p{L}\p{N}_]/gu)];
+  const said = letters.map(([letter]) => letter);
+  const had = wordsOf((quote || '').replace(/<[^>]*>/g, ' ')).join('');
+  const own = had.includes(said.join('')) ? null : new Set(sharedWords(said, [...had]).map(([at]) => at));
+  const isRunInto = ({ 0: letter, index }, at) => !own.has(at) && own.has(at + 1) && letters[at + 1].index === index + letter.length;
+  if (!own || !letters.some(isRunInto) || !had.includes(said.filter((_, at) => own.has(at)).join(''))) {
+    return shown;
+  }
+  let words = '';
+  let from = 0;
+  for (const { 0: letter, index } of letters.filter((_, at) => !own.has(at))) {
+    words += shown.slice(from, index);
+    from = index + letter.length;
+  }
+  return (words + shown.slice(from)).replace(/\s+/g, ' ').trim();
+}
+
+// Words cut to at most this many characters, at the end of a word, "…" after them; whole where they fit.
+export function cutWords(words, most) {
+  return words.length <= most ? words : `${words.slice(0, most + 1).replace(/\s+\S*$/, '').slice(0, most).replace(/[,;:]$/, '')}…`;
+}
+
 // The line of its source each word of a render comes from (words, in order; start..end, the lines rendered):
 // null for a word the lines do not read, one the render adds of its own.
 export function linesOfWords(words, lineAt, start, end) {

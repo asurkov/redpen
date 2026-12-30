@@ -506,10 +506,20 @@ export class RenderedView {
     return selection ? this.shownBlocks().flatMap((block, at) => (selection.containsNode(block, true) ? [at] : [])) : [];
   }
 
-  // The words an element of the doc shows of one of its two texts, the new one or the one before (isOld), in
-  // order: each its text, whether any of it is selected, whether it is marked as removed, and where it
-  // stands (from, to: a text node and a place in it).
-  textWords(element, isOld = false) {
+  // The text selected in the doc as one of its two texts reads, the new one or the one before (isOld), its blocks
+  // run together; '' where the selection has none of that text. In the diff the browser's own (toString()) has the
+  // words a change removed run into those it added.
+  selectedText(isOld = false) {
+    return this.selectedItems().map(item => {
+      const { text, places, isSelected } = this.textPlaces(item, isOld);
+      return [...places.keys()].filter(at => isSelected(places[at])).map(at => text[at]).join('');
+    }).join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // The text an element of the doc shows of one of its two, the new one or the one before (isOld): {text, places,
+  // isSelected}, where each of its characters stands ([a text node, a place in it]), and whether one there is
+  // selected.
+  textPlaces(element, isOld) {
     const range = this.selection()?.getRangeAt(0);
     const others = `${isOld ? 'ins, .now, summary' : 'del, .was'}, .talk, .chip, .threads`;
     const walker = element.ownerDocument.createTreeWalker(element, 5, node => (node.nodeType === 3 ? 1 : node.matches(others) ? 2 : 3));
@@ -531,11 +541,19 @@ export class RenderedView {
     }
     const isSelected = ([node, at]) => Boolean(range?.intersectsNode(node))
       && (node !== range.startContainer || at >= range.startOffset) && (node !== range.endContainer || at < range.endOffset);
+    return { text, places, isSelected };
+  }
+
+  // The words an element of the doc shows of one of its two texts (textPlaces()), in order: each its text, whether
+  // any of it is selected, whether it is marked as removed, and where it stands (from, to: a text node and a place
+  // in it).
+  textWords(element, isOld = false) {
+    const { text, places, isSelected } = this.textPlaces(element, isOld);
     return [...text.matchAll(/[\p{L}\p{N}_]+/gu)].map(({ 0: word, index }) => {
       const [node, at] = places[index + word.length - 1];
       return {
         text: word,
-        isSelected: Boolean(range) && places.slice(index, index + word.length).some(isSelected),
+        isSelected: places.slice(index, index + word.length).some(isSelected),
         isRemoved: Boolean(node.parentElement.closest('del, .was')),
         from: places[index],
         to: [node, at + 1],
@@ -590,7 +608,7 @@ export class RenderedView {
     doc.documentElement.classList.toggle('plainThreads', !highlights);
     const ranges = { needs: [], waits: [], done: [], commentedCurrent: [], commentedWhole: [] };
     for (const mark of marks) {
-      const found = mark.shown && !mark.isGone ? wordsRange(mark.elements, mark.shown) : null;
+      const found = mark.shown && !mark.isGone ? wordsRange(mark.elements, mark.shown, mark.isOld) : null;
       const spans = found ? [found] : mark.elements.map(element => {
         const range = doc.createRange();
         range.selectNodeContents(element);
@@ -803,13 +821,14 @@ function blockOf(mark) {
 
 // Where the doc reads these words, as text selected in it reads, from one of the elements on: the range of
 // them there, into the blocks after it where they go on, space not counted, as between two blocks there may
-// be none; none where they start in no element.
-function wordsRange(elements, shown) {
+// be none; none where they start in no element. The words are one text's, the new one's or the one's before
+// (isOld), so those of the other that a diff has among them are passed over.
+function wordsRange(elements, shown, isOld) {
   const needle = shown.replace(/\s+/g, '');
   for (const element of needle ? elements : []) {
     const doc = element.ownerDocument;
     const walker = doc.createTreeWalker(doc.querySelector('main') || element, 4,
-      node => (node.parentElement.closest('.chip, .threads, summary') ? 2 : 1));
+      node => (node.parentElement.closest(`.chip, .threads, summary, ${isOld ? 'ins, .now' : 'del, .was'}`) ? 2 : 1));
     walker.currentNode = element;
     const places = [];
     let text = '';

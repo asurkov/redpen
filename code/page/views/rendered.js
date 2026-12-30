@@ -12,7 +12,7 @@ import { DocSearch } from '../docsearch.js';
 import { inertBody, RenderedView, renderedSpecs } from '../rendered.js';
 import { actionPair, button, commentButton, commentWords, draftEdit, forgeButton, isNestedReply, modeNames, threadTurn } from '../editor.js';
 import { forgeOf } from '../forges.js';
-import { linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines } from '../places.js';
+import { cutWords, linesAcross, linesOfWords, linesTarget, orderedSpans, placed, selectedPart, selectedWordLines, unmixedWords } from '../places.js';
 import { byId, span } from '../ui.js';
 import { newUnsentId, unsentList } from '../unsent.js';
 
@@ -1281,7 +1281,8 @@ function threadMarks() {
   }
   return marks.map(({ thread, elements }) => ({
     id: thread.id,
-    shown: thread.shown,
+    shown: thread.shown && unmixedWords(thread.shown, thread.quote),
+    isOld: thread.side === 'orig',
     elements,
     isGone: shell.isThreadGone(thread) || shell.isThreadAstray(thread),
     isCurrent: thread.id === state.thread,
@@ -1342,29 +1343,31 @@ function renderedTarget() {
   };
   const shown = shownSide();
   const onShown = lines => lines && on(shown, lines);
+  // A target with the words selected, as the text it is on reads them, which its lines hold more than: the doc
+  // underlines them alone (shown).
+  const worded = target => {
+    const words = target && renderedView.selectedText(target.side === 'orig').slice(0, 600);
+    return words ? { ...target, shown: words } : target;
+  };
   // The lines of the selected blocks' file that hold the words selected: in the open file, or in the
   // spec's other file they are of (its key named, for the comment to go to).
   const place = selectedPlace();
   if (place) {
-    const words = renderedView.selection()?.toString().trim().slice(0, 600);
     const opened = place.home?.opened || state.opened;
     const lines = selectedWordsIn(place.blocks, linesOf(opened, shown));
     // Words the text shown has none of, removed ones alone: their lines in the text before.
     const target = lines ? on(shown, lines, opened) : removedTarget(on) || on(shown, place.lines, opened);
-    return { ...target, ...(place.home ? { key: place.home.key } : {}), ...(words ? { shown: words } : {}) };
+    return worded({ ...target, ...(place.home ? { key: place.home.key } : {}) });
   }
   const removed = removedTarget(on);
   if (removed) {
-    return { ...removed, shown: renderedView.selection().toString().trim().slice(0, 600) };
+    return worded(removed);
   }
   // Else those of the changes and blocks they are in.
   const lines = selectedLines();
   const selected = lines ? [lines] : renderedView.selectedItems().map(itemLines).filter(Boolean);
   if (selected.length) {
-    // With the words selected, which the lines hold more than: the doc underlines them alone (shown).
-    const shown = renderedView.selection()?.toString().trim().slice(0, 600);
-    const target = onShown([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]);
-    return target && shown ? { ...target, shown } : target;
+    return worded(onShown([Math.min(...selected.map(([start]) => start)), Math.max(...selected.map(([, end]) => end))]));
   }
   if (renderedView.block) {
     return onShown(blockLines(renderedView.block));
@@ -1607,7 +1610,7 @@ function drawRenderedThreads(isForced = false) {
     } else if (!thread.isFile) {
       // What it is on, the words underlined in the doc, and the way to put the panel away.
       const [first, last] = threadLines(thread);
-      const words = thread.shown && (thread.shown.length > 80 ? `${thread.shown.slice(0, 80).trimEnd()}…` : thread.shown);
+      const words = thread.shown && cutWords(unmixedWords(thread.shown, thread.quote), 80);
       const head = Object.assign(document.createElement('div'), { className: 'head' });
       // Lines that are gone, as After in its fold says too (sinceFold() in editor.js), have no number now, nor have
       // those rewritten so that nothing tells where they are: the one it is placed at is another text's. A thread

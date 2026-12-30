@@ -167,7 +167,9 @@ for (const [name, [from, to]] of Object.entries(cases.comments || {})) {
   const made = await until(`fetch('../../api/' + location.pathname.split('/')[3] + '/files').then(r => r.json()).then(({ threads }) => threads.find(thread => JSON.stringify(thread).includes(${JSON.stringify(name)})) || null)`, `the comment at ${from}`);
   await until(`!${box}`, `the comment sent at ${from}`);
   await sleep(300);
-  steps[name] = { lines: [made.side, made.start, made.end], key: made.key, marks: await evaluate('commented()') };
+  const head = await evaluate(`[...document.querySelector('#renderedDoc').contentDocument.querySelectorAll('.thread'), ...document.querySelectorAll('#renderedThreads .thread')]
+    .find(thread => thread.textContent.includes(${JSON.stringify(name)}))?.querySelector('.place')?.textContent || ''`);
+  steps[name] = { lines: [made.side, made.start, made.end], key: made.key, marks: await evaluate('commented()'), words: made.shown, head };
 }
 console.log(JSON.stringify({ steps, errors }));
 process.exit(0);
@@ -342,6 +344,27 @@ class AcceptAtASelectionInARenderedDoc(unittest.TestCase):
                     self.assertIn(words, ' | '.join(steps[name]['marks'][:2]).split(' | '))
                 # None is marked on its whole block.
                 self.assertEqual(steps[name]['marks'][2], '')
+
+    def test_a_comment_over_a_change_quotes_the_text_it_is_on_and_none_of_the_words_removed(self):
+        steps_of = lambda last: f'# Doc\n\nIf the result of the keys algorithm is null, return {last}.\n\nOld one that goes.\n\nEnd.\n'
+        top = repo({'c.md': steps_of('failure')})
+        write(top, {'c.md': steps_of('the outcome of running the abort of the whole setup')})
+        chosen = {
+            'over the change': (['If the result', 'the whole setup'], ['disk', 3, 3]),
+            'on the words removed alone': (['failure', 'failure'], ['orig', 3, 3]),
+        }
+        steps = self.stepped(review.git_review(str(top), 'HEAD', ''), {
+            'opened': 'c.md', 'accepted': 'c.md', 'selections': {}, 'comments': {name: given for name, (given, _) in chosen.items()}})
+        at = steps['over the change']
+        said = 'If the result of the keys algorithm is null, return the outcome of running the abort of the whole setup'
+        self.assertEqual((at['lines'], at['words']), (['disk', 3, 3], said))
+        # Its head has them cut at a word.
+        self.assertEqual(at['head'], 'On “If the result of the keys algorithm is null, return the outcome of running the…”')
+        # Marked in the doc all the same, from the first of them to the last, the words removed between them.
+        self.assertIn(said.replace('return ', 'return failure'), ' | '.join(at['marks'][:2]).split(' | '))
+        self.assertEqual(at['marks'][2], '')
+        at = steps['on the words removed alone']
+        self.assertEqual((at['lines'], at['words'], at['head']), (['orig', 3, 3], 'failure', 'On “failure”'))
 
     def test_so_it_does_in_a_spec_s_other_file_than_the_one_open(self):
         section = '<h2>A</h2>\n<p>Gamma.</p>\n'

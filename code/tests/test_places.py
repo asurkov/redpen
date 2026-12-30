@@ -25,6 +25,35 @@ class PlacedThreads(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return json.loads(ran.stdout)
 
+    def told(self, by, *given):
+        """What by, a function of places.js, returns of these."""
+        with tempfile.TemporaryDirectory(dir=scratch.home) as folder:
+            (pathlib.Path(folder) / 'places.mjs').write_bytes((scratch.code / 'page/places.js').read_bytes())
+            script = pathlib.Path(folder) / 'run.mjs'
+            script.write_text(f"import {{ {by} }} from './places.mjs';\nconsole.log(JSON.stringify({by}(...JSON.parse(process.argv[2]))));\n")
+            ran = subprocess.run([node, str(script), json.dumps(given)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return json.loads(ran.stdout)
+
+    def test_the_words_an_older_comment_kept_of_both_texts_are_read_by_its_lines(self):
+        quote = '<li>\n  If the [=keys=] are null, return the result of running [=abort setup=].\n</li>'
+        for name, shown, words in (
+                ('two texts run together', 'If the keys are null, return failurethe result of running abort setup.',
+                 'If the keys are null, return the result of running abort setup.'),
+                ('one text, from the middle of a word', 'eys are null, return the res', 'eys are null, return the res'),
+                # A link empty in the source, which the render names.
+                ('words its lines have not', 'the keys (see Key Store) are null', 'the keys (see Key Store) are null'),
+                ('other words', 'Nothing alike', 'Nothing alike')):
+            with self.subTest(name):
+                self.assertEqual(self.told('unmixedWords', shown, quote), words)
+
+    def test_words_too_long_are_cut_at_a_word(self):
+        self.assertEqual(self.told('cutWords', 'return the result of it', 80), 'return the result of it')
+        self.assertEqual(self.told('cutWords', 'return the result of it', 15), 'return the…')
+        self.assertEqual(self.told('cutWords', 'return the result of it', 17), 'return the result…')
+        self.assertEqual(self.told('cutWords', 'null, return', 8), 'null…')
+        self.assertEqual(self.told('cutWords', 'x' * 20, 8), f"{'x' * 8}…")
+
     def placed(self, thread, lines, by='placed'):
         """[start, end] of a thread in a text of these lines, and True after them where its own are gone
         (standingPlace() alone says so)."""
