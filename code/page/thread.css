@@ -275,8 +275,10 @@
   color: var(--ink);
 }
 
-/* An open thread's ‹ and › beside its Close, its place between them: close together, as the bar's. */
+/* An open thread's ‹ and › beside its Close, its place between them: close together, as the bar's, and on one line,
+   the words of the head wrapping beside them in a narrow box. */
 .thread .threadSteps {
+  flex: none;
   display: flex;
   align-items: center;
 }

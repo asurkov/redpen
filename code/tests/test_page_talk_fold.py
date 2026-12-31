@@ -38,6 +38,7 @@ await evaluate(`(() => {
       line: line ? [...line.querySelector(':scope > span').childNodes].filter(isShown).map(node => node.textContent).join('') : null,
       isWithin: line ? line.clientWidth > 0 && line.scrollWidth <= line.clientWidth : null,
       onLine: line ? buttons(line.querySelectorAll('button')) : null, foot: buttons([...box.querySelectorAll('.foot')].at(-1)?.querySelectorAll('button') || []),
+      place: [box.querySelector('.stepPlace')?.textContent, box.querySelector('.stepPlace')?.offsetHeight],
       said: [...box.querySelectorAll('.said')].map(node => node.textContent.trim()), isWriting: Boolean(box.querySelector('textarea')) };
   };
   return true;
@@ -176,10 +177,14 @@ class TalkFold(unittest.TestCase):
         self.assertEqual((at['fold'], at['line']), ('folded', 'Answered Discussion with Claude · 2 said · It CAME while away.'))
 
     def test_a_rendered_doc_has_the_same_line(self):
-        rv = self.reviewed('a.md', '# Doc\n\nOld words.\n', '# Doc\n\nNew words that say more.\n')
-        place = {'key': listed(rv)['a.md']['key'], 'side': 'disk', 'start': 3, 'end': 3, 'quote': 'New words that say more.', 'shown': 'New words'}
-        self.asked(rv, place, 'ANSWERED, is it?', 'It is, and at such a length that no line of the box has the room for all of it, however wide it is shown.')
+        words = 'New words that say more, more than one line of a narrow box has the room for.'
+        rv = self.reviewed('a.md', '# Doc\n\nOld words.\n\nEnd.\n', f'# Doc\n\n{words}\n\nEnd.\n')
+        at = lambda line, text: {'key': listed(rv)['a.md']['key'], 'side': 'disk', 'start': line, 'end': line, 'quote': text, 'shown': text}
+        self.asked(rv, at(3, words), 'ANSWERED, is it?', 'It is, and at such a length that no line of the box has the room for all of it, however wide it is shown.')
+        self.asked(rv, at(5, 'End.'), 'OTHER?', 'Yes.')
         steps = self.seen(rv, doc_steps)
+        # Its place among the page's stays on one line beside words that wrap.
+        self.assertEqual((steps['wide']['place'][0], steps['narrow']['place']), ('1 of 2', steps['wide']['place']))
         for step in ('wide', 'narrow'):
             with self.subTest(step):
                 at = steps[step]
