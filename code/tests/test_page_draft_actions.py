@@ -109,6 +109,23 @@ await until(`(${offered}).NEWACCEPT.turn === 'To post'`, 'accepted again');
 steps.isFoldedAgain = await evaluate(`!${cardOf('NEWACCEPT')}.closest('.readyFold').open`);
 """
 
+# A folder's draft, in the list of files: what its card says it is, and its first button, as each click leaves it.
+folder_steps = r"""
+const card = `document.querySelector('#list .draftCard')`;
+const seen = `[${card}.querySelector('.turn').textContent, ${card}.querySelector('.foot button').textContent]`;
+const pressFirst = () => evaluate(`(${card}.querySelector('.foot button').click(), true)`);
+await until(card, 'the folder with its draft');
+steps.made = await evaluate(seen);
+await pressFirst();
+await until(`document.getElementById('threadTally').textContent === '1 to post'`, 'the draft accepted');
+await sleep(500);
+steps.accepted = await evaluate(seen);
+await pressFirst();
+await until(`document.getElementById('threadTally').textContent === '1 to accept'`, 'the accept taken back');
+await sleep(500);
+steps.back = await evaluate(seen);
+"""
+
 
 @unittest.skipUnless(os.path.exists(chrome) and node, 'needs Google Chrome and Node')
 class DraftActions(unittest.TestCase):
@@ -240,6 +257,25 @@ class DraftActions(unittest.TestCase):
         self.assert_offered(at, 'Gerrit', ['Accept & resolve', 'Leave open'], ['Resolve'])
         # As many in the drawer as in the bar: neither counts those pending there, which a push leaves as they are.
         self.assertEqual((at['bar'], at['review']), (['Push 2 to Gerrit · 2 not accepted', 'Copy all as Markdown'], ['Push 2 to Gerrit']))
+
+    def test_a_folder_s_draft_accepted_and_taken_back_is_drawn_so_in_the_list(self):
+        git(self.top, 'checkout', '-q', 'change')
+        write(self.top, {'sub/b.py': 'one\n', 'sub/c.py': 'two\n'})
+        git(self.top, 'add', 'sub')
+        git(self.top, 'commit', '-qm', 'Add a folder')
+        head = git(self.top, 'rev-parse', 'HEAD').strip()
+        git(self.top, 'checkout', '-q', self.base)
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, head, 'me/docs#7', scratch.session()))
+        write(rv.folder, {'github.json': json.dumps({'data': {'review': [], 'issue': [], 'reviews': []}, 'checked': time.time()})})
+        rv.comment({'folder': listed(rv)['sub/b.py']['path'].removesuffix('b.py'), 'text': 'FOLDER of it'})
+        drafts = rv.source.drafts()
+        drafts['comments'][0]['draftedBy'] = 'Claude'
+        rv.source.keep_drafts(drafts)
+        with mock.patch.dict(os.environ, {'REDPEN_GITHUB_API': 'http://127.0.0.1:9', 'GITHUB_TOKEN': ''}):
+            at = test_page_since_comment.ChangedSinceYourComment.stepped(self, rv.session, folder_steps)
+        self.assertEqual(at['made'], ['To accept', 'Accept'])
+        self.assertEqual(at['accepted'], ['To post', 'Unaccept'])
+        self.assertEqual(at['back'], at['made'])
 
 
 if __name__ == '__main__':
