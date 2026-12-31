@@ -56,6 +56,29 @@ source_steps = r"""
 await until(`talk('ANSWERED') && talk('WAITING')`, 'the conversations drawn');
 steps.answered = await talk('ANSWERED');
 steps.waiting = await talk('WAITING');
+// The boxes beside the code's strip, at a window's width and at a phone's: of each, [its width, the room between it
+// and the strip, the buttons that go past its edges, or their card's].
+const roomOf = (...texts) => evaluate(`(() => {
+  const strip = [...document.querySelectorAll('#editor .changeStrip')].map(node => node.getBoundingClientRect()).find(at => at.width > 0);
+  return ${JSON.stringify(texts)}.map(text => {
+    const box = boxesOf(text)[0];
+    const isPast = button => {
+      const [at, within] = [button, button.closest('.draftCard') || box].map(node => node.getBoundingClientRect());
+      return at.width > 0 && (at.left < within.left || at.right > within.right);
+    };
+    return [box.offsetWidth, Math.round(strip.left - box.getBoundingClientRect().right), [...box.querySelectorAll('button, a')].filter(isPast).map(button => button.textContent)];
+  });
+})()`);
+const narrowRoomOf = async (...texts) => {
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(500);
+  const rooms = await roomOf(...texts);
+  await send('Emulation.clearDeviceMetricsOverride');
+  await sleep(300);
+  return rooms;
+};
+steps.roomWide = await roomOf('ANSWERED', 'WAITING');
+steps.roomNarrow = await narrowRoomOf('ANSWERED', 'WAITING');
 // Waited for on the page, its answer is read where it comes.
 run(['--answer', WAITING], 'It CAME just now.');
 await until(`talk('CAME just now')?.fold === 'open'`, 'the answer drawn');
@@ -75,6 +98,16 @@ steps.cancelled = await talk('ANSWERED');
 run(['--draft', SESSION], JSON.stringify({ comments: [{ thread: ANSWERED, text: 'DRAFTED of it.' }] }));
 await until(`talk('DRAFTED of it.')?.said.length > 1`, 'the draft drawn');
 steps.drafted = await talk('ANSWERED');
+steps.roomNarrow.push(...await narrowRoomOf('DRAFTED of it.'));
+await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
+await sleep(500);
+// How wide the words of the draft's head are there, of the head.
+steps.headWords = await evaluate(`(() => {
+  const head = boxesOf('DRAFTED of it.')[0].querySelector('.draftCard > .head');
+  return head.querySelector('.turn + span').offsetWidth / head.clientWidth;
+})()`);
+await send('Emulation.clearDeviceMetricsOverride');
+await sleep(300);
 // Closed by hand, the other is resolved from its line.
 await toggle('WAITING');
 await click('WAITING', 'Resolve');
@@ -153,6 +186,14 @@ class TalkFold(unittest.TestCase):
         folded = {'boxes': 1, 'turn': 'Answered', 'fold': 'folded', 'isWithin': True, 'line': 'Answered Discussion with Claude · 4 said · As the spec says so.',
                   'onLine': ['Reply', 'Resolve']}
         self.assertEqual({name: steps['answered'][name] for name in folded}, folded)
+        # As wide as is read well where the code has the room, and never under the strip beside it.
+        self.assertEqual([width for width, _, _ in steps['roomWide']], [620, 620])
+        self.assertEqual(len(steps['roomNarrow']), 3)
+        for width, room, past in steps['roomNarrow']:
+            self.assertGreater(width, 150)
+            self.assertGreater(room, 0)
+            self.assertEqual(past, [])
+        self.assertEqual(steps['headWords'], 1)
         # Waited for: open, with no line to open it.
         self.assertEqual(shown('waiting', 'turn', 'fold'), ('Waits for Claude', 'none'))
         caption = 'Answered Discussion with Claude · stays here, not sent to GitHub'

@@ -39,13 +39,19 @@
   flex: 1;
 }
 
-/* A thread: a view zone under the lines it is on. What is said in it and in the comment box is in
-   the browser's own text size. */
+/* The part of the code in sight, beside the line numbers, which a thread under its lines is no wider than. */
+#editor .editor.modified .editor-scrollable {
+  container-type: inline-size;
+}
+
+/* A thread: a view zone under the lines it is on, as wide as the code in sight, less its left margin (14px), the
+   strip's part over the code (the scrollbar's 14px, strip.js) and 8px between. What is said in it and in the comment
+   box is in the browser's own text size. */
 .thread {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(620px, 80vw);
+  width: min(620px, 100cqw - 36px);
   margin: 3px 0 5px 14px;
   padding: 6px 9px;
   border: 1px solid var(--line);
@@ -258,6 +264,16 @@
   white-space: normal;
 }
 
+/* A foot's buttons go on as many rows as a narrow box needs, none past its edge: one wider than a row of its own
+   wraps its words. */
+.thread .foot {
+  flex-wrap: wrap;
+}
+
+.thread .foot button {
+  white-space: normal;
+}
+
 /* A thread's heads select and copy, as what is said under them does: where it is ("On lines 71–74"), who
    said it and when. Its buttons and its foot, the page's own controls, do not. */
 .thread .foot,
@@ -392,8 +408,23 @@
   background: var(--ground);
 }
 
+/* In a narrow one, whose draft it is has a line of its own under its turn and its ✕. */
+.thread .draftCard {
+  container-type: inline-size;
+}
+
+@container (max-width: 250px) {
+  .thread .draftCard > .head {
+    flex-wrap: wrap;
+  }
+
+  .thread .draftCard > .head > .turn + span {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
 .thread .draftCard .foot {
-  flex-wrap: wrap;
   justify-content: flex-end;
   margin: 0 -9px;
   padding: 5px 9px 0;
