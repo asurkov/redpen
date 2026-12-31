@@ -4845,6 +4845,18 @@ class Rendered(unittest.TestCase):
         self.assertEqual((diff['changes'], diff['lines']), (0, {}))
         self.assertEqual(diff['unrendered'], [{'leftStart': 2, 'leftEnd': 4, 'rightStart': 2, 'rightEnd': 4}])
 
+    def test_a_link_s_target_alone_changed_is_a_source_change_the_doc_does_not_show(self):
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha, see [this](http://x).\n'})
+        git(self.top, 'commit', '-qam', 'linked')
+        write(self.top, {'docs/a.md': '# Notes\n\nAlpha, see [this](http://y).\n'})
+        rv = reviewed(self.top)
+        key = listed(rv)['docs/a.md']['key']
+        diff = self.rendered_now(rv, key)
+        self.assertEqual((diff['changes'], diff['lines']), (0, {}))
+        self.assertEqual(diff['unrendered'], [{'leftStart': 2, 'leftEnd': 3, 'rightStart': 2, 'rightEnd': 3}])
+        rv.apply(key, 'accept', diff['unrendered'], scratch.expected(rv, key, 'accept'))
+        self.assertIsNone(listed(rv)['docs/a.md']['pending'])
+
     def test_a_doc_with_raw_html_its_render_drops_is_placed_in_the_source_still(self):
         write(self.top, {'docs/a.md': '# T\n\n<style>p{color:red}</style>\n\nAlpha beta.\n'})
         git(self.top, 'commit', '-qam', 'styled')
@@ -5249,6 +5261,16 @@ class RenderedSpec(unittest.TestCase):
         self.assertEqual(self.rendered(rv, 'left=orig&right=disk', index_key).get('pending'), None)
         diff = self.rendered(rv, 'left=orig&right=disk', index_key)
         self.assertEqual([placed['right'] for placed in diff['lines'].values() if not placed.get('elsewhere')], [[2, 2]])
+
+    def test_a_spec_s_tags_set_anew_alone_are_all_counted_as_source_changes_that_do_not_render(self):
+        # A formatter's work: whitespace put inside the blocks, which read the same.
+        write(self.top, {'spec/section/a.html': '<h2>\n  A\n</h2>\n<p>Alpha beta.</p>\n<p>\n  Gamma.\n</p>\n'})
+        rv = reviewed(self.top)
+        pending = self.rendered(rv)['pending']
+        rv.keep_renders([{'id': item['id'], 'html': self.render(rv, side)} for item, side in zip(pending, ('base', 'disk'))])
+        diff = self.rendered(rv)
+        self.assertEqual((diff['changes'], diff['lines'], diff['unrenderedCount']), (0, {}, 2))
+        self.assertEqual([block[3] for block in diff['blocks'] if block], [True, True, True])
 
     def test_what_is_of_the_spec_s_other_file_has_its_lines_there_for_a_thread_on_them(self):
         write(self.top, {'spec/index.html': self.index.replace('Intro text.', 'Intro words.'),

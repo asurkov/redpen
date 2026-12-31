@@ -601,7 +601,7 @@ function drawRenderedBar() {
     renderedView.settle();
     const notes = renderedNotes();
     const where = whereWords();
-    bar.replaceChildren(...(state.isDocPage ? [] : [span('where', where.text)]), ...notes);
+    bar.replaceChildren(...(state.isDocPage || isSourceAlone() ? [] : [span('where', where.text)]), ...notes);
     bar.hidden = state.isDocPage && !notes.length;
     shell.drawDocCounts(state.isDocPage ? [Object.assign(span('where', where.short), { title: where.text })] : null);
     renderedView.placeChip(fillChip);
@@ -646,6 +646,16 @@ function whereWords() {
   return { text: accepted ? `${waiting} · ${acceptedWords}` : waiting, short };
 }
 
+// How many of the source's changes still pending the doc does not show.
+function unrenderedCount() {
+  return state.rendered.unrendered?.length || state.rendered.unrenderedCount || 0;
+}
+
+// Whether the diff has nothing to mark while the source has changes pending: the note says both then.
+function isSourceAlone() {
+  return mode === 'diff' && !renderedView.changes.length && unrenderedCount() > 0;
+}
+
 // What the line over the doc notes: that the doc could not be placed in the source, and the source's
 // changes still pending that the doc does not show, with what can be done to them all.
 function renderedNotes() {
@@ -657,9 +667,10 @@ function renderedNotes() {
     notes.push(span('note', 'Its blocks could not be placed in the source: v shows the source, to accept and revise there'));
   }
   const unrendered = state.rendered.unrendered || [];
-  const count = unrendered.length || state.rendered.unrenderedCount || 0;
+  const count = unrenderedCount();
   if (count) {
-    notes.push(span('note', `${count} source change${count === 1 ? '' : 's'} to accept that the doc does not show`));
+    const changes = `change${count === 1 ? '' : 's'} to accept`;
+    notes.push(span('note', isSourceAlone() ? `The doc reads the same: only its source changed, ${count} ${changes}` : `${count} source ${changes} that the doc does not show`));
     const holder = document.createElement('span');
     if (unrendered.length) {
       button(holder, `Accept ${count === 1 ? 'it' : 'them'}`, () => act('accept', Object.assign([...unrendered], { what: 'what the doc does not show' })), 'quiet')

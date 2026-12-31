@@ -3963,6 +3963,11 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     is_spec = blocks is not None
     if blocks is None:
         blocks = [placed_blocks(diff, text) for text in texts]
+    # A change with nothing to mark in the doc, of whitespace or a link's target alone, is none of the doc's:
+    # its block shows unchanged, and what it comes of in the source is among what no rendered change takes.
+    marked = set(re.findall(r'data-k="(\w+)"', page))
+    pieces = [(was_list, now_list, [(key if key in marked else None, old, new) for key, old, new in parts])
+              for was_list, now_list, parts in pieces]
     # Each piece is of an old block, a new block or both, in both texts' order.
     sides, counted = [], [0, 0]
     for _, _, parts in pieces:
@@ -4030,12 +4035,11 @@ def placed_in_source(diff, texts, raws, pieces, page, blocks=None, elsewhere=Non
     if (elsewhere is None and unrendered and not is_all_left
             and diff.block_diff(older, diff.render(spliced(accepted_text.encode(), texts[1].encode(), unrendered, False)), 'u')[1]):
         unrendered = []
-    # A block shows unchanged where no change of it is marked in the doc: a link's target alone changed
-    # is none.
-    marked, still, was = set(re.findall(r'data-k="(\w+)"', page)), [False] * len(blocks[1]), [None] * len(blocks[1])
+    # A block shows unchanged where no change of it is marked in the doc.
+    still, was = [False] * len(blocks[1]), [None] * len(blocks[1])
     for places, (_, _, parts) in zip(sides, pieces):
         if places[1] is not None:
-            still[places[1]] = not any(key in marked for key, _, _ in parts)
+            still[places[1]] = not any(key for key, _, _ in parts)
             was[places[1]] = blocks[0][places[0]] if places[0] is not None else None
     shown = [[*place, block_words(diff, block), still[n], was[n][0] if still[n] and was[n] else None] if place else None
              for n, (place, (_, block)) in enumerate(zip(blocks[1], diff.split_blocks(raws[1])))]

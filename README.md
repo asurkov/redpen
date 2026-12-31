@@ -290,7 +290,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   through the threads there, on changes and blocks alike. What is pending in the source and no change
   of the doc takes (a paragraph wrapped anew, a list renumbered, a comment, a link's
   target; an accepted change the file no longer has) is "N source changes to accept that the doc does
-  not show", in a line over the doc, with **Accept them**, offered while taking them
+  not show", in a line over the doc (where the doc has no change marked, "The doc reads the same: only its
+  source changed, N changes to accept"), with **Accept them**, offered while taking them
   leaves the doc rendering as it does (half of a rewrap can share a change of the source with a
   rendered change: it is offered once that one is accepted), and whatever they render once every
   change the doc shows is accepted: they are then all that is left. **Accept file** and the
