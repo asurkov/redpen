@@ -190,7 +190,11 @@ export class DiffView {
     this.acceptedLines = this.shown.createDecorationsCollection();
     this.acceptedChanges = new Set();
     this.shown.onDidChangeViewZones(() => this.muteRemoved());
-    this.zoneIds = [];
+    // The zones of the changes' bars, what follows the bars' heights (sizeBars()), and the height a bar of the same
+    // words was last seen with: what its zone starts from when drawn again.
+    this.barZones = [];
+    this.barSizes = new ResizeObserver(entries => this.sizeBars(entries));
+    this.barHeights = new Map();
     // The threads' zones, what they were drawn from, and what follows their boxes' heights.
     this.threadZones = [];
     this.threadsDrawn = '';
@@ -920,16 +924,22 @@ export class DiffView {
     this.bars = zones.map(zone => zone.firstChild);
     this.drawYielded();
     this.shown.changeViewZones(accessor => {
-      this.zoneIds.forEach(id => accessor.removeZone(id));
-      this.zoneIds = zones.map((zone, index) => accessor.addZone({
-        afterLineNumber: this.changes[index].modifiedEndLineNumber || this.changes[index].modifiedStartLineNumber,
-        // Under the editor's own zone, the removed lines, when both stand after one line.
-        ordinal: 10001,
-        heightInPx: barHeight,
-        domNode: zone,
-        suppressMouseDown: true,
-      }));
+      this.barZones.forEach(({ id }) => accessor.removeZone(id));
+      this.barZones = zones.map((domNode, index) => {
+        const zone = {
+          afterLineNumber: this.changes[index].modifiedEndLineNumber || this.changes[index].modifiedStartLineNumber,
+          // Under the editor's own zone, the removed lines, when both stand after one line.
+          ordinal: 10001,
+          heightInPx: this.barHeights.get(domNode.textContent) ?? barHeight,
+          domNode,
+          suppressMouseDown: true,
+        };
+        zone.id = accessor.addZone(zone);
+        return zone;
+      });
     });
+    this.barSizes.disconnect();
+    this.bars.forEach(bar => this.barSizes.observe(bar));
     // With the diff hidden the changes' marks are the margin's (marginMark()), told to the strip for their room alone.
     this.strip.show(this.changes.map(change => stripPart(change, this.isDiffHidden, isAccepted(change))), this.isDiffHidden);
     if (!changes) {
@@ -962,6 +972,22 @@ export class DiffView {
     zones.forEach((zone, index) => zone.classList.toggle('accepted', zones.length === changes.length && this.acceptedChanges.has(changes[index])));
   }
 
+  // A bar's zone is as high as the bar, whose buttons go on as many rows as a narrow window needs. One out of
+  // sight has no height: its zone stays as it is.
+  sizeBars(entries) {
+    this.shown.changeViewZones(accessor => {
+      for (const { target } of entries) {
+        const zone = this.barZones.find(({ domNode }) => domNode.firstChild === target);
+        const height = target.offsetHeight;
+        if (zone && height && zone.heightInPx !== height) {
+          this.barHeights.set(target.textContent, height);
+          zone.heightInPx = height;
+          accessor.layoutZone(zone.id);
+        }
+      }
+    });
+  }
+
   // review: how far the change's review is, where each has its own (reviewOf).
   bar(change, review) {
     // The editor sets the zone node's own display, so the row of buttons is a child of it; the
@@ -970,7 +996,7 @@ export class DiffView {
     zone.style.zIndex = '10';
     const bar = zone.appendChild(document.createElement('div'));
     bar.className = 'changeBar';
-    bar.style.height = `${barHeight}px`;
+    bar.style.minHeight = `${barHeight}px`;
     for (const name of ['mousedown', 'pointerdown']) {
       bar.addEventListener(name, event => event.stopPropagation());
     }
@@ -998,6 +1024,8 @@ export class DiffView {
     if (url) {
       forgeButton(bar, () => url, forgeOf(this.delivery));
     }
+    // Where the bar says that the keys do nothing (page.css).
+    bar.appendChild(document.createElement('span')).className = 'keysNote';
     return zone;
   }
 

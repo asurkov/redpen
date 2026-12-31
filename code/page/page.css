@@ -850,11 +850,16 @@ body.listHidden #splitter {
   object-fit: contain;
 }
 
-/* A change's own buttons: a view zone under its last line. */
+/* A change's own buttons: a view zone under its last line, as wide as the longest line; the buttons keep to the code
+   in sight (100cqw, thread.css), less the strip's part over it (the scrollbar's 14px, strip.js), on as many rows as
+   they need (sizeBars() in editor.js). */
 .changeBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  box-sizing: border-box;
+  padding: 2px max(0px, 100% - 100cqw + 14px) 2px 0;
   z-index: 10;
   font: 12px/1.4 system-ui, -apple-system, sans-serif;
   user-select: none;
@@ -906,10 +911,38 @@ body.unfocused .changeBar.current button[data-key]::after {
   content: none;
 }
 
-body.unfocused .changeBar.current::after {
-  content: 'Click the page to use the keys';
+/* Beside the buttons, whole, or where their row has no room for it, not at all: it takes the room left, and its words
+   (::after), not broken, go under its first line (::before), out of sight. No row more for it, so that the lines stay
+   where they are as the focus comes and goes. */
+body.unfocused .changeBar.current .keysNote {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 16px;
+  margin-left: -2px;
+  overflow: hidden;
   color: var(--dim);
   font-size: 11px;
+  line-height: 16px;
+}
+
+body.unfocused .changeBar.current .keysNote::before {
+  content: '';
+  width: 2px;
+  height: 16px;
+}
+
+body.unfocused .changeBar.current .keysNote::after {
+  content: 'Click the page to use the keys';
+  white-space: nowrap;
+}
+
+/* At a phone's width the letters go, which would put the buttons on one row more on the current change alone. */
+@container (max-width: 330px) {
+  #editor .changeBar.current button[data-key]::after {
+    content: none;
+  }
 }
 
 .currentEdge {
