@@ -2047,9 +2047,8 @@ function draftCard(thread, draft, on) {
   // Posted by hand, one at a time: Copy & open copies it and opens where it is pasted on the forge. redpen
   // posts nothing itself, and nothing here marks it posted: the forge's comments say so, read again.
   const copying = copyButton(foot, thread, on.copy);
-  // The way there, but where Copy & open goes there already and does no more than copy: the agent's, which it
-  // accepts too, has its own, to look there first.
-  if (thread.url || (thread.lineUrl && (!copying || isUnaccepted))) {
+  // The way there, but where Copy & open goes there already.
+  if (thread.url || (thread.lineUrl && !copying)) {
     const way = foot.appendChild(remoteWay({ ...thread, url: thread.url || thread.lineUrl }));
     if (!thread.url) {
       way.querySelector('a').title = thread.replyTo ? `The thread it answers on ${thread.goesTo}`

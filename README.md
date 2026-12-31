@@ -821,9 +821,9 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   you accepted it **Unaccept** in that place,
   **Edit**, which rewords it in place, **Ask Claude**, and **Copy & open on GitHub ↗**,
   which copies its text as written and opens its lines among the PR's files, or the thread it answers, to paste it there. It
-  names GitHub, as it is an accepted draft's one way there. On one the agent made
+  names GitHub, as it is a draft's one way there. On one the agent made
   it reads **Accept, copy & open on GitHub ↗** and accepts it too: who posts it takes it as theirs; a copy that
-  fails accepts nothing. **Open on GitHub ↗** is on that one too, to look there first, and on one pending on GitHub, which has
+  fails accepts nothing. **Open on GitHub ↗** is on one pending on GitHub alone, which has
   nothing to copy. The button is the same one (`copyButton()` in `editor.js`, `copyDraft()` in `page.js`) wherever a
   draft shows: its box, the line it folds to, its row in the Comments drawer.
   **Ask Claude** opens a reply under the draft that is no draft itself: it asks the agent about the
