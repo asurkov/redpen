@@ -798,7 +798,13 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Draft for GitHub** turns it into a draft (`Source.draft_thread()`, the page's POST `/draft-thread`),
   on its place and under its id, so the conversation stands under the draft as its discussion: its text
   the agent's last answer, the agent's draft to Accept or Edit, or, with no answer yet, the comment, the
-  user's; **Draft this** on an answer takes that one. **Draft for GitHub** in the box, and every comment
+  user's; **Draft this** on an answer takes that one, and the agent puts one of its own over the
+  conversation the same way (`review.py --draft` with its `"thread"`, below). Answered, the conversation
+  folds to one line, "**Answered** Discussion with Claude · 6 said · the last answer's first words", with
+  **Reply** and **Resolve** on it, in the source, in a rendered doc and on a CL's page alike (`talkFold` in
+  `threadBox()`, `editor.js`); a click opens all of it, the buttons then at its foot. It is open while
+  Claude is waited for and while a reply is written, and stays so for the answer that comes then: it is
+  the line the next time the page is opened. **Draft for GitHub** in the box, and every comment
   of a review no session made, drafts a comment for GitHub, which reaches no session
   (`review/github-drafts.json`); **Suggest** in its box adds a ```` ```suggestion ```` block of the
   lines as they read, to edit: in the source, and in the rendered doc's box, where they are the
@@ -865,7 +871,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   - *Nothing is left to do with it here, but it is not over*: slate (`--waits`), an outlined chip: **To post**, a draft of yours
     or a thread your reply answers, folded to one line; **Pending on GitHub**, pushed; **Waits for Claude**, asked and not
     answered; **On GitHub**, a thread there whose state the page cannot tell (GitHub names it with a token alone).
-  - *It is over*: grey, plain words: **Answered**, by Claude; **Resolved**, folded.
+  - *It is over*: grey, plain words, folded: **Answered**, by Claude; **Resolved**.
 
   So neither a draft nor a thread of the forge's has a colour of its own, which would say nothing of what to do with it,
   nor one a change has (green, red, blue). In a review with no forge the edge, the margin and the tally go by the same
@@ -923,8 +929,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   the forge's whose reply it is, whole ("**To post** Your reply to @ann · its first words"): opened, the reply stands
   first, as it is what is still to post, and the thread it answers under it, **Earlier thread**, one line that opens it with its lines since and
   its words. What stays
-  open is what waits on you: Claude's draft to accept, a thread to resolve, a word to read, a draft no push
-  takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
+  open is what waits on you: Claude's draft to accept, a thread to resolve, an answer that came while the page was
+  open, a draft no push takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
   it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
   leave: a push, a submit and a copy of them all take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those).
   Its own copy accepts it. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
@@ -932,7 +938,10 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
   **Submit…**'s second question says how many stay, and how many are in your pending review already, pushed
   before you accepted them (`unacceptedDrafts()` in `page.js`). A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
-  stands, the agent's draft from then on, to accept anew. It keeps
+  stands, the agent's draft from then on, to accept anew. One with a `"thread"`, `{"thread", "text"}`, the id of
+  any of your comments in a conversation with the agent on the page, is what that conversation came to: it
+  stands in its place, the conversation under it, one box for both (`Source.conversation_draft()`), where one with a path
+  and lines would stand apart from it; a conversation with a draft already takes no second. It keeps
   none where one names a file the PR does not change or lines its file does not have, and says which
   go in the review's text, their lines being in no hunk of the diff.
 - Without `--pr`, its comments reach the session that ran the command last, as a git review's.

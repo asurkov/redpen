@@ -2919,6 +2919,47 @@ class Revisions(unittest.TestCase):
             unowned.comment({**place, 'key': listed(unowned)['a.md']['key'], 'text': 'Why?', 'ask': True})
         self.assertEqual((refused.exception.status, unowned.listing()['canAsk']), (409, False))
 
+    def test_the_agent_drafts_what_a_conversation_came_to_in_its_place_the_conversation_under_it(self):
+        rv = review.Review(review.KINDS['revisions'].revisions_review(str(self.top), self.base, self.head, 'me/docs#7', scratch.session()))
+        place = {'key': listed(rv)['a.md']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'A1', 'shown': 'A1'}
+        ask = rv.comment({**place, 'text': 'Is upper case the spec style?', 'ask': True})
+        # The agent is told how, by the comment's id.
+        self.assertIn('{"comments": [{"thread": "<comment id>", "text": "<the comment>"}]}', review.described(rv.comments(), rv))
+        rv.post(review.shared('channel'))
+        reply = rv.comment({**place, 'text': 'Then draft it.', 'thread': ask['id']})
+        rv.post(review.shared('channel'))
+        other = rv.comment({**place, 'text': 'And this?', 'ask': True})
+        # Named by the reply that asked for it, or by the comment that began it: one draft, of the conversation.
+        kept = rv.source.add_drafts({'comments': [{'path': 'b.md', 'start': 1, 'text': 'Apart.'}, {'thread': reply['id'], 'text': ' Lower case, please. '}]})
+        self.assertEqual([(comment['text'], is_placed) for comment, is_placed in kept], [('Lower case, please.', True), ('Apart.', True)])
+        self.assertEqual(rv.source.pushed_form(kept[0][0])['where'], 'a.md:1')
+        threads = {thread['id']: thread for thread in rv.listing()['threads']}
+        draft = threads[ask['id']]
+        self.assertEqual((draft['goesTo'], draft['start'], draft['quote'], draft['shown'], draft['entries'][0]['draftedBy'], [entry['text'] for entry in draft['asked']]),
+                         ('GitHub', 1, 'A1', 'A1', 'Claude', ['Is upper case the spec style?', 'Then draft it.']))
+        self.assertEqual((set(threads), threads[other['id']].get('goesTo')), ({ask['id'], other['id'], kept[1][0]['id']}, None))
+        # One draft of each: it has one already, or is named twice; and none is kept with one refused.
+        for items, why in (([{'thread': ask['id'], 'text': 'Again.'}], f"has a draft already, {ask['id']}: reword it"),
+                           ([{'thread': other['id'], 'text': 'One.'}, {'thread': other['id'], 'text': 'Two.'}], 'Comment 2: '),
+                           ([{'thread': other['id'], 'text': ' '}], 'says nothing'),
+                           ([{'thread': other['id'], 'text': 'One.'}, {'thread': 'gone', 'text': 'x'}], 'no thread gone on GitHub, nor the page a discussion')):
+            with self.assertRaises(review.Refusal) as refused:
+                rv.source.add_drafts({'comments': items})
+            self.assertIn(why, str(refused.exception))
+        self.assertEqual(len(rv.source.drafts()['comments']), 2)
+
+    def test_a_conversation_in_a_view_since_a_version_is_drafted_on_the_whole_prs_lines(self):
+        self.many_pushes()
+        since = self.chosen()
+        with mock.patch.object(review.KINDS['revisions'].Source, 'reached_session', return_value='asked'):
+            ask = since.comment({'key': listed(since)['long.md']['key'], 'side': 'orig', 'start': 11, 'end': 11, 'quote': 'l10', 'anchor': 11, 'anchorSide': 'disk',
+                                 'text': 'Why gone?', 'ask': True})
+        # l10 is the base's line, one lower in the version, which had a line more at its top.
+        [(draft, _)] = since.source.add_drafts({'comments': [{'thread': ask['id'], 'text': 'Keep it.'}]})
+        self.assertEqual([(c['id'], c['side'], c['start'], c['text']) for c in self.rv.source.drafts()['comments']], [(ask['id'], 'orig', 10, 'Keep it.')])
+        [thread] = [thread for thread in since.listing()['threads'] if thread['id'] == draft['id']]
+        self.assertEqual((thread['goesTo'], thread['start'], len(thread['asked'])), ('GitHub', 11, 1))
+
     def test_submit_pushes_the_drafts_and_the_text_then_submits_the_review_as_the_event_chosen(self):
         github, source = review.shared('github'), review.KINDS['revisions'].Source
         self.drafted('a.md', 'Lower case.')

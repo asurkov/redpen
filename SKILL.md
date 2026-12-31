@@ -235,7 +235,15 @@ draft instead. Such a comment reaches you as a comment does, with "Ask:" before 
 conversation into a draft with one click: **Draft for GitHub** at its foot takes your last answer (or
 their comment, with none yet), **Draft this** on an answer takes that one; the draft is then yours, for
 them to accept or edit, the conversation under it. So where they ask you for a comment, answer with the
-comment as it should read, two to four sentences.
+comment as it should read, two to four sentences. Where they ask you to draft it yourself, put it over the
+conversation by the id of their comment, not at a path and lines, which would leave the page two boxes for
+the one matter:
+
+```bash
+python3 ~/.claude/skills/redpen/code/review.py --draft <review> <<'EOF'
+{"comments": [{"thread": "<comment id>", "text": "…"}]}
+EOF
+```
 
 The page's **Commit** asks for a commit message; the redpen plugin drafts it by a fork of the session
 (`review.py --ask-commit` prints the question, `--commit-message` keeps the answer, JSON
@@ -338,7 +346,8 @@ the forge; **To redo**, a draft no push takes); slate and outlined, nothing is l
 user's draft or reply; **Pending on GitHub**; **Waits for Claude**); grey, it is over (**Answered**, **Resolved**). The
 user's draft (accepted, or their own), ready to post, with nothing said of it since, folds to
 one line on the page, with **Copy & open on GitHub ↗**, and so does a thread their reply answers: opened, the reply stands
-first, the earlier thread under it, folded. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
+first, the earlier thread under it, folded. A conversation with you, answered, is one line too, with your last answer's first words,
+**Reply** and **Resolve**; it stays open for an answer that comes while the page is open. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
 with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 

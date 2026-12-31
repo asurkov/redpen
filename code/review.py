@@ -2776,8 +2776,9 @@ def described(comments, review):
     out = [f'The user, reviewing {changes} on the redpen review page, asks you about it here: each note quotes '
            f'the lines it is on as they saw them. Answer what is asked; change no file of the {forge.change}, and send nothing '
            f'to {forge.name}. They may turn the conversation into a draft of a comment for {forge.name}, its text your answer, so '
-           f"where they ask for a comment, answer with it as it should read; `python3 {here / 'review.py'} --draft "
-           f"{review.session}` drafts one apart from it."] if is_pr else \
+           f"where they ask for a comment, answer with it as it should read. Or draft it yourself: `python3 {here / 'review.py'} --draft "
+           f'{review.session}` with `{{"comments": [{{"thread": "<comment id>", "text": "<the comment>"}}]}}` on stdin puts it over the '
+           'conversation it comes from, one box for both; with a path and lines, it stands apart from it.'] if is_pr else \
           [f'The user, reviewing {changes} on the redpen review page, revises them here: each note quotes '
            'the lines it is on as they saw them, and says what to change there, or asks what they want to '
            'know before they accept it. Make the changes asked for; answer what is asked.']

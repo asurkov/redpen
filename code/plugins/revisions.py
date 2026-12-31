@@ -1488,12 +1488,17 @@ class Source:
             drafts['comments'].append(draft)
             self.keep_drafts(drafts)
             return draft
-        where = {name: thread[name] for name in placed_by if thread.get(name) is not None}
-        draft = {**where, 'id': thread_id, 'time': redpen.now(), 'text': (said or thread['entries'][0])['text'].strip()[:4000],
-                 **({'draftedBy': self.review.agent()} if said else {})}
-        self.put_on_whole(draft)
+        draft = self.conversation_draft(thread, (said or thread['entries'][0])['text'], self.review.agent() if said else None)
         drafts['comments'].append(draft)
         self.keep_drafts(drafts)
+        return draft
+
+    def conversation_draft(self, conversation, text, drafted_by=None):
+        """A conversation with the agent on this review's page as a draft for the forge that says text, the
+        agent's (drafted_by) or the user's own: at its place and under its id, by which it stays under it."""
+        draft = {**{name: conversation[name] for name in placed_by if conversation.get(name) is not None}, 'id': conversation['id'],
+                 'time': redpen.now(), 'text': text.strip()[:4000], **({'draftedBy': drafted_by} if drafted_by else {})}
+        self.put_on_whole(draft)
         return draft
 
     # The text of the user's review of a PR, which GitHub shows over the review's line comments: Claude
@@ -1585,40 +1590,54 @@ class Source:
             'user wrote into the text there is, where it still holds. The user edits it on the page and submits it with '
             'the comments.'])
 
-    def add_drafts(self, data):
+    def add_drafts(self, data, page=None):
         """Keeps comments the agent drafted for the user (review.py --draft) as drafts for the forge, as those
         the user makes on the page are, each said there to be the agent's draft: {comments: [{path, start,
         end, side, text}]}, theirs to accept before it settles a thread or goes to the forge; path absolute or from the repository's top, lines counted from 1 in the file as
         the head has it, or with side "orig" as it was at the base commit; one with no lines is on the
         whole file. One with a thread, {thread, text}, answers that thread of the forge's (its id, as
-        review.py --threads prints it), at the thread's lines. One
+        review.py --threads prints it), at the thread's lines; or it is what a conversation with the agent on
+        the page came to (the id of any of the user's comments in it), and stands in its place, the
+        conversation under it, as the page's own Draft this makes one (conversation_draft()). One
         with an id, {id, text}, rewords the draft of that id where it stands, the agent's draft from then
         on. Refuses them all where one names a file the change does not have, as the forge takes a comment
         there alone, or lines its file does not have, or a draft or a thread the page has not, or says
-        nothing, saying which. Returns [(the draft kept, whether the forge takes it on its place)], those
-        reworded first."""
+        nothing, saying which. page: the source whose page has the conversations, a view's since an older
+        version, where that is not this one. Returns [(the draft kept, whether the forge takes it on its
+        place)], those reworded first, then the conversations'."""
         if not self.forge:
             raise redpen.Refusal(400, 'Only a review of a PR or a CL takes drafts: what you have to say of another review, say in the chat.')
+        page = page or self
         if self.whole is not self:
             # The base's lines are named, which a view since an older version has not: the whole change's review has.
-            return self.whole.add_drafts(data)
+            return self.whole.add_drafts(data, page)
         items = data.get('comments') if isinstance(data, dict) else None
         if not isinstance(items, list) or not items:
             raise redpen.Refusal(400, 'No comments: {"comments": [{"path", "start", "end", "text"}]}.')
         if len(items) > drafted_comments:
             raise redpen.Refusal(400, f'{len(items)} comments: at most {drafted_comments} at a time.')
-        review, problems, bodies, reworded = self.review, [], [], []
+        review, problems, bodies, reworded, conversed = self.review, [], [], [], []
         drafts = self.drafts()
         theirs = {thread['id']: thread for thread in self.forge.threads()}
+        # Each of the user's comments asked of the agent, by its id: what was said there, a conversation of its own, or one
+        # under a draft or a thread of the forge's, by whose id it goes.
+        asked = {entry['id']: thread for thread in page.review.threads() for entry in thread['entries'] if entry.get('id')}
         for n, item in enumerate(items, 1):
             where = f'Comment {n}'
             if isinstance(item, dict) and item.get('thread') is not None:
                 # A reply in a thread of the forge's: at the thread's place, which it is found by.
-                thread = theirs.get(item['thread'])
-                if not thread:
-                    problems.append(f"{where}: the {self.forge.change} has no thread {item['thread']} on {self.forge.name}.")
+                conversation = asked.get(item['thread'])
+                thread = theirs.get(conversation['id'] if conversation else item['thread'])
+                if not thread and not conversation:
+                    problems.append(f"{where}: the {self.forge.change} has no thread {item['thread']} on {self.forge.name}, nor the page a discussion by that id.")
                 elif not isinstance(item.get('text'), str) or not item['text'].strip():
                     problems.append(f'{where} says nothing.')
+                elif not thread:
+                    if any(c.get('id') == conversation['id'] for c in [*drafts['comments'], *conversed]):
+                        problems.append(f"{where}: the discussion {item['thread']} has a draft already, {conversation['id']}: "
+                                        f'reword it, {{"id": "{conversation["id"]}", "text"}}.')
+                    else:
+                        conversed.append(page.conversation_draft(conversation, item['text'], review.agent()))
                 else:
                     # Its Resolved, where a reply settles the thread (Gerrit): ticked or not as the thread is now, unless said.
                     settles = item.get('resolved') if isinstance(item.get('resolved'), bool) and self.forge.settles_by_reply \
@@ -1689,9 +1708,10 @@ class Source:
                     found.pop('settles', None)
                 else:
                     found['settles'] = resolved
-        if reworded:
+        drafts['comments'] += conversed
+        if reworded or conversed:
             self.keep_drafts(drafts)
-        kept = [found for found, _, _ in reworded] + [review.comment(body) for body in bodies]
+        kept = [found for found, _, _ in reworded] + conversed + [review.comment(body) for body in bodies]
         return [(comment, self.pushed_form(comment)['path'] is not None) for comment in kept]
 
     def draft_asked(self, comment):

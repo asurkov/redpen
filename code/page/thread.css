@@ -118,7 +118,7 @@
 }
 
 /* The line of a thread folded whole; the folds it holds once open have lines of their own. */
-.thread :is(.settledFold, .readyFold, .earlierFold) > summary {
+.thread :is(.settledFold, .readyFold, .earlierFold, .talkFold) > summary {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -130,23 +130,24 @@
 }
 
 /* Its words cut to the line; its fold's mark drawn, a flex summary having none. */
-.thread :is(.settledFold, .readyFold, .earlierFold) > summary > span {
+.thread :is(.settledFold, .readyFold, .earlierFold, .talkFold) > summary > span {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.thread :is(.settledFold, .readyFold, .earlierFold, .since) > summary::before {
+.thread :is(.settledFold, .readyFold, .earlierFold, .talkFold, .since) > summary::before {
   content: '▸';
 }
 
-.thread :is(.settledFold, .readyFold, .earlierFold, .since)[open] > summary::before {
+.thread :is(.settledFold, .readyFold, .earlierFold, .talkFold, .since)[open] > summary::before {
   content: '▾';
 }
 
-/* Copy & open on the line is what is left to do with the draft: in the page's ink, not as dim as the line's words. */
-.thread .readyFold > summary button {
+/* What is left to do is on the line, a draft's Copy & open, an answered conversation's Reply and Resolve: in the
+   page's ink, not as dim as the line's words. */
+.thread :is(.readyFold, .talkFold) > summary button {
   color: var(--ink);
 }
 
@@ -155,7 +156,14 @@
   display: none;
 }
 
-.thread :is(.settledFold, .readyFold, .earlierFold) > .folded {
+/* A conversation's line, opened, is its caption: where it stays, in place of the first words of its last answer,
+   and its buttons are at its foot, under what was said. */
+.thread .talkFold[open] > summary :is(.gist, button),
+.thread .talkFold:not([open]) > summary .staysWhere {
+  display: none;
+}
+
+.thread :is(.settledFold, .readyFold, .earlierFold, .talkFold) > .folded {
   display: flex;
   flex-direction: column;
   gap: 6px;

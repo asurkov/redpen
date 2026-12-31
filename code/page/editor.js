@@ -1453,14 +1453,17 @@ export function threadBox(thread, writing, on) {
     head.append(Object.assign(document.createElement('span'), { className: 'place', textContent: on.head }), spring());
     button(head, '✕', on.cancel, 'quiet').title = 'Close';
   }
+  // A conversation with the agent on a PR's or a CL's page: neither a draft for the forge nor the forge's own.
+  const isConversation = Boolean(forge && thread && !thread.goesTo && !thread.origin);
+  const conversationWhere = thread?.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge?.name}`;
   // What needs nothing here is one line until opened, stepped to or not: ‹ › land on the line, which says what
   // it is, and a click opens it, kept open through the redraws. What stays open is what waits on the user here:
-  // the agent's draft to accept, a thread to resolve, a word to read, a draft no push takes, which says why
-  // (leftWhy()).
+  // the agent's draft to accept, a thread to resolve, an answer that came while the page was open, a draft no push
+  // takes, which says why (leftWhy()).
   let body = box;
   let draftInto = box;
-  const saidOf = said => `${said.entries.length > 1 ? ` · ${said.entries.length} said` : ''}${said.asked?.length ? ` · ${said.asked.length} with ${on.agent}` : ''}`
-    + ` · ${(said.entries[0].text || '').trim().split('\n')[0]}`;
+  const saidOf = (said, entry = said.entries[0]) => `${said.entries.length > 1 ? ` · ${said.entries.length} said` : ''}${said.asked?.length ? ` · ${said.asked.length} with ${on.agent}` : ''}`
+    + ` · ${(entry.text || '').trim().split('\n')[0]}`;
   // A draft of the user's done with here (isDoneHere()), alone or as the reply of a thread: its chip, whose it
   // is, its first words, and Copy & open, which posts it from the line. It is sent with the review's others
   // (the bar's Copy text, Review, Push).
@@ -1495,6 +1498,33 @@ export function threadBox(thread, writing, on) {
       fold.line.append(turnChip(turn), ` on ${thread.origin} · ${whoSaid(thread.entries[0], on.agent)}${saidOf(thread)}`);
       body = fold.folded;
     }
+  } else if (isConversation) {
+    // Answered: how many words it has, the first of the last answer, and what is left to do with it, Reply and
+    // Resolve. Open while the agent is waited for or a reply is written, and so it stays for the answer that comes
+    // then: that one is read where it was asked. Opened, the line is its caption, and its foot has the buttons.
+    if (writing || turn.level !== 'done') {
+      shownTalks.add(thread.id);
+    } else {
+      // The click that opens the line shows all that was said, with no second fold in it (drawAll()).
+      if (!shownTalks.has(thread.id)) {
+        shownLong.add(thread.id);
+      }
+      const fold = keptFold(box, 'talkFold', shownTalks, thread.id);
+      const words = (className, textContent) => Object.assign(document.createElement('span'), { className, textContent });
+      fold.line.classList.add('caption');
+      fold.line.append(turnChip(turn), ' ', words('talkWord', `Discussion with ${on.agent}`),
+        words('gist', saidOf(thread, lastSaid(thread))), words('staysWhere', ` · ${conversationWhere}`));
+      // On the line they do not open it as well.
+      const onLine = (label, title, act) => {
+        button(fold.summary, label, event => {
+          event.preventDefault();
+          return act();
+        }, 'quiet').title = title;
+      };
+      onLine('Reply', `Reply to ${on.agent}`, on.reply);
+      onLine('Resolve', resolveTitle, () => on.resolve(thread.id));
+      body = fold.folded;
+    }
   } else if (forge && thread?.goesTo && !writing && !on.isNested && isDoneHere(thread)) {
     draftInto = foldDraft(thread);
   }
@@ -1508,9 +1538,7 @@ export function threadBox(thread, writing, on) {
   const canReply = Boolean(draft && thread.canAsk && on.reply && !writing);
   // A PR's page: what is not a draft for GitHub nor GitHub's own is said with the agent, and goes its way
   // (on.askDelivery); a new comment is asked of it by default where it can be asked (on.canAsk).
-  const hasForge = Boolean(forge);
-  const isConversation = hasForge && Boolean(thread && !draft && !thread.origin);
-  const isAsking = hasForge && !thread && on.canAsk;
+  const isAsking = Boolean(forge) && !thread && on.canAsk;
   // A thread on the forge that takes a reply from here (a CL's on Gerrit): the reply is a draft for it, or,
   // asked of the agent, a discussion under the thread, which stays here.
   const isTheirs = Boolean(thread?.origin && thread.canReply);
@@ -1539,9 +1567,9 @@ export function threadBox(thread, writing, on) {
   }
   // A conversation with the agent on a PR's page, said to be one, as the discussion under a draft is: one
   // asked under a draft deleted since, said to be so.
-  if (isConversation) {
-    box.appendChild(discussionCaption('div', on.agent, thread.underRemovedDraft ? 'under a draft you removed' : `stays here, not sent to ${forge.name}`))
-      .prepend(turnChip(turn), ' ');
+  // Folded, its line says so.
+  if (isConversation && body === box) {
+    box.appendChild(discussionCaption('div', on.agent, conversationWhere)).prepend(turnChip(turn), ' ');
   }
   const drawEntry = (entry, into = discussion) => {
     const row = into.appendChild(document.createElement('div'));
@@ -1757,7 +1785,7 @@ export function threadBox(thread, writing, on) {
     }
     if (!draft && thread.entries.some(entry => entry.state !== 'draft')) {
       button(foot, 'Reply', on.reply, 'quiet');
-      button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = 'Take the thread off the page';
+      button(foot, 'Resolve', () => on.resolve(thread.id), 'quiet').title = resolveTitle;
     }
   }
   if (foot.childNodes.length) {
@@ -1884,6 +1912,9 @@ function discussionCaption(tag, agent, rest) {
   return caption;
 }
 
+// What Resolve does, at a thread's foot and on the line a conversation folds to.
+const resolveTitle = 'Take the thread off the page';
+
 // The drafts for elsewhere whose folded discussion the user opened, by their threads' ids: open through the
 // redraws.
 const shownDiscussions = new Set();
@@ -1892,6 +1923,8 @@ const shownSettled = new Set();
 // And your drafts folded as done with here (isDoneHere()) that the user opened, each by its own id, or by that of
 // the thread it answers, which is folded with it.
 const shownReady = new Set();
+// And the answered conversations with the agent that the user opened, or that the page drew as they waited for it.
+const shownTalks = new Set();
 // And the threads the user opened under their own reply.
 const shownEarlier = new Set();
 // And the long threads, and the long words, the user opened whole: by thread id, by entry id.
