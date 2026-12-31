@@ -209,7 +209,7 @@ takes a comment there alone) or lines its file does not have, and says which go 
 their lines being in no hunk of the diff.
 The drafts are the user's to read, delete and post, among their own: each says in the drawer's list and in its thread that it is
 your draft, **To accept**, and until they accept it (**Accept**, or **Edit**) it settles no thread and leaves with
-nothing: Push, Submit and **Copy N drafts** take the user's drafts alone. Its own **Accept, copy & open on GitHub ↗**
+nothing: Push, Submit and **Copy all as one text** take the user's drafts alone. Its own **Accept, copy & open on GitHub ↗**
 does it all in one click: the draft is theirs, copied, and the place to paste it open, its lines or the thread it answers. Reworded by you after that, it is to accept anew. So it is after the
 user's **Unaccept**, on a draft of yours they accepted and that is not on GitHub yet: yours again, with their edits to its text. Write the review's text from them
 (above) once they stand.
@@ -328,15 +328,17 @@ page **PR #N ↗** in its bar and in **⋯**), and each change its lines among t
 **Reply**, which drafts a reply in the thread (or asks you about it, as on a CL's, below), and, with
 `GITHUB_TOKEN`, **Resolve**; the user's comments are
 asks of the session that made the review (**Ask Claude**, above) or drafts for GitHub, which reach no
-session: **Push N to GitHub** sends them as the user's pending review, a reply into its thread,
+session: **Push as pending**, in the **Review** drawer, sends them as the user's pending review, a reply into its thread,
 never submitted, which they submit on GitHub; each goes to the lines its text stands at now, and one whose
 lines the PR has deleted since, or rewritten so that nothing tells where they are, is held back, its box
-open and saying so. Without `GITHUB_TOKEN` in the server's environment the
-page offers **Copy N drafts** instead (**Copy text + N drafts** once the review has a text): the review's
-text at the head, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
-PR, to post there by hand. The bar's **‹ N comments ›** is one control: **‹** **›** (`Shift+t`
-and `t`) step through them, the middle then reading the place of the one in sight ("3 of 12"),
-and the middle pressed opens their list; ↑ ↓
+open and saying so. Without `GITHUB_TOKEN` in the server's environment the user posts them by hand, each with its
+own **Copy & open on GitHub ↗**, the review's text too, and submits the review there. **Copy all as one text**, last in that
+drawer, copies the review's
+text, then the drafts as Markdown, in the docs' order, each with a link to its lines in the
+PR, for a chat or a mail: a reply misses its thread so. The bar's **‹ 5 to do | 12 comments ›** is one control: **To do** counts what
+is the user's to do (to accept, to redo, to resolve, to post), the other all of them; one pressed opens its list and
+is the one **‹** **›** (`Shift+t` and `t`) step through, reading then the place of the one in sight ("3 of 12"). The
+to-dos are the ones chosen while there are any; ↑ ↓
 and `n` `p` step through the changes alone. Their list is the **Comments** drawer, apart from
 **Review**: a compact row a comment, its place as its title, a link to its lines on the page, then
 **GitHub ↗** to its lines in the PR, or a draft's own **Copy & open ↗** (**Accept, copy & open ↗** on yours) and **✕**, and its chip, what it is and its
@@ -347,8 +349,8 @@ user's draft or reply; **Pending on GitHub**; **Waits for Claude**); grey, it is
 user's draft (accepted, or their own), ready to post, with nothing said of it since, folds to
 one line on the page, with **Copy & open on GitHub ↗**, and so does a thread their reply answers: opened, the reply stands
 first, the earlier thread under it, folded. A conversation with you, answered, is one line too, with your last answer's first words,
-**Reply** and **Resolve**; it stays open for an answer that comes while the page is open. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts go
-with it, the same **Copy N drafts**, and Submit or Push. Without `--pr`, its comments reach the session that ran
+**Reply** and **Resolve**; it stays open for an answer that comes while the page is open. Stepped to, it stays folded, as a resolved thread does; a click opens it. The **Review** drawer has the text and, under it, **To GitHub**: how many drafts are to accept and to
+post, each count a way to the first, and Submit or Push. Without `--pr`, its comments reach the session that ran
 the command last, as a git review's.
 
 ### Since an older version of a PR or a CL
@@ -413,8 +415,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
 - Every thread on Gerrit shows at its lines, with **Open on Gerrit ↗** and whether it is
   resolved. An open one is **To resolve**, in its box, in the Comments drawer and in the header's count (a PR's open
   review threads alike). An AI reviewer's comment has an **AI** chip after its author's name, and its thread one in the
-  Comments drawer. A resolved one is hidden, as a PR's resolved threads are, till **Resolved · N** after the
-  thread count in the header shows them (one line each, which opens), or while a draft made after it was
+  Comments drawer. A resolved one is hidden, as a PR's resolved threads are, till **Show** at the end of the Comments
+  drawer's list of all shows them (one line each, which opens), or while a draft made after it was
   resolved replies to it. A draft of a reply whose thread was said in and resolved on Gerrit after the
   draft was made (the user answered there in other words, say "Acknowledged" for a drafted "Done, …")
   leaves the drafts as a posted one does, and what was asked under it goes with the thread, hidden with it. A thread made on an older patch
@@ -432,7 +434,7 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   that has a draft of a reply has none of these: one reply at a time, done on the draft itself, which
   stands in the thread's box: ‹ › step to the two as one, and count them once.
 - A reply you drafted, with `resolved` or not, waits for the user: its thread stays open,
-  neither grey nor folded, counted in the header (**N to accept**), stepped to as any other. Its draft
+  neither grey nor folded, among the header's to-dos, stepped to as any other. Its draft
   reads **To accept**, with **Accept & resolve** (**Accept** where it resolves nothing), **Leave open** (the
   reply alone, still to accept), **Edit**, **Ask Claude** and **Accept, copy & open on Gerrit ↗**, which accepts it as it copies it. Accepted, or reworded
   by the user, it is theirs, and only then is the thread resolved here, where the reply says so. Reworded
@@ -459,10 +461,8 @@ The page is a PR's review in Gerrit's words (above), with these differences:
   a draft whose words Gerrit's thread has, but for spaces, in a comment made after the draft (a reply's in
   its thread, another's as the first comment of a thread on its file) is posted, and leaves the drafts and
   their count once the page reads Gerrit again; one reworded while pasting leaves too where the thread is
-  resolved, else is deleted with its ✕. There is no
-  **Copy N drafts** on a CL: Gerrit takes a reply in its own thread, and all of them as one text in the
-  CL's Reply would answer none. The Comments drawer's **Copy all as Markdown** copies them as one text,
-  each its place linked, for a chat or a mail. A push is
+  resolved, else is deleted with its ✕. The Review drawer's **Copy all as one text** copies them all,
+  each its place linked, for a chat or a mail: in the CL's Reply they would answer no thread. A push is
   parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: only a server started with
   `REDPEN_GERRIT_PUSH` in its environment offers **Push N to Gerrit**, which saves the drafts on the CL
   as drafts of the user's own, a reply in its thread, for them to send there (**Reply**), with

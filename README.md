@@ -323,11 +323,12 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   docs", and a click on it lists them, each with its path and what waits of it), **Rendered** (an icon, pressed while the doc shows rendered; off, its source, as `v`), **Before**,
   **Diff** and **After**, ↑ and ↓ with the current change's place between them ("2 of
   6": among those to review; the tooltip has the count of the accepted too), **Copy**, the review's own
-  buttons (the threads, Commit, Push, Publish) and **⋯**: the whole doc's Revise,
+  buttons (the threads, Commit, Publish, a PR's Review) and **⋯**: the whole doc's Revise,
   Show the accepted changes (their diffs, `n` and `p` stopping at them too), Accept all of this doc,
   Unaccept, Accept all the docs, the list of docs, Overview, History, and the way out of the
   scope. Where the bar is short the name gives way, its folder first and then its end, and short of
-  room for that the buttons go on a row under it. The bar has no words about the keys: the buttons'
+  room for that the buttons go on a row under it, Review and ⋯ staying at the first one's end (`fitFileBar()`); where
+  they take more than that row, Copy goes into ⋯, then Find. The bar has no words about the keys: the buttons'
   tooltips name them.
   The list under the name has, after the review's docs, what else its session has: on a PR's page, or a
   work tree's, **Written in the same session**, the Markdown docs that session changed and has not
@@ -466,15 +467,19 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   was), and **✕**, which deletes it; one not sent yet has no Reply or Resolve. An answer that came with a
   change links to that change, wherever its thread stands: in the source, under a rendered doc, under an
   overview item or a folder. The header has one control for the open threads (a PR review's are its
-  comments), **‹ 12 comments ›**: **‹** and **›** step to the previous and the next thread, as `Shift+t`
-  and `t` do, and the middle reads the place of the thread in sight ("3 of 12") from the first step until a
-  step to a change leaves it, the count again then; pressed, it shows or hides the threads' list, a PR
-  review's Comments drawer, the strip at the bottom elsewhere. The middle is as wide as the wider of its
-  two words, so nothing moves as they swap. After the control, how many threads are at each
-  step, each counted once, by the words of its chip (`threadTurn()`): what waits on you first and in its colour ("3 to
-  accept, 1 to post"), then what waits for Claude, last how many it answered. The file bar's ↑ and ↓, and `n` and `p`,
+  comments), **‹ 5 to do | 12 comments ›**: two counts, each a list, and **‹** and **›**, which step to the
+  previous and the next thread of the one chosen, as `Shift+t` and `t` do. **To do** is what is yours to do
+  (`todoThreads()`: a draft to accept or to redo, a thread to resolve, a draft to post), in the colour of
+  what waits on you, and reads what it is where all are one thing ("5 to post"); on hover it has them apart
+  ("3 to accept, 2 to post"). It is the one chosen while there is any, and is not there with none; the count of
+  all, pressed, is chosen in its stead till it is pressed itself or the page is loaded again. A count pressed opens its list, the
+  threads it counts alone, and pressed again puts it away: a PR review's Comments drawer; in a review with no
+  forge, where nothing is to do so, the strip at the bottom. A thread done with, accepted or posted say, leaves the
+  to-dos, and **›** goes on from its place. The count chosen reads the place of the thread in sight ("3 of 12") from the first step until a
+  step to a change leaves it, the count again then. It is as wide as the wider of its
+  two words, so nothing moves as they swap. The file bar's ↑ and ↓, and `n` and `p`,
   are the changes' alone. A thread open under a rendered passage has its own **‹** and **›** beside its
-  Hide, its place between them ("2 of 3"): they step from that thread as the bar's do, round the ends, and open
+  Hide, its place between them ("2 of 3"; none on one not in the list chosen): they step from that thread as the bar's do, round the ends, and open
   the next one there, the bar's place kept in step; in the source, which has no Hide, the thread
   stepped to has them over it, at its right. Threads are stepped
   through in the order a reader meets them: the files in the tree's order, a spec's in the order the
@@ -509,7 +514,8 @@ than guessed; a [git review](#a-git-review) shows a work tree's every change.
   source marks the file's others where they stand, the edge of their lines dashed and after the last
   a chip, **✎ not sent** (their words on hover), which opens the box; an open box covers the lines
   under it, a chip there too. The Comments drawer, else the strip at the bottom, lists them over the threads, each **Unsent**
-  (**Unsent reply**, **Unsent edit**), grey, its border dashed, "N not sent" in the count: a click opens
+  (**Unsent reply**, **Unsent edit**), grey, its border dashed; **N not sent**, after a PR review's counts, opens the last one, and is in
+  the strip's words elsewhere: a click opens
   its box, **✕** lets it go and closes it. Send takes it off once the server has the comment; a send the
   server refused leaves it. Cancel, the box's ✕, Esc and a field emptied let it go, as does its thread
   gone or its draft no longer one; one untouched for 30 days goes as a page loads. Another browser, the
@@ -864,7 +870,7 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   A draft of a reply is the row under its thread's, set in, and has the chip for both. A row goes to its comment wherever it is clicked; an
   overview item's comment, which has no lines, opens under its row there, as under the item in Review.
   A comment's colour says whose turn it is, and its chip the next step (`threadTurn()` in `editor.js`), the same in its
-  box, its row in the drawer, its lines' margin and overview ruler, its icon in a doc and the header's tally:
+  box, its row in the drawer, its lines' margin and overview ruler, its icon in a doc and the header's **to do**:
   - *It waits on you*: warm (`--needs`, `--needs-wash` in `base/tokens.css`), a filled chip, on a ground of its own,
     never folded: **To accept**, Claude's draft or reply; **To resolve**, a thread still open on its forge; **To redo**, a
     draft of yours no push takes, which says why.
@@ -874,21 +880,20 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   - *It is over*: grey, plain words, folded: **Answered**, by Claude; **Resolved**.
 
   So neither a draft nor a thread of the forge's has a colour of its own, which would say nothing of what to do with it,
-  nor one a change has (green, red, blue). In a review with no forge the edge, the margin and the tally go by the same
+  nor one a change has (green, red, blue). In a review with no forge the edge and the margin go by the same
   three, with no chip: the answer awaited says so in the thread.
-  **Copy N drafts**, under the Review drawer's text, copies the drafts your pending review has not as they read, to
-  post by hand: Markdown in the order they are stepped through, each its place linked to its lines,
+  A draft is posted by hand with its own **Copy & open on GitHub ↗**, in its place. **Copy all as one text**, last in the
+  Review drawer, copies the drafts your pending review has not as they read, for one comment on the PR, a chat or a mail, and
+  says that a reply then misses its thread: Markdown in the order they are stepped through, each its place linked to its lines,
   the text it quotes and the comment as written (`Source.drafts_text()` in `plugins/revisions.py`, the
-  page's GET `/drafts`). The review's text, where it has one, heads them, as it heads a push's review,
-  and the button reads **Copy text + N drafts** (the listing's `reviewTextStamp`). Where the server has
-  no `GITHUB_TOKEN` (the listing's `canPush`), the bar offers the same button in Push's place.
+  page's GET `/drafts`). The review's text, where it has one, heads them, as it heads a push's review
+  (the listing's `reviewTextStamp`).
 - With `--pr`, the drawer is **Review** (the header's button; on the doc page it stands in the bar,
   last before **⋯**, which then has no Overview). Over the PR's changes by purpose, which are folded
   while there is a text to read and have their own **Describe**, it has the **Review text**, which
-  GitHub shows over a review's comments, and **To GitHub**: how many drafts go with it, how many are
-  left to push and pending there, **Copy text + N drafts** and a link to **Comments**, which lists them;
-  the **‹** and **›** round the bar's count of comments step through them (the head has no ↑ and
-  ↓ in a PR's review). **Write** asks Claude for the text the way Describe asks for the overview (an ask
+  GitHub shows over a review's comments, and **To GitHub**, the steps left: **N to accept** first, **N to post**, each
+  count a way to the first of its drafts (`goingLink()`), from which the bar's **‹** and **›** step on (the head has no ↑ and
+  ↓ in a PR's review), and how many are pending there. **Write** asks Claude for the text the way Describe asks for the overview (an ask
   `{describe, what: "text"}` among the comments, for the session that made the review): Claude is told
   the drafts in that order, each with its place and the lines it quotes, and the text there is
   (`Source.review_text_asked()` in `plugins/revisions.py`), and hands the new one in by
@@ -896,8 +901,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   **Edit** changes it in place (Save or Cmd+Enter; Esc leaves it as it was), and the text is then
   yours: Claude's replaces it only once **Write again** asks. Under the text the drawer says who left it
   as it reads and when, and how many comments were made, edited or deleted since. It is kept with the
-  drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`), and **Copy** beside Edit
-  copies it as written. A push sends it with the drafts: it heads the pending review's text, over the
+  drafts (`text` in `review/github-drafts.json`: `{body, time, by, seen}`), and **Copy & open on GitHub ↗** beside Edit
+  copies it as written and opens the PR's files, where a review is written. A push sends it with the drafts: it heads the pending review's text, over the
   drafts GitHub takes on no line, and is put there again once edited here, unless that text was edited
   on GitHub since, which the toast says. Under To GitHub the drawer has how the review leaves for
   GitHub (with `GITHUB_TOKEN` in the server's environment): what it is submitted as, **Comment**,
@@ -908,8 +913,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   submit there. Nothing is submitted where the push failed or left a draft or the text out, and
   GitHub's refusal (your own PR takes a comment alone) shows in its words. Submitted, the drafts are
   GitHub's own threads, the text is gone with them, and GitHub is asked for the PR's comments anew.
-  Without a token the drawer says so there, with **Open the PR ↗**: the text and the comments are
-  copied together with **Copy text + N drafts** under the text, to post by hand. On the doc page a drawer
+  Without a token the drawer says so there, with **Open the PR ↗**: the drafts and the text are posted by hand, each
+  with its own **Copy & open on GitHub ↗**, and the review is submitted there. On the doc page a drawer
   floating over the doc (a narrow window) starts under the bar, whose buttons stay in reach.
 - With `--pr`, `review.py --draft <review>` keeps comments the agent drafted for you, JSON on stdin
   (`{"comments": [{"path", "start", "end", "side", "text"}]}`: a path absolute or from the repository's
@@ -933,10 +938,8 @@ has no change in (a spec's include, an image a doc shows) is read from the revis
   open, a draft no push takes, which says why. Stepped to, it stays folded, as a resolved thread does: ‹ › land on its line, a click opens it, and opened or closed by hand
   it stays so; a word said of it since, a reply being written or **Edit** opens it too. One not accepted stays here as the others
   leave: a push, a submit and a copy of them all take the user's alone (`Source.accepted_drafts()`; the listing's `toPush` counts those).
-  Its own copy accepts it. The header counts them, **N to accept**, and where the others leave says how many stay: **Copy N drafts** over the drawer's
-  comments ends in "· 2 not accepted", counting those your pending review has not as they read, and so do
-  the doc page's bar's Push and **Copy N drafts** where the bar has the room (from 1100px), and
-  **Submit…**'s second question says how many stay, and how many are in your pending review already, pushed
+  Its own copy accepts it. The header has them among what is to do, the Review drawer's To GitHub says how many are **to accept** first,
+  and **Submit…**'s second question says how many stay, and how many are in your pending review already, pushed
   before you accepted them (`unacceptedDrafts()` in `page.js`). A comment with an `"id"`, `{"id", "text"}`, rewords the draft of that id where it
   stands, the agent's draft from then on, to accept anew. One with a `"thread"`, `{"thread", "text"}`, the id of
   any of your comments in a conversation with the agent on the page, is what that conversation came to: it
@@ -1075,10 +1078,10 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   keeps `settles` only where it changes the thread; Reopen of Ack or Done deletes the draft); `review.py --draft` takes `resolved` beside a
   thread's or a draft's `text`. **Copy & open**'s toast says to tick or untick Resolved on Gerrit.
 - A thread on its forge still to resolve there (it can be resolved, is not, and has no draft of a reply) is **To
-  resolve** (`threadTurn()`), and the header's tally (`#threadTally`) counts it so.
+  resolve** (`threadTurn()`), and is among the header's to-dos.
 - A thread resolved on its forge, a CL's on Gerrit as a PR's on GitHub, is hidden (`shownThreads()` in
-  `page.js`): from the code, the count, ‹ › and the Comments drawer, till **Resolved · N**, after the
-  thread count in the header (`#threadSteps`, in the file's bar on the doc page; there with no thread
+  `page.js`): from the code, the count, ‹ › and the Comments drawer, till **Show** at the end of the drawer's
+  list of all, "3 resolved on GitHub" (`resolvedRow()`; the header's count opens it with no thread
   shown too), shows them, for every review (kept in `localStorage`), or while a draft of yours replies to
   it. A draft of a reply the forge's thread was said in after, and is resolved, is overtaken
   (`Source.is_overtaken()`, by the forge's `settled()`: each resolved thread's last comment's time): it
@@ -1100,7 +1103,7 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   files, so none goes into a review's text for want of a hunk.
 - A push to Gerrit is parked, as a PR's to GitHub is with no `GITHUB_TOKEN`: each draft is copied
   with its own **Copy & open**, and only a server started with `REDPEN_GERRIT_PUSH` in its environment
-  (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands where a PR's Push does (POST `/forge-push`, `Source.push()`, which asks
+  (`base/gerrit.py`'s `is_helper_asked()`) has what follows. **Push N to Gerrit** stands in the Review drawer, where a PR's Push does (POST `/forge-push`, `Source.push()`, which asks
   the review's forge: `Gerrit.push()`, `base/gerrit.py`'s `push()`): each draft still one here
   (`Source.waiting_drafts()`: not posted nor overtaken on the forge, a PR's as a CL's) that is the user's (`accepted_drafts()`) goes as a draft of yours
   on the change (`PUT /a/changes/N/revisions/<patch set>/drafts`: `path`, `line` and `range`,
@@ -1115,9 +1118,7 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   file, one whose lines are gone or were rewritten so that nothing tells where they are, and the review's text. The credential is depot_tools' (`git-credential-luci get`, found on the
   server's PATH or your own shell's), asked at each push and never kept, and asked only for a
   `*.googlesource.com` host, so its token goes to no other; `REDPEN_GERRIT_TOKEN` in the server's
-  environment stands in for it. The listing's `canPush` says whether there is one: where not, the page
-  offers no **Copy N drafts**, as a PR's does (`forges.js`'s `copiesAll`): Gerrit takes a reply in its
-  own thread, and one text of them all pasted in the CL's Reply would answer no thread. Each draft's
+  environment stands in for it. The review's `canPush` says whether there is one: where not, each draft's
   own **Copy & open** takes its text and, in the same click, opens the thread it answers
   (`…/+/N/comment/<id>/`) or its lines in the latest patch set (`…/+/N/<patch set>/<path>#<line>`,
   `#b<line>` on the base) in a new tab (`copyDraft()`). In the Claude app's Browser pane that tab, as
@@ -1130,9 +1131,8 @@ what settles a thread (`settling()`). Another forge is one more of each, listed 
   was answered in and resolved since (`is_overtaken()`): it is off the page,
   `toPush` and GET `/drafts`, the thread having it as its own comment. A draft's card has one state,
   the chip at its head (`draftCard()`, `threadTurn()`): **To accept**, the agent's, with **Accept**; **To post**, once it is the user's, accepted, reworded
-  or their own (what posts it shows on hover, `forges.js`'s `readyTitle`); **Pending on GitHub**, pushed. The Comments drawer's **Copy all as Markdown**, where the forge is not `copiesAll`, copies
-  GET `/drafts` (`Source.drafts_text()`), for a chat or a mail. What the page
-  says of either forge's push is in `forges.js` (`heldIn`, `holding`, `pushTitle`, `pushNeeds`, `pushed`, `thenWay`).
+  or their own (what posts it shows on hover, `forges.js`'s `readyTitle`); **Pending on GitHub**, pushed. What the page
+  says of either forge's push is in `forges.js` (`heldIn`, `holding`, `pushTitle`, `pushNeeds`, `byHand`, `pushed`, `thenWay`).
 - `review.py --threads <review>` prints the threads for the agent, each with its id, state, place and
   what was said, and under each the drafts on the page that answer it, then the page's other drafts,
   each with its id and whose it is; `review.py --draft` takes `{"thread": "<id>", "text"}` for a reply in one

@@ -1094,9 +1094,7 @@ class Source:
         told = forge.facts()
         return {**extra, 'forge': forge.key,
                 'toPush': sum(1 for c, is_pushed in self.drafted() if not is_pushed and not c.get('draftedBy')),
-                # Whether a push can reach the forge: where it cannot, the page offers the drafts to copy instead.
-                'canPush': forge.can_push(),
-                # The review's text by its hash, '' with none: Copy drafts copies it at their head.
+                # The review's text by its hash, '' with none: Copy all as one text copies it at their head.
                 'reviewTextStamp': redpen.sha(((self.review_text() or {}).get('body') or '').encode())[:16] if self.review_text() else '',
                 'prUrl': forge.url(), 'prFilesUrl': forge.files_url(),
                 **{name: told[fact] for name, fact in (('prTitle', 'title'), ('prState', 'state'), ('prAuthor', 'author'))

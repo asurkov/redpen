@@ -221,7 +221,12 @@ steps.gone = await until(boxed('GONE'), 'the draft whose line is gone');
 # A CL's threads in the source: an open one and a resolved one, opened.
 gerrit_steps = r"""
 await until(`Boolean(since('STILL open'))`, 'the open thread drawn');
+// Resolved ones are shown from the end of the list of all, which is put away again.
+await evaluate(`(document.getElementById('threadsButton').click(), true)`);
+await until(`document.getElementById('resolvedButton')?.textContent === 'Show'`, 'the list of all the comments');
 await evaluate(`(document.getElementById('resolvedButton').click(), true)`);
+await until(`document.getElementById('resolvedButton').textContent === 'Hide'`, 'the resolved threads listed');
+await evaluate(`(document.getElementById('threadsButton').click(), true)`);
 await until(`(() => {
   const fold = [...document.querySelectorAll('#editor .view-zones .thread .settledFold')].find(fold => fold.textContent.includes('RESOLVED since'));
   if (fold && !fold.open) {

@@ -1567,8 +1567,9 @@ function drawRenderedThreads(isForced = false) {
   // that block: one of another block is another place's, and its icon there shows it.
   const stepped = !renderedView.block && all.find(thread => thread.id === state.thread);
   const threads = stepped ? all.filter(thread => threadBlock(thread) === threadBlock(stepped)) : all;
-  // A thread's draft of a reply is drawn in its box, and drawn anew with it.
-  const drawing = JSON.stringify([threads.map(thread => [thread, state.threads.find(other => other.id === thread.replied)]), writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), state.threads.length]);
+  // A thread's draft of a reply is drawn in its box, and drawn anew with it; and its place among the threads
+  // stepped through, as those change.
+  const drawing = JSON.stringify([threads.map(thread => [thread, state.threads.find(other => other.id === thread.replied)]), writing?.thread, writing?.target, state.delivery, state.agent, state.thread, draftEdit.id, isShut, currentAt(), threads.map(thread => shell.threadSteps(thread).outerHTML)]);
   if (!isForced && drawing === state.renderedDrawn) {
     return;
   }

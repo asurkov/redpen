@@ -2667,12 +2667,12 @@ class Revisions(unittest.TestCase):
         got = json.loads(answer.getvalue())
         self.assertEqual((got['count'], got['left'], 'Why upper case?' in got['text']), (3, 1, False))
 
-    def test_the_listing_says_whether_a_push_can_reach_github(self):
+    def test_the_review_drawer_is_told_whether_a_push_can_reach_github(self):
         with mock.patch.dict(os.environ):
             os.environ.pop('GITHUB_TOKEN', None)
-            self.assertIs(self.rv.listing()['canPush'], False)
+            self.assertIs(self.rv.outline_shown()['review']['canPush'], False)
         with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 'test'}):
-            self.assertIs(self.rv.listing()['canPush'], True)
+            self.assertIs(self.rv.outline_shown()['review']['canPush'], True)
 
     def test_the_agent_drafts_comments_on_a_pr_for_the_user_by_a_command(self):
         added = self.committed({'long.md': ''.join(f'l{n}\n' for n in range(1, 21)) + 'shared\nmore\n'}, on=self.head)
@@ -3112,8 +3112,8 @@ class GerritChange(unittest.TestCase):
         self.assertEqual((files['COMMIT_MSG']['prAnchor'], files['a.cc']['prAnchor']), ('/COMMIT_MSG', 'a.cc'))
         listing = self.rv.listing()
         at = 'https://gerrit.example.com/c/proj/src/+/77'
-        self.assertEqual([listing[name] for name in ('title', 'delivery', 'forge', 'pr', 'prUrl', 'prFilesUrl', 'prTitle', 'prState', 'canPush')],
-                         ['proj/src#77', 'gerrit', 'gerrit', 'proj/src#77', at, f'{at}/3', 'Add things', 'open', False])
+        self.assertEqual([listing[name] for name in ('title', 'delivery', 'forge', 'pr', 'prUrl', 'prFilesUrl', 'prTitle', 'prState')],
+                         ['proj/src#77', 'gerrit', 'gerrit', 'proj/src#77', at, f'{at}/3', 'Add things', 'open'])
         links = [option['text'] for option in review.copy_options(str(self.top / 'a.cc'), self.rv.source.listing_extra(), self.rv.source.forge) if option['id'] == 'pr']
         self.assertEqual(links, [f'{at}/3/a.cc'])
 
@@ -3155,7 +3155,7 @@ class GerritChange(unittest.TestCase):
         at = 'https://gerrit.example.com/c/proj/src/+/77'
         self.assertEqual([draft.get(name) for name in ('start', 'end', 'quote', 'goesTo', 'replyTo', 'replyToAuthor', 'lineUrl')],
                          [4, 4, 'three', 'Gerrit', 'gr-c4', 'rick', f'{at}/comment/c4/'])
-        self.assertEqual((listing['toPush'], listing['canPush']), (1, False))
+        self.assertEqual(listing['toPush'], 1)
         on_line = self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
         self.assertEqual(next(each for each in self.rv.listing()['threads'] if each['id'] == on_line['id'])['lineUrl'], f'{at}/3/b.cc#1')
         got = self.rv.source.drafts_text()
@@ -4070,7 +4070,7 @@ class GerritChange(unittest.TestCase):
 
     def test_with_no_sign_in_nothing_is_pushed_to_gerrit_and_nothing_is_ever_submitted_there(self):
         self.rv.comment({'key': listed(self.rv)['b.cc']['key'], 'side': 'disk', 'start': 1, 'end': 1, 'quote': 'B1', 'text': 'Why?'})
-        self.assertFalse(self.rv.listing()['canPush'])
+        self.assertFalse(self.rv.outline_shown()['review']['canPush'])
         got = self.rv.source.push(threading.Lock())
         self.assertEqual(got['pushed'], 0)
         self.assertIn('no Gerrit credential for gerrit.example.com', got['error'])
@@ -4104,7 +4104,7 @@ class GerritChange(unittest.TestCase):
             return {'id': f'd{len(calls)}'}
         signed = mock.patch.dict(os.environ, {'REDPEN_GERRIT_TOKEN': 'test'})
         with signed, mock.patch.object(self.gerrit, 'asked', asked):
-            self.assertTrue(self.rv.listing()['canPush'])
+            self.assertTrue(self.rv.outline_shown()['review']['canPush'])
             got = self.rv.source.push(threading.Lock())
         self.assertEqual((got['pushed'], got['left'], got['error'], got['url']), (5, [], None, 'https://gerrit.example.com/c/proj/src/+/77'))
         self.assertEqual({call[3] for call in calls}, {'test'})

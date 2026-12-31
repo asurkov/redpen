@@ -1015,8 +1015,8 @@ body.unfocused .changeBar.current::after {
   background-color: var(--vscode-editor-findMatchBackground);
 }
 
-/* ‹ and › round the count of threads, or the place of the one in sight: one control, framed as the tabs are,
-   then how many are answered and waiting; one group, which goes to the bar's next row whole. */
+/* ‹ and › round the counts of threads, those to do and all, or the place of the one in sight: one control,
+   framed as the tabs are, then how many are not sent; one group, which goes to the bar's next row whole. */
 #threadSteps {
   display: flex;
   flex: none;
@@ -1048,38 +1048,51 @@ body.unfocused .changeBar.current::after {
   padding: 2px 6px;
 }
 
-/* The count and the place in one cell, the one not shown hidden but taking its room: the control is as
-   wide as the wider of them and does not move as a step shows the place or a step to a change hides it. */
-#threadsButton {
+/* The threads to do and all of them, the count listed and stepped through marked. Each one's count and place in
+   one cell, the one not shown hidden but taking its room: the control is as wide as the wider of them and does
+   not move as a step shows the place or a step to a change hides it. */
+#threadStepper :is(#todoButton, #threadsButton) {
   display: inline-grid;
-  padding: 2px 6px;
-  border-inline: 1px solid var(--line);
+  padding: 2px 8px;
+  border-right: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-#threadCount,
-#threadPlace {
-  grid-area: 1 / 1;
-}
-
-#threadsButton:not(.placed) #threadPlace,
-#threadsButton.placed #threadCount {
-  visibility: hidden;
-}
-
-#threadTally {
-  color: var(--dim);
-  white-space: nowrap;
-}
-
-#threadTally:empty {
+#threadStepper #todoButton[hidden] {
   display: none;
 }
 
-#threadTally .needs {
-  color: var(--needs);
+#threadStepper #previousThread {
+  border-right: 1px solid var(--line);
+}
+
+#threadStepper .threadCount,
+#threadStepper .threadPlace {
+  grid-area: 1 / 1;
+}
+
+#threadStepper button:not(.placed) > .threadPlace,
+#threadStepper button.placed > .threadCount {
+  visibility: hidden;
+}
+
+#threadStepper button.chosen {
+  background: var(--chosen);
+}
+
+/* In the colour of what waits on the user, where any does; else, all of it to post, in its. */
+#todoButton {
+  color: var(--waits);
   font-weight: 600;
+}
+
+#todoButton.needs {
+  color: var(--needs);
+}
+
+#unsentButton {
+  white-space: nowrap;
 }
 
 @keyframes awaitedPulse {
@@ -1615,7 +1628,7 @@ button.commitFile.out:hover:not(:disabled) {
   gap: 6px;
 }
 
-/* Under the review's text, what goes to GitHub with it, a way to Comments in its words. */
+/* Under the review's text, the steps left till it is on GitHub, each count a way to the first of its drafts. */
 #outline .reviewFoot .going {
   color: var(--dim);
 }
@@ -1639,12 +1652,6 @@ button.commitFile.out:hover:not(:disabled) {
 
 #commentList li.unsent {
   border-left-style: dashed;
-}
-
-/* Resolved · N, shown: pressed. */
-#resolvedButton[aria-pressed='true'] {
-  color: var(--text);
-  background: var(--hover);
 }
 
 #commentList li[data-turn='needs'] {
@@ -2135,8 +2142,7 @@ body.docPage #fileCounts:empty {
 }
 
 /* The doc page's buttons, once the bar has shed what it can (below), go on as many rows as they need,
-   right, each group whole, never past the bar's edge; the last, Review and ⋯, one group, end the last
-   row, in sight at any width. */
+   right, each group whole, never past the bar's edge. */
 body.docPage #fileButtons {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -2144,10 +2150,21 @@ body.docPage #fileButtons {
   min-width: 0;
 }
 
-/* What the bar sheds before its buttons wrap, the least needed first (fitFileBar() in page.js). */
-#fileBar.shedAnswered #threadTally .done,
+/* Short of room for one row (fitFileBar() in page.js), two: the doc and what it is of, with Review and ⋯ at their
+   end, in sight at any width, and under them the buttons. */
+body.docPage #fileBar.twoRows #reviewButtons {
+  order: 1;
+  margin-left: auto;
+}
+
+body.docPage #fileBar.twoRows #fileButtons {
+  order: 2;
+  flex: 1 0 100%;
+}
+
+/* What the bar sheds before its buttons wrap in their own row, the least needed first; both are in ⋯ then. */
 #fileBar.shedCopy #copyButton,
-#fileBar.shedWords #pushButton .spare {
+#fileBar.shedFind #fileActions .finds {
   display: none;
 }
 
@@ -2280,18 +2297,6 @@ body:not(.docPage) #prLink,
 #prLink .short,
 #title .short {
   display: none;
-}
-
-/* How many of the drafts Push or Copy takes are the agent's, not accepted (drawPush() in page.js): said in
-   the doc page's bar while it has the room, as the Review drawer's To GitHub says it at any width. */
-#pushButton .unaccepted {
-  display: none;
-}
-
-@container fileBar (min-width: 1100px) {
-  #pushButton .unaccepted {
-    display: inline;
-  }
 }
 
 /* From 1280 px down, so that a doc's name is whole beside the PR's versions too. */

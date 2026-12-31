@@ -19,13 +19,11 @@
 // going into the review's text; lineUrl(filesUrl, anchor, lines), where a file is among the change's files
 // there (the listing's prFilesUrl, the file's prAnchor), at lines of it, [L, the base's, or R, the head's,
 // first, last], as its line_url() on the server makes it.
-// And its words: send, how a draft leaves here, submitted, how a review does there; pushTitle, what Push does,
-// pushNeeds, what it needs where the server cannot (the listing's canPush), and byHand, how the drafts are
-// then posted; heldIn and holding, where a pushed draft waits, as a place and as what has it, pushed(inText),
-// that it does, and thenWay, the toast's way there; copiesAll, whether Copy N drafts stands in Push's place
-// where it cannot: a PR's review takes them all as one text in its body, while a CL's replies are posted each
-// in its own thread, which a draft's own Copy serves, and one text of them all pasted in the CL's Reply would
-// answer no thread; readyTitle, what becomes of a draft that is the user's to send, accepted or written by
+// And its words: send, how a draft leaves here, submitted, how a review does there; pushTitle, what Push does;
+// pushNeeds, why the server cannot push (the review's canPush), and
+// byHand, what is left to do there once the drafts are posted by hand; heldIn and holding, where a pushed draft
+// waits, as a place and as what has it, pushed(inText), that it does, and thenWay, the toast's way there;
+// readyTitle, what becomes of a draft that is the user's to send, accepted or written by
 // them; goes(inText), what becomes of a draft (inText as goesWords() in editor.js takes it); ranged, how lines
 // are picked there for a suggestion on several; settled(resolved, word), what a settling did: {said, undo: the
 // word of the way back, where there is one}.
@@ -33,13 +31,13 @@ const place = own => ({ at: 'on', who: author => author, settling: () => [], qui
 
 export const forges = {
   github: place({
-    name: 'GitHub', change: 'PR', version: 'push', takesReview: true, needsLines: true, copiesAll: true, send: 'push', submitted: 'submitted',
+    name: 'GitHub', change: 'PR', version: 'push', takesReview: true, needsLines: true, send: 'push', submitted: 'submitted',
     who: author => `@${author}`,
     lineUrl: (filesUrl, anchor, [side, start, end] = []) => `${filesUrl}#${anchor}${side ? `${side}${start}${end > start ? `-${side}${end}` : ''}` : ''}`,
     heldIn: 'in your pending review on GitHub', holding: 'your pending review on GitHub has', thenWay: 'Submit it there ↗',
-    pushTitle: 'Send your comments to the PR as your pending review, which GitHub shows you alone until you submit it there',
-    pushNeeds: 'Push, which sends them as your pending review, needs a GITHUB_TOKEN in the environment of redpen\'s server',
-    byHand: 'To post the review by hand, copy its text and its comments together with Copy text + drafts above, each draft with the link to its thread or its lines, and post them on the PR.',
+    pushTitle: 'Send the text and the comments to your pending review, which GitHub shows you alone until you submit it there',
+    pushNeeds: 'redpen\'s server has no GITHUB_TOKEN, so it cannot send them itself.',
+    byHand: 'submit the review on GitHub',
     pushed: inText => `In your pending review${inText ? '\'s text' : ''} on GitHub: submit it there`,
     goes: inText => `A draft until Push sends it to your pending review on GitHub${!inText ? ''
       : `, in the review's text: ${inText === 'lines' ? 'no hunk of the PR\'s diff has these lines' : 'it is on no lines of the PR\'s diff'}`}`,
@@ -49,13 +47,13 @@ export const forges = {
     settled: resolved => ({ said: resolved ? 'Resolved on GitHub' : 'Reopened on GitHub', undo: resolved ? 'Reopen' : null }),
   }),
   gerrit: place({
-    name: 'Gerrit', change: 'CL', version: 'patch set', takesReview: false, needsLines: false, copiesAll: false, send: 'post', submitted: 'sent',
+    name: 'Gerrit', change: 'CL', version: 'patch set', takesReview: false, needsLines: false, send: 'post', submitted: 'sent',
     // At the first of the lines, the base's with a b before it.
     lineUrl: (filesUrl, anchor, [side, start] = []) => `${filesUrl}/${anchor}${side ? `#${side === 'L' ? 'b' : ''}${start}` : ''}`,
     heldIn: 'among your drafts on Gerrit', holding: 'your drafts on Gerrit have', thenWay: 'Send them there ↗',
     pushTitle: 'Save your comments on the CL as drafts of yours, which Gerrit shows you alone until you send them there (Reply)',
-    pushNeeds: 'Push, which saves them as your drafts on the CL, is parked: it needs REDPEN_GERRIT_PUSH in the environment of redpen\'s server, and depot_tools\' sign-in to Gerrit (git-credential-luci)',
-    byHand: 'To post them by hand, copy each with its own Copy and paste it in its thread or at its lines on Gerrit.',
+    pushNeeds: 'redpen\'s server has no REDPEN_GERRIT_PUSH, or no sign-in to Gerrit (git-credential-luci), so it cannot send them itself.',
+    byHand: 'send them on Gerrit, with Reply',
     pushed: () => 'Among your drafts on Gerrit: send them there (Reply)',
     // On no line there: made on lines an older patch set had, which the CL has no more.
     goes: inText => (inText === 'lines' ? 'A draft for Gerrit until you post it there: the CL has these lines no more, so Push leaves it; copy it into your Reply'

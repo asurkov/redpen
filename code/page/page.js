@@ -88,9 +88,11 @@ const state = {
   // Whether the reader stepped on from that thread to a change: its place among the threads shows no more
   // (threadPlace()), and ‹ and › still go on from it.
   isThreadLeft: false,
-  // A PR review's drafts for GitHub that a push would send, and whether the server can push (drawPush()).
+  // Whether the user pressed the count of all the threads, to list and step through them all though some are
+  // to do (isSteppingAll()): kept till the page is loaded again.
+  isAllChosen: false,
+  // A PR review's drafts for GitHub that a push would send.
   toPush: 0,
-  canPush: true,
   // The open file: its key, what the server sent for it, its signature then, and whether the editor
   // shows its two texts.
   key: null,
@@ -796,9 +798,7 @@ async function takeListing(read) {
   byId('commitButton').hidden = listing.canCommit === false || !listing.hasToCommit;
   // A PR review's drafts for GitHub not pushed as they read: Push sends them.
   state.toPush = listing.toPush || 0;
-  state.canPush = listing.canPush !== false;
   state.reviewTextStamp = listing.reviewTextStamp || '';
-  drawPush();
   drawGoogleDocs(listing.gdocs);
   // Scoped to a patch (review.py --scope): the header says so, and shows all of the work on a click.
   byId('scopeButton').hidden = !listing.scope;
@@ -1228,7 +1228,7 @@ async function drawFile(file, key, place, signal) {
   modeButtons(modeHome, modes);
   // A view's own Find, in reach of a click: Cmd+F does not reach the page while the app's chat has the keys.
   if (shown?.find) {
-    iconed(button(byId('fileActions'), 'Find', () => shown.find(), 'quiet iconOnly'), 'find').title = 'Find: look for words in the doc (Cmd+F)';
+    iconed(button(byId('fileActions'), 'Find', () => shown.find(), 'quiet iconOnly finds'), 'find').title = 'Find: look for words in the doc (Cmd+F)';
   }
   if (isShown && !state.isDocPage) {
     const revise = () => state.shown.reviseFile(diffView.fileTarget());
@@ -1273,12 +1273,11 @@ function layPage() {
   if (isDoc) {
     // The versions beside what they are of, the PR, after the doc's own name.
     byId('prLink').after(byId('versionButton'));
-    // Before the bar's end, Review and ⋯, which stay together and in sight where the others wrap (page.css).
-    byId('reviewButtons').before(byId('threadSteps'), byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+    byId('fileButtons').append(byId('threadSteps'), byId('commitButton'), byId('publishButton'), byId('refreshButton'));
   } else {
     byId('title').after(byId('versionButton'));
     byId('acceptAllButton').before(byId('threadSteps'));
-    byId('overviewButton').before(byId('commitButton'), byId('pushButton'), byId('publishButton'), byId('refreshButton'));
+    byId('overviewButton').before(byId('commitButton'), byId('publishButton'), byId('refreshButton'));
   }
   layReviewButton();
 }
@@ -1473,6 +1472,10 @@ function docMenu() {
   // Copy, where the bar, short of room, shed it (fitFileBar()): its menu, from ⋯.
   if (byId('fileBar').classList.contains('shedCopy') && !byId('copyButton').hidden) {
     items.push({ label: 'Copy…', title: byId('copyButton').title, act: () => setTimeout(() => openCopy(byId('moreButton'))) });
+  }
+  // And Find, shed after it.
+  if (byId('fileBar').classList.contains('shedFind') && state.shown?.find) {
+    items.push({ label: 'Find…', note: 'Cmd+F', title: 'Look for words in the doc', act: () => setTimeout(() => state.shown.find()) });
   }
   const words = { accept: 'Accept all of this doc', unaccept: 'Unaccept all of this doc' };
   const actions = file ? [...(file.pending ? fileActionsOf(views.pending) : []), ...(file.accepted ? fileActionsOf({ fileActions: acceptedFileActions }) : [])] : [];
@@ -2082,21 +2085,75 @@ function threadWord(count) {
   return `${forgeOf(state.delivery) ? 'comment' : 'thread'}${count === 1 ? '' : 's'}`;
 }
 
+// The threads the user has something to do with: a draft to accept or to redo, a thread to resolve, and a draft to
+// post, which waits on nobody but is posted by the user. Not one that waits for the agent or is on the forge.
+const todoThreads = () => orderedThreads().filter(thread => (({ level, count }) => level === 'needs' || count === 'to post')(turnOf(thread)));
+
+// Whether the page lists and steps through all the threads, not those to do alone: as the user chose, and where
+// none is to do.
+const isSteppingAll = () => state.isAllChosen || !todoThreads().length;
+
+// The threads the page lists and steps through, of those two; withReplies, each one's draft of a reply after it.
+function steppedThreads(withReplies = false) {
+  if (isSteppingAll()) {
+    return orderedThreads(withReplies);
+  }
+  const ids = new Set(todoThreads().map(thread => thread.id));
+  return orderedThreads(withReplies).filter(thread => ids.has(thread.id) || ids.has(thread.replyTo));
+}
+
+// How many threads are at each step, in the words of their chips, what waits on the user first: ['3 to accept',
+// '2 to post'].
+function countedTurns(threads) {
+  const turns = threads.map(turnOf);
+  const words = new Set(['needs', 'waits'].flatMap(level => turns.filter(turn => turn.level === level).map(turn => turn.count)));
+  return [...words].map(word => `${turns.filter(turn => turn.count === word).length} ${word}`);
+}
+
+// What the threads' two counts read: those to do, by what they are where all are one thing, and all of them.
+function threadCounts() {
+  const todo = todoThreads();
+  const told = countedTurns(todo);
+  const count = orderedThreads().length;
+  return { todo: told.length > 1 ? `${todo.length} to do` : told.join(), all: `${count} ${threadWord(count)}` };
+}
+
 // The place of the thread last stepped to among the threads, in the order they are stepped through
 // ("2 of 3"); '' once it is gone, with none stepped to yet, or once the reader stepped on to a change.
 function threadPlace() {
-  const threads = orderedThreads();
+  const threads = steppedThreads();
   const index = state.isThreadLeft ? -1 : threads.findIndex(thread => thread.id === state.thread);
   return index < 0 ? '' : `${index + 1} of ${threads.length}`;
 }
 
-// The count of threads pressed: their list, shown or put away. A PR review's comments are listed in their
-// own drawer, Comments; another review's threads in the strip at the bottom.
-function toggleThreadsList() {
+// A PR review's comments are listed in their own drawer, Comments; another review's threads in the strip at the
+// bottom.
+const isThreadsListShown = () => !byId(state.isPrReview ? 'comments' : 'waitingList').hidden;
+
+// A count of threads pressed, of those to do or of all (isAll): its list shown, and ‹ and › step through it from
+// then on; the one listed pressed again, the list put away.
+function pressThreads(isAll) {
   if (!state.isPrReview) {
     return toggleWaitingList();
   }
-  return queued(() => (byId('comments').hidden ? showDrawer('comments') : closeDrawer('comments')));
+  return queued(async () => {
+    if (isAll === isSteppingAll() && isThreadsListShown()) {
+      return closeDrawer('comments');
+    }
+    chooseThreads(isAll);
+    await showDrawer('comments');
+  });
+}
+
+// Lists and steps through all the threads, or those to do alone. All is no choice where none is to do: those that
+// come are shown as they come.
+function chooseThreads(isAll) {
+  if (isAll !== isSteppingAll()) {
+    state.isAllChosen = isAll;
+    drawProgress();
+    // The boxes' own ‹ and ›, with the place between them.
+    drawThreads();
+  }
 }
 
 // Shows a thread: its file at its lines, in a view that has the text it is on.
@@ -2208,32 +2265,45 @@ function threadFromPlace(threads, direction) {
     : threads.findLast(thread => isBehind(thread) === true) || threads.at(-1);
 }
 
-// Steps to the next or previous thread, through every file's, round the ends: from the one last stepped
-// to, or from the thread whose ‹ or › was pressed (from, its id); with none, from the reader's place, to
-// the first thread at or after it, or the last before it.
+// Steps to the next or previous of the threads stepped through (steppedThreads()), through every file's, round
+// the ends: from the one last stepped to, or from the thread whose ‹ or › was pressed (from, its id), though it
+// is not among them itself, as one just accepted; with none, from the reader's place, to the first thread at or
+// after it, or the last before it.
 function stepThread(direction, from = state.thread) {
   return queued(async () => {
-    const threads = orderedThreads();
+    const threads = steppedThreads();
     if (!threads.length) {
       return toast('No thread is open.');
     }
-    const index = threads.findIndex(thread => thread.id === from);
-    const turn = direction === 'next' ? 1 : threads.length - 1;
-    await showThread(index < 0 ? threadFromPlace(threads, direction) : threads[(index + turn) % threads.length]);
+    const all = orderedThreads();
+    const at = all.findIndex(thread => thread.id === from);
+    if (at < 0) {
+      return showThread(threadFromPlace(threads, direction));
+    }
+    // From the one after it round to itself, or back so.
+    const round = [...all.slice(at + 1), ...all.slice(0, at + 1)];
+    const isStepped = thread => threads.some(({ id }) => id === thread.id);
+    await showThread(direction === 'next' ? round.find(isStepped) : [...round.slice(0, -1).reverse(), all[at]].find(isStepped));
   });
 }
 
+// What a step goes to, in the words of ‹'s and ›'s tooltips.
+const steppedWord = () => (isSteppingAll() ? threadWord(1) : 'to do');
+
 // An open thread's ‹ and ›, beside its Close: to the previous and the next thread from this one, as the
-// bar's ‹ and › step (stepThread()), its place among them between the two ("2 of 3"). None while it is the
-// only one.
+// bar's ‹ and › step (stepThread()), its place among them between the two ("2 of 3"), where it is one of them.
+// None while there is no other.
 function threadStepsOf(thread) {
-  const threads = orderedThreads();
+  const threads = steppedThreads();
+  const index = threads.findIndex(other => other.id === thread.id);
   const steps = document.createElement('span');
   steps.className = 'threadSteps';
-  if (threads.length > 1) {
-    button(steps, '‹', () => stepThread('previous', thread.id), 'quiet').title = `Previous ${threadWord(1)} (Shift+t)`;
-    steps.append(span('stepPlace', `${threads.findIndex(other => other.id === thread.id) + 1} of ${threads.length}`));
-    button(steps, '›', () => stepThread('next', thread.id), 'quiet').title = `Next ${threadWord(1)} (t)`;
+  if (threads.some(other => other.id !== thread.id)) {
+    button(steps, '‹', () => stepThread('previous', thread.id), 'quiet').title = `Previous ${steppedWord()} (Shift+t)`;
+    if (index >= 0) {
+      steps.append(span('stepPlace', `${index + 1} of ${threads.length}`));
+    }
+    button(steps, '›', () => stepThread('next', thread.id), 'quiet').title = `Next ${steppedWord()} (t)`;
   }
   return steps;
 }
@@ -2486,46 +2556,48 @@ function acceptAll() {
   });
 }
 
-// Whether the page still looks for changed files; and the threads, with how many are at each step
-// (threadTurn()). How far the review is the tabs say, Pending against All: a count
+// Whether the page still looks for changed files; and the threads, those to do and all of them. How far the
+// review is the tabs say, Pending against All: a count
 // of the reviewed files here as well said it twice, and read as a place for review comments.
 function drawProgress() {
   byId('progress').textContent = state.isScanning ? 'looking for changed files…' : '';
-  const threads = orderedThreads();
-  const count = threads.length;
   // Comments written and not sent, in a PR's review: its Comments drawer lists them (elsewhere the strip does).
   const unsent = state.isPrReview ? unsentList().length : 0;
-  // Shown with no thread too where some are resolved on the forge: Resolved · N, at its end, brings them back;
-  // and where some are not sent, which the Comments drawer it opens lists.
-  byId('threadSteps').hidden = !count && !unsent && !state.allThreads.some(thread => thread.isResolved);
-  // One control, ‹ and › round a way to the threads' list (toggleThreadsList()): it reads their count
-  // ("12 comments") till a step, then the place of the one in sight ("3 of 12"), so that a step shows even
-  // where the next thread is in the same change, and the count again once a step to a change leaves it.
-  // Both words are in it, one hidden (page.css), so it is as wide as the wider and nothing moves.
-  const counting = byId('threadsButton');
-  // What it shows or hides: the Comments drawer, whose own aria-expanded the drawers keep, or the strip's list.
-  counting.setAttribute('aria-controls', state.isPrReview ? 'comments' : 'waitingList');
-  if (!state.isPrReview) {
-    counting.setAttribute('aria-expanded', String(!byId('waitingList').hidden));
-  }
+  // Shown with no thread too where some are resolved on the forge, or not sent: the drawer it opens has them.
+  byId('threadSteps').hidden = !state.threads.length && !unsent && !state.allThreads.some(thread => thread.isResolved);
+  // One control, ‹ and › round two counts, "5 to do" and "12 comments", each a way to its list (pressThreads()).
+  // The one stepped through is marked where there are both, and after a step reads the place of the one in sight
+  // in its stead ("3 of 12"), so that a step shows even where the next thread is in the same change, and the count
+  // again once a step to a change leaves it. Both words are in it, one hidden (page.css), so it is as wide as the
+  // wider and nothing moves.
+  const todo = todoThreads();
+  const counts = threadCounts();
+  const isAll = isSteppingAll();
+  const isShown = isThreadsListShown();
   const place = threadPlace();
-  byId('threadCount').textContent = `${count} ${threadWord(count)}`;
-  byId('threadPlace').textContent = place;
-  counting.classList.toggle('placed', !!place);
-  counting.title = `${place ? `The ${threadWord(1)} in sight, ${place}. ` : ''}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
-  // After the control, apart from it, as it stays whatever is stepped to: how many threads are at each step, each
-  // counted once, in the words of its chip; what waits on the user first and in its colour, what is over last,
-  // the first the doc page's bar sheds, short of room (fitFileBar()).
-  const turns = threads.map(turnOf);
-  const counted = ['needs', 'waits', 'done'].flatMap(level => {
-    const ofLevel = turns.filter(turn => turn.level === level && turn.count);
-    const words = [...new Set(ofLevel.map(turn => turn.count))].map(word => [level, ofLevel.filter(turn => turn.count === word), word]);
-    return level === 'waits' && unsent ? [...words, [level, { length: unsent }, 'not sent']] : words;
-  });
-  byId('threadTally').replaceChildren(...counted.map(([level, { length, 0: turn }, word], index) =>
-    Object.assign(span(level, `${index ? ', ' : ''}${length} ${word}`), { title: length === 1 && turn?.title || '' })));
-  byId('previousThread').title = `Previous ${threadWord(1)} (Shift+t)`;
-  byId('nextThread').title = `Next ${threadWord(1)} (t)`;
+  for (const [id, words, isStepped] of [['todoButton', counts.todo, !isAll], ['threadsButton', counts.all, isAll]]) {
+    const made = byId(id);
+    made.querySelector('.threadCount').textContent = words;
+    made.querySelector('.threadPlace').textContent = isStepped ? place : '';
+    made.classList.toggle('placed', isStepped && !!place);
+    made.classList.toggle('chosen', isStepped && (todo.length > 0 || state.isPrReview && isShown));
+    // What it shows or hides: the Comments drawer, or the strip's list.
+    made.setAttribute('aria-controls', state.isPrReview ? 'comments' : 'waitingList');
+    made.setAttribute('aria-expanded', String(isStepped && isShown));
+  }
+  const inSight = place ? `The ${threadWord(1)} in sight, ${place}. ` : '';
+  byId('todoButton').hidden = !todo.length;
+  byId('todoButton').classList.toggle('needs', todo.some(thread => turnOf(thread).level === 'needs'));
+  byId('todoButton').title = `${isAll ? '' : inSight}${countedTurns(todo).join(', ')}. Lists these alone, and ‹ › step through them`;
+  byId('threadsButton').title = todo.length ? `${isAll ? inSight : ''}All the ${threadWord(2)}, the answered too. Lists them, and ‹ › step through them`
+    : `${inSight}Shows or hides the ${threadWord(2)}' list, ${state.isPrReview ? 'in the Comments drawer' : 'at the bottom of the page'}`;
+  byId('previousThread').title = `Previous ${steppedWord()} (Shift+t)`;
+  byId('nextThread').title = `Next ${steppedWord()} (t)`;
+  byId('unsentButton').hidden = !unsent;
+  byId('unsentButton').textContent = `${unsent} not sent`;
+  byId('unsentButton').title = `Written here and not sent: opens ${unsent > 1 ? 'the last one' : 'it'}`;
+  // The drawer's title is the count it lists.
+  byId('commentsTitle').textContent = isAll ? counts.all : counts.todo;
 }
 
 // What the list and the waiting comments were last drawn from: a poll that found nothing new
@@ -3270,7 +3342,7 @@ function reviewParts(review) {
   const editing = state.textEdit;
   if (!editing) {
     if (review.body) {
-      button(head, 'Copy', () => copyReviewText(review.body), 'quiet').title = `Copy the review's text as written, to paste on ${forge().name}`;
+      button(head, `Copy & open on ${forge().name} ↗`, () => copyReviewText(review.body), 'quiet').title = `Copy the review's text as written and open the ${forge().change} on ${forge().name}, to paste it there`;
     }
     button(head, 'Edit', () => editReviewText(review.body), 'quiet').title = review.body ? 'Edit the review\'s text' : 'Write the review\'s text yourself';
   }
@@ -3322,46 +3394,54 @@ const reviewEvents = {
   REQUEST_CHANGES: { label: 'Request changes', as: 'as a request for changes', note: 'to be addressed before it is merged' },
 };
 
-// Under a PR review's text, what goes to GitHub with it: how many drafts, how many GitHub has not as they
-// read, Copy text + N drafts to post them by hand, and the way to their list (Comments). Then how they
+// Under a PR review's text, the steps left till the review is on GitHub, in the words of the comments' chips:
+// how many drafts to accept and to post, each count a way to the first of them (goingLink()). Then how they
 // leave. With a token: Submit, as a comment, an approval or a request for changes, which pushes them and
 // submits the review, on a second click, as a submitted review is not taken back; and Push as pending,
-// which leaves it for you to submit there. Without one, the way to post them by hand.
+// which leaves it for you to submit there. Without one, each by its own Copy & open, and the review
+// submitted there. Last, with a token or without, all of them as one text (copyDrafts()).
 let footDrawn = '';
+// What that part is drawn from.
+const stepsLeft = () => JSON.stringify([state.toPush, state.reviewTextStamp, draftThreads().map(thread => [Boolean(thread.replyTo), turnOf(thread).count]), unacceptedDrafts(true)]);
 function reviewFoot(review, count) {
-  footDrawn = JSON.stringify([state.toPush, state.reviewTextStamp, count, unacceptedDrafts(true)]);
+  footDrawn = stepsLeft();
   const foot = document.createElement('section');
   foot.className = 'item reviewFoot';
   const head = foot.appendChild(document.createElement('div'));
   head.className = 'itemHead';
   head.append(span('title', `To ${forge().name}`));
-  if (state.toPush && forge().copiesAll) {
-    // Asked for as the drafts change, so that the copy on its click need not wait.
-    draftsText();
-    button(head, `${copyDraftsLabel()}${unacceptedNote()}`, copyDrafts, 'quiet').title = copyDraftsTitle();
-  }
-  const going = foot.appendChild(document.createElement('p'));
-  going.className = 'going';
+  const say = (...words) => foot.appendChild(Object.assign(document.createElement('p'), { className: 'going' })).append(...words);
   const unaccepted = unacceptedDrafts(true);
   const pending = count - state.toPush - unaccepted;
-  going.append(!count ? `No draft for ${forge().name} yet: the text goes alone. `
-    : `${count} draft${count === 1 ? '' : 's'} for ${forge().name}${state.toPush ? `, ${state.toPush} to ${forge().send}` : ''}${unaccepted ? `, ${unaccepted} of ${state.agent}'s to accept first` : ''}${pending > 0 ? `, ${pending} pending there` : ''}. `);
-  const listing = going.appendChild(document.createElement('a'));
-  listing.href = '#';
-  listing.textContent = 'Comments';
-  listing.title = `The list of the ${forge().change}'s comments, each a way to its lines`;
-  listing.addEventListener('click', event => {
-    event.preventDefault();
-    queued(() => showDrawer('comments'));
-  });
-  going.append(' lists them.');
+  if (!count) {
+    say(`No draft for ${forge().name} yet: the text goes alone.`);
+  }
+  if (unaccepted) {
+    say(goingLink(unaccepted, 'to accept'), ' first');
+  }
+  if (state.toPush) {
+    say(goingLink(state.toPush, 'to post'), review.canPush ? '' : `, each with its own Copy & open on ${forge().name} ↗`);
+  }
+  if (pending > 0) {
+    say(`${pending} pending on ${forge().name}`);
+  }
+  if (!review.canPush) {
+    say(`Then ${forge().byHand}${review.body ? ', with the text above' : ''}`);
+    foot.append(Object.assign(document.createElement('p'), { className: 'none', textContent: forge().pushNeeds }));
+  }
   const row = foot.appendChild(document.createElement('div'));
   row.className = 'foot';
+  if (state.toPush && !state.isSubmitAsked) {
+    // Asked for as the drafts change, so that the copy on its click need not wait.
+    draftsText();
+    const all = foot.appendChild(document.createElement('div'));
+    all.className = 'foot';
+    button(all, 'Copy all as one text', copyDrafts, 'quiet').title = `Copy ${state.reviewTextStamp ? 'the review\'s text, then ' : ''}the ${state.toPush} to post, each with its place linked, its quote and its text, as one Markdown text: for one comment on the ${forge().change}, a chat or a mail`;
+    if (draftThreads().some(thread => thread.replyTo && turnOf(thread).count === 'to post')) {
+      all.append(span('going', 'a reply then misses its thread'));
+    }
+  }
   if (!review.canPush) {
-    row.before(Object.assign(document.createElement('p'), {
-      className: 'none',
-      textContent: `${forge().pushNeeds}. ${forge().byHand}`,
-    }));
     row.append(span('spring', ''));
     if (state.pr) {
       button(row, `Open the ${forge().change} ↗`, () => openApart(state.pr.filesUrl || state.pr.url), 'quiet').title = `The ${forge().change}'s files on ${forge().name}, where a review is written and ${forge().submitted}`;
@@ -3370,7 +3450,7 @@ function reviewFoot(review, count) {
   }
   if (!forge().takesReview) {
     // A forge that takes the drafts each as a draft of its own, sent there by the user: Push alone, of those it
-    // has not as they read, as the bar's (drawPush()).
+    // has not as they read.
     if (!state.toPush) {
       row.remove();
       return foot;
@@ -3408,8 +3488,29 @@ function reviewFoot(review, count) {
   choosing.setAttribute('aria-haspopup', 'menu');
   button(row, 'Submit…', () => askSubmit(true), 'main').title = `Push the text and the comments to your pending review, and submit it on ${forge().name} ${event.as}: asks once more`;
   row.append(span('spring', ''));
-  button(row, 'Push as pending', push, 'quiet').title = `Send the text and the comments to your pending review, which ${forge().name} shows you alone until you submit it there`;
+  button(row, 'Push as pending', push, 'quiet').title = forge().pushTitle;
   return foot;
+}
+
+// How many drafts are at a step (word, its chip's: 'to accept'), as a way to the first of them, those to do
+// listed and stepped through from there on. The drawer goes where it stands over the doc.
+function goingLink(count, word) {
+  const made = Object.assign(document.createElement('a'), { href: '#', textContent: `${count} ${word}`, title: 'Goes to the first; › (t) to the next to do' });
+  made.addEventListener('click', event => {
+    event.preventDefault();
+    queued(async () => {
+      const first = orderedThreads().find(thread => turnOf(thread).count === word);
+      if (!first) {
+        return showDrawer('comments');
+      }
+      chooseThreads(false);
+      if (byId('overview').classList.contains('floating')) {
+        closeDrawer('overview');
+      }
+      await showThread(first);
+    });
+  });
+  return made;
 }
 
 function askSubmit(isAsked) {
@@ -3438,11 +3539,10 @@ function submitReview() {
   });
 }
 
-// The review's text as written, to paste on GitHub where the server cannot push it, or to keep.
+// The review's text as written, to paste on GitHub where the server cannot push it, or to keep; and the PR there.
 async function copyReviewText(body) {
-  const isCopied = await copied(body);
-  toast(isCopied ? 'Copied the review\'s text' : 'Copying failed: the page could not reach the clipboard',
-    isCopied && state.pr ? `Open the ${forge().change} ↗` : null, () => openApart(state.pr.filesUrl || state.pr.url));
+  const isCopied = await copyAndOpen(body, state.pr && (state.pr.filesUrl || state.pr.url));
+  toast(isCopied ? `Copied the review's text: paste it as the review's on ${forge().name}` : 'Copying failed: the page could not reach the clipboard');
 }
 
 // A PR review's drafts for GitHub, in the order the threads are stepped through.
@@ -3450,11 +3550,9 @@ const draftThreads = () => orderedThreads(true).filter(thread => thread.goesTo);
 
 // How many of a PR review's drafts for GitHub the agent made and the user has not accepted (Accept or Edit
 // at the draft's foot): of all of them, or of those your pending review has not as they read (isUnpushedOnly),
-// which stay here as the others leave by Push, Submit or Copy drafts, until accepted: where the others leave
-// says how many they are (unacceptedNote()).
+// which stay here as the others leave by Push, Submit or Copy all, until accepted.
 const unacceptedDrafts = isUnpushedOnly => state.threads.filter(thread => thread.goesTo && thread.entries[0].draftedBy
   && (!isUnpushedOnly || thread.entries[0].state === 'draft')).length;
-const unacceptedNote = () => (count => (count ? ` · ${count} not accepted` : ''))(unacceptedDrafts(true));
 
 // Marks the comment last stepped to among the Comments drawer's.
 function markComment() {
@@ -3904,20 +4002,26 @@ function fitHeader() {
   document.body.classList.toggle('splitTop', document.body.classList.contains('compactTop') && needed() > top.clientWidth);
 }
 
-// The doc page's bar, while its buttons take more than a row, sheds what it needs least, one after the
-// other (fileBarSheds, page.css): how many comments are answered, then Copy, into ⋯, then the words Push
-// or Copy drafts can do without. Short of room still, its buttons wrap. Measured from none shed at each
-// change of the bar's size or its buttons'.
-const fileBarSheds = ['shedAnswered', 'shedCopy', 'shedWords'];
+// The doc page's bar: one row where it has the room, else two (twoRows, page.css), the doc and what it is of
+// with Review and ⋯ at their end, and under them the buttons. While those take more than their row, they shed
+// what is needed least, one after the other (fileBarSheds): Copy, then Find, both into ⋯ (docMenu()). Short of
+// room still, they wrap. Measured from none shed at each change of the bar's size or its parts'.
+const fileBarSheds = ['shedCopy', 'shedFind'];
 function fitFileBar() {
   if (!state.isDocPage) {
     return;
   }
   const bar = byId('fileBar');
-  const isWrapped = () => byId('fileButtons').offsetHeight > byId('moreButton').offsetHeight * 1.5;
-  bar.classList.remove(...fileBarSheds);
+  const row = byId('moreButton').offsetHeight * 1.5;
+  bar.classList.remove('twoRows', ...fileBarSheds);
+  // In one row, the bar's end is beside the doc's name, not under it.
+  const name = byId('filePath');
+  if (byId('reviewButtons').offsetTop < name.offsetTop + name.offsetHeight && byId('fileButtons').offsetHeight < row) {
+    return;
+  }
+  bar.classList.add('twoRows');
   for (const shed of fileBarSheds) {
-    if (!isWrapped()) {
+    if (byId('fileButtons').offsetHeight < row) {
       return;
     }
     bar.classList.add(shed);
@@ -4184,11 +4288,15 @@ function drawUnsent() {
 }
 
 let commentsDrawn = '';
+const resolvedCount = () => state.allThreads.filter(thread => thread.isResolved).length;
+// What the list is drawn from: the comments the count pressed lists, those to do or all.
+const listedComments = () => JSON.stringify([steppedThreads(true), state.agent, unsentList(), isSteppingAll(), resolvedCount(), state.showResolved]);
 function renderComments() {
-  const threads = orderedThreads(true);
+  const threads = steppedThreads(true);
   const unsent = unsentRows(false);
-  commentsDrawn = JSON.stringify([threads, state.agent, unsentList()]);
-  if (!threads.length && !unsent.length) {
+  commentsDrawn = listedComments();
+  const resolved = isSteppingAll() && resolvedCount() ? [resolvedRow()] : [];
+  if (!threads.length && !unsent.length && !resolved.length) {
     const none = document.createElement('li');
     none.className = 'none';
     none.textContent = `No comment on the ${forge().change} yet. A line's Comment makes one.`;
@@ -4247,13 +4355,25 @@ function renderComments() {
     }
     row.addEventListener('click', event => !event.target.closest('button, a, .thread') && going.click());
     return row;
-  }));
+  }), ...resolved);
 }
 
-// Draws the Comments drawer anew once its comments changed (one made, deleted or pushed, GitHub's read
-// again), where it is open; and the Review drawer's To GitHub, what goes with the text, once that changed.
+// The end of the list of all the comments: how many threads are resolved on the forge, which the page leaves
+// out till Show brings them back.
+function resolvedRow() {
+  const row = Object.assign(document.createElement('li'), { className: 'none', textContent: `${resolvedCount()} resolved on ${forge().name} ` });
+  const toggle = button(row, state.showResolved ? 'Hide' : 'Show', () => {
+    state.showResolved = !state.showResolved;
+    localStorage.setItem(keptResolvedShown, state.showResolved ? 'yes' : '');
+    return queued(() => refresh().catch(() => {}));
+  }, 'quiet');
+  toggle.id = 'resolvedButton';
+  toggle.title = `${state.showResolved ? 'Hide' : 'Show'} the threads resolved on ${forge().name}, here and at their lines`;
+  return row;
+}
+
 // The threads the page shows, of all the review has (state.allThreads): one resolved on its forge, GitHub
-// or Gerrit, only while Resolved · N by the thread count shows them (state.showResolved, kept), or while a
+// or Gerrit, only while the end of the Comments list shows them (state.showResolved, kept), or while a
 // draft of yours answers it, one made after it was resolved there (a draft the forge's thread was answered
 // in since left the drafts: Source.is_overtaken()). The count, ‹ › and the drawer's list go by these alone.
 function shownThreads() {
@@ -4274,42 +4394,15 @@ function onShownText(thread) {
   return thread;
 }
 
-// Resolved · N, after the thread count in the header (in the file's bar on the doc page): how many threads
-// are resolved on the forge, which it shows or hides.
-function drawResolvedButton() {
-  const count = state.allThreads.filter(thread => thread.isResolved).length;
-  const toggle = byId('resolvedButton');
-  toggle.hidden = !count;
-  if (toggle.hidden) {
-    return;
-  }
-  toggle.textContent = `Resolved · ${count}`;
-  toggle.setAttribute('aria-pressed', String(state.showResolved));
-  toggle.title = state.showResolved ? `Hide the ${count} threads resolved on ${forge().name}` : `Show the ${count} threads resolved on ${forge().name}`;
-}
-
-// The Comments drawer's Copy all as Markdown: on a forge that takes each draft in its own thread (not
-// copiesAll, a CL's Gerrit), the drafts left to post as one Markdown text, each its place linked, its quote
-// and its text, for a chat or a mail; on the CL they are posted one at a time (Copy & open).
-function drawCopyAllButton() {
-  const copying = byId('copyAllButton');
-  copying.hidden = !state.toPush || forge().copiesAll;
-  if (copying.hidden) {
-    return;
-  }
-  copying.title = `Copy the ${state.toPush} draft${state.toPush === 1 ? '' : 's'} to ${forge().send} as one Markdown text, each with its place linked to its thread or its lines on ${forge().name}: for a chat or a mail, not to paste on the ${forge().change}`;
-}
-
+// Draws the Comments drawer anew once its comments changed (one made, deleted or pushed, GitHub's read
+// again), where it is open; and the Review drawer's To GitHub, what goes with the text, once that changed.
 function drawComments() {
-  drawResolvedButton();
-  drawCopyAllButton();
-  if (!byId('comments').hidden && JSON.stringify([orderedThreads(true), state.agent, unsentList()]) !== commentsDrawn) {
+  if (!byId('comments').hidden && listedComments() !== commentsDrawn) {
     renderComments();
   }
   const foot = byId('outline').querySelector('.reviewFoot');
   const review = state.outline?.review;
-  if (foot && review && !byId('overview').hidden
-      && JSON.stringify([state.toPush, state.reviewTextStamp, draftThreads().length, unacceptedDrafts(true)]) !== footDrawn) {
+  if (foot && review && !byId('overview').hidden && stepsLeft() !== footDrawn) {
     foot.replaceWith(reviewFoot(review, draftThreads().length));
   }
 }
@@ -4359,33 +4452,7 @@ function drawWaiting() {
 function toggleWaitingList() {
   byId('waitingList').hidden = !byId('waitingList').hidden;
   byId('waitingButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
-  byId('threadsButton').setAttribute('aria-expanded', !byId('waitingList').hidden);
-}
-
-// A PR review's drafts for GitHub that your pending review has not as they read (the listing's toPush):
-// Push sends them, or, where redpen's server has no token to push with (canPush), the button copies them
-// to post by hand, as Copy drafts under the Review drawer's text does with a token too. The review's
-// text, where there is one, heads them, as it heads a push's review, and the label says so.
-function copyDraftsLabel() {
-  return `Copy ${state.reviewTextStamp ? 'text + ' : ''}${state.toPush} draft${state.toPush === 1 ? '' : 's'}`;
-}
-function copyDraftsTitle() {
-  return `Copy ${state.reviewTextStamp ? 'the review\'s text, then ' : ''}your comments ${forge().name} has not yet, in the order of the docs, each with its place linked to its lines in the ${forge().change}, or to the thread it answers, its quote and its text: to post on the ${forge().change} by hand`;
-}
-function drawPush() {
-  const pushing = byId('pushButton');
-  // Where it cannot push, it copies them all, on a forge that takes them so (copiesAll); else a draft's
-  // own Copy is the way.
-  pushing.hidden = !state.toPush || (!state.canPush && !forge().copiesAll);
-  if (pushing.hidden) {
-    return;
-  }
-  // Its words the count can do without, which the doc page's bar sheds, short of room (fitFileBar()).
-  pushing.replaceChildren(...(state.canPush ? [`Push ${state.toPush}`, span('spare', ` to ${forge().name}`)]
-    : copyDraftsLabel().split(/(text \+ )/).map(part => (part === 'text + ' ? span('spare', part) : part))));
-  // With how many of the agent's, not accepted, stay as they go: where the doc page's bar has the room (page.css).
-  pushing.append(span('unaccepted', unacceptedNote()));
-  pushing.title = state.canPush ? forge().pushTitle : `${copyDraftsTitle()}. ${forge().pushNeeds}`;
+  drawProgress();
 }
 
 // The review's text and the drafts GitHub has not, as text to post by hand (the server's /drafts: {text,
@@ -4401,7 +4468,7 @@ function draftsText() {
   return draftsAsked.got;
 }
 
-// Copy drafts: the toast says how many were copied, how many your pending review has already and were
+// Copy all as one text: the toast says how many were copied, how many your pending review has already and were
 // left out, and offers the PR's files, where they are pasted.
 async function copyDrafts() {
   try {
@@ -4429,20 +4496,27 @@ async function copyDrafts() {
   }
 }
 
-// A draft's own Copy & open: its text as written, and its thread or its lines on the forge opened apart
-// (outside), to paste it there. The clipboard is asked before the tab opens, while the page still has the
-// focus: a tab of this browser opens in the click itself, which a browser lets open one; another browser,
-// which takes the focus, once the text is copied. The agent's is then accepted, as its button says (copyButton()).
-async function copyDraft(thread) {
-  const { id, text, draftedBy } = thread.entries[0];
+// Copies a text and opens the place on the forge it is to be pasted at (url, if any), apart (outside); whether
+// it was copied. The clipboard is asked before the tab opens, while the page still has the focus: a tab of this
+// browser opens in the click itself, which a browser lets open one; another browser, which takes the focus, once
+// the text is copied.
+async function copyAndOpen(text, url) {
   const copying = copied(text);
-  if (thread.lineUrl && !outside.isElsewhere) {
-    outside.open(thread.lineUrl);
+  if (url && !outside.isElsewhere) {
+    outside.open(url);
   }
   const isCopied = await copying;
-  if (thread.lineUrl && outside.isElsewhere) {
-    outside.open(thread.lineUrl);
+  if (url && outside.isElsewhere) {
+    outside.open(url);
   }
+  return isCopied;
+}
+
+// A draft's own Copy & open: its text as written, and its thread or its lines on the forge, to paste it there. The
+// agent's is then accepted, as its button says (copyButton()).
+async function copyDraft(thread) {
+  const { id, text, draftedBy } = thread.entries[0];
+  const isCopied = await copyAndOpen(text, thread.lineUrl);
   // A reply that resolves its thread, or reopens it, does so with Resolved ticked, or unticked, in Gerrit's box.
   const tick = { true: ', tick Resolved', false: ', untick Resolved' }[thread.settles] || '';
   toast(isCopied ? `${draftedBy ? 'Accepted and copied' : 'Copied'} the ${thread.replyTo ? `reply: paste it in its thread${tick}` : `comment: paste it at ${threadWhere(thread)}`}. Posted, it leaves the drafts once the page reads the ${forge().change} again`
@@ -4705,15 +4779,11 @@ async function main() {
       toggleMenu(byId('filePath'), docSwitch());
     }
   });
-  // The count of threads, or the place of the one in sight, is a way to their list; ‹ and › round it step
-  // through them, as Shift+t and t do.
-  byId('threadsButton').addEventListener('click', toggleThreadsList);
-  actOnClick(byId('copyAllButton'), copyDrafts);
-  actOnClick(byId('resolvedButton'), () => {
-    state.showResolved = !state.showResolved;
-    localStorage.setItem(keptResolvedShown, state.showResolved ? 'yes' : '');
-    return queued(() => refresh().catch(() => {}));
-  });
+  // The counts of threads, or the place of the one in sight, are ways to their lists; ‹ and › round them step
+  // through the one listed, as Shift+t and t do.
+  byId('todoButton').addEventListener('click', () => pressThreads(false));
+  byId('threadsButton').addEventListener('click', () => pressThreads(true));
+  actOnClick(byId('unsentButton'), () => queued(() => openUnsent(unsentList()[0])));
   actOnClick(byId('previousThread'), () => stepThread('previous'));
   actOnClick(byId('nextThread'), () => stepThread('next'));
   for (const made of document.querySelectorAll('#top [data-icon]')) {
@@ -4721,11 +4791,11 @@ async function main() {
   }
   new ResizeObserver(fitHeader).observe(byId('top'));
   const fileBarSizes = new ResizeObserver(fitFileBar);
-  fileBarSizes.observe(byId('fileBar'));
-  fileBarSizes.observe(byId('fileButtons'));
+  for (const part of ['fileBar', 'fileButtons', 'filePath', 'versionButton', 'threadSteps']) {
+    fileBarSizes.observe(byId(part));
+  }
   byId('listButton').addEventListener('click', () => showList(document.body.classList.contains('listHidden')));
   actOnClick(byId('acceptAllButton'), acceptAll);
-  actOnClick(byId('pushButton'), () => (state.canPush ? push() : copyDrafts()));
   actOnClick(byId('publishButton'), () => runGoogleDocs('publish'));
   actOnClick(byId('refreshButton'), () => runGoogleDocs('refresh'));
   try {
@@ -4745,9 +4815,10 @@ async function main() {
   startDrawers({ queue: queued, isTyping: event => Boolean(event.target.closest?.('textarea, input:not([type=checkbox])')) && !diffView.hasTextFocus() });
   addDrawer('commit', { onOpen: openCommit, onClose: closeCommit, isBusy: () => Object.values(commitState.results).some(result => result.isBusy) });
   addDrawer('history', { onOpen: drawJournal });
-  // A PR's comments, opened by their count, whose click opens another review's strip (toggleThreadsList()).
+  // A PR's comments, opened by their counts, whose click opens another review's strip (pressThreads()).
   addDrawer('comments', {
     onOpen: async () => {
+      drawProgress();
       // An overview item's thread is drawn under its row with the item's place in the overview.
       if (!state.outline && state.threads.some(thread => thread.item != null)) {
         state.outline = await asked('/outline').catch(() => null);
@@ -4755,6 +4826,8 @@ async function main() {
       renderComments();
     },
     opener: byId('threadsButton'),
+    // Its count is marked while it is open, or while it is the one stepped through.
+    onClose: drawProgress,
   });
   actOnClick(byId('scopeButton'), () => queued(async () => {
     await asked('/unscope', {});

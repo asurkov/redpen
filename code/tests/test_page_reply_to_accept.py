@@ -87,7 +87,7 @@ const state = `(() => {
     };
   };
   const [waits, plain] = ${JSON.stringify([said.waits, said.plain])}.map(told);
-  return waits && plain && { ...waits, plain, tally: document.getElementById('threadTally').textContent };
+  return waits && plain && { ...waits, plain, tally: document.getElementById('todoButton').title.split('. Lists')[0] };
 })()`;
 const draft = item => run(['--draft', session], JSON.stringify({ comments: [item] }));
 const press = word => evaluate(`(() => [...document.querySelectorAll('#editor .view-zones .draftCard .foot button')].find(button => button.textContent === ${JSON.stringify(word)}).click())()`);
